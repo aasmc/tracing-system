@@ -1,0 +1,8 @@
+# Schema tc. Applied changesets must never change (Liquibase checks their checksums); a fix is a new changeset.
+# Only 900-grants.sql runs again when it changes. It stays the last include, so that it may grant on objects of
+# every other file: new files are included before it.
+databaseChangeLog:
+  - include: { file: changes/001-control-plane-and-dictionaries.sql, relativeToChangelogFile: true }
+  - include: { file: changes/002-partitioned-data-tables.sql, relativeToChangelogFile: true }
+  - include: { file: changes/003-seed.sql, relativeToChangelogFile: true }
+  - include: { file: changes/900-grants.sql, relativeToChangelogFile: true }

@@ -1,7 +1,0 @@
-# Schema tc. Applied changesets must never change (Liquibase checks their checksums); a fix is a new changeset.
-# Only 004-grants.sql runs again when it changes.
-databaseChangeLog:
-  - include: { file: changes/001-control-plane-and-dictionaries.sql, relativeToChangelogFile: true }
-  - include: { file: changes/002-partitioned-data-tables.sql, relativeToChangelogFile: true }
-  - include: { file: changes/003-seed.sql, relativeToChangelogFile: true }
-  - include: { file: changes/004-grants.sql, relativeToChangelogFile: true }
