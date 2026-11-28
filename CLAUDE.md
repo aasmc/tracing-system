@@ -4,18 +4,22 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Layout
 
-The root is a git repo (branch `main`); `opentelemetry-demo/` and `otlp-kafka-export-tracing-starter/` are git-ignored. It holds the Trace Collector System (TCS) reactor plus two independent Maven projects (Spring Boot 4.1.x, Java 25, Jackson 3 under `tools.jackson.*`):
+The root is a git repo (branch `main`); `opentelemetry-demo/` and `otlp-kafka-export-tracing-starter/` are git-ignored. It holds two Trace Collector System (TCS) reactors plus two independent Maven projects (Spring Boot 4.1.x, Java 25, Jackson 3 under `tools.jackson.*`):
 
-- `pom.xml` + `tc-*/` — the TCS reactor (`ru.aasmc:trace-collector`), the backend that consumes the `otlp-traces` topic. Design: `agent/01…08`; implementation plan and progress: `agent/09-implementation-plan.md` (Phase 0 and Phase 1 (domain) done, Phase 2 (data) in progress: slices 2d-1 (schema, grants), 2d-2a (dictionaries) and 2d-2b (config revision, retention tiers, snapshot) done; results in §1.6, §2.6, §3.6). The two projects below are **not** reactor modules.
+- `tcs-v2/` — **current** TCS reactor (`ru.aasmc:trace-collector:0.1.0-SNAPSHOT`, `pom.xml` + `tc-*/`), the backend that consumes the `otlp-traces` topic. Design: `agent/design-v2/01…08`; plan and progress: `agent/design-v2/09-implementation-plan.md` (Phase 0 done, results in §10.1; next is Phase S, the starter). The v1 value objects are copied from `tcs-v1` into `tc-domain` in Phase 1, test-first.
+- `tcs-v1/` — the superseded v1 reactor, frozen at slice 2d-2b (`agent/design-v1/01…09`). Do not develop it further; it is a source to copy reusable code and tests from.
+
+The two projects below are **not** reactor modules.
 
 - `otlp-kafka-export-tracing-starter/` — a Spring Boot starter library that replaces the standard OTLP HTTP/gRPC trace export with export of spans to Kafka as JSON.
 - `opentelemetry-demo/` — a minimal web app that consumes the starter (as `ru.aasmc:otlp-kafka-export-tracing-starter:0.0.1-SNAPSHOT` from the local Maven repo), plus `docker-compose.yml` for a single-node KRaft Kafka on `localhost:9092`.
-- `agent/` — the English TCS design (01…08) and the TDD implementation plan (09), which supersede the earlier Russian-language reports (formerly `opentelemetry-demo/reports/`).
+- `agent/` — the English TCS design documents: `design-v2/` (current: plain OTLP, one-hour retention, no enrichment) and `design-v1/` (superseded), each with 01…08 and a TDD implementation plan 09. v1 superseded the earlier Russian-language reports (formerly `opentelemetry-demo/reports/`).
 
 ## Commands
 
 ```bash
-# TCS reactor (root). Needs Docker: every *IT starts Testcontainers (postgres:18.7, apache/kafka:4.2.2)
+# TCS v2 reactor. Needs Docker: every *IT starts Testcontainers (postgres:18.7, apache/kafka:4.2.2)
+cd tcs-v2
 mvn verify                                             # surefire *Test (tc-domain), failsafe *IT, Spotless check, JaCoCo
 mvn spotless:apply                                     # format (Palantir Java Format); verify fails on unformatted code
 mvn verify -pl tc-test-infra -Dit.test=WireMockIT      # single integration test class

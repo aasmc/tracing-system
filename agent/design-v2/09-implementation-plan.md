@@ -1,0 +1,438 @@
+# 09 — TCS v2: Implementation Plan (Test-Driven, Layer by Layer)
+
+**Related documents:** [01](01-technology-overview.md) · [02](02-high-level-design.md) · [03](03-low-level-design.md) · [04](04-storage-design.md) · [05](05-domain-model.md) · [06](06-use-cases.md) · [07](07-sequence-diagrams.md) · [08](08-er-diagrams.md) · [v1 plan](../design-v1/09-implementation-plan.md)
+
+This plan turns the v2 design into a test-driven implementation. It is a checklist: every step ends with checkboxes that must all be ticked before the next step starts. It reuses the v1 ground rules and the Phase-0 infrastructure that already exists in the repository.
+
+---
+
+## 0. Ground rules
+
+### 0.1 TDD cycle per layer (unchanged from v1)
+
+| Step | Name | Output | Done when |
+|---|---|---|---|
+| **a** | Design interfaces and their API | Interfaces, records, sealed results, error codes, Javadoc contracts; for REST the OpenAPI document | Reviewed against 03/04/05; compiles; bodies only `throw new UnsupportedOperationException()` |
+| **b** | Prepare the test model | Builders, object mothers, scenario data (IdP T1/T2/T3), OTLP record factories | Compiles; reused by the tests of this and higher layers |
+| **c** | Write the tests (red) | Tests for every contract of step a | All compile and **fail for the right reason** |
+| **d** | Implement (green) | Production code | All tests of the layer and lower layers pass |
+| **e** | Refactor and gate | Clean code, updated docs | Gate checklist ticked |
+
+Every production class has its own test class; a failing test is written and run red before the code that makes it pass.
+
+### 0.2 Order
+
+```mermaid
+flowchart LR
+    P0["Phase 0<br/>Reset to v2,<br/>spike"] --> PS["Phase S<br/>Starter v2"]
+    PS --> L1["Phase 1<br/>Domain"]
+    L1 --> L2["Phase 2<br/>Data"]
+    L2 --> L3["Phase 3<br/>Application"]
+    L3 --> L4["Phase 4<br/>Messaging and<br/>scheduling"]
+    L4 --> L5["Phase 5<br/>REST API"]
+    L5 --> L6["Phase 6<br/>UI"]
+    L6 --> L7["Phase 7<br/>E2E, performance,<br/>deployment"]
+```
+
+The starter comes first because it defines the wire contract the ingester tests are built from: Phase-S output (real OTLP bytes with headers) becomes the golden input of Phases 3 and 4. Inside each later phase: `tc-ingester` before `tc-query-api` (you can only query what was ingested).
+
+### 0.3 Testing rules (v1 T1–T12, adjusted)
+
+| # | Rule |
+|---|---|
+| T1 | `tc-domain`: plain JUnit 5 + AssertJ, `*Test`, no Spring, no containers. Every other TCS module: full-context `@SpringBootTest` through the module's variant of `@TcIntegrationTest`, named `*IT`. No slices. |
+| T2 | PostgreSQL only through Testcontainers (`postgres:18.7`), schema from the real changelog. |
+| T3 | Kafka only through Testcontainers (`apache/kafka:4.2.2`, `auto.create.topics.enable=false`); topics created by `KafkaTopicsFixture`. v2 needs **one** cluster (no foreign cluster). |
+| T4 | External HTTP only through WireMock: the OIDC issuer (discovery + JWKS). Vault stubs are no longer needed. |
+| T5 | No `@MockitoBean` / `@SpyBean`. Allowed: `MutableClock`, per-class properties. |
+| T6 | One context configuration per module. |
+| T7 | Containers are JVM singletons. |
+| T8 | Isolation through unique data (`TestIds`): every test uses its own trace ids, span ids and attribute values. |
+| T9 | Asynchrony awaited with Awaitility, never slept. |
+| T10 | Time only from the `Clock` bean; partitions in tests through the production `PartitionRepository`. |
+| T11 | `given_when_then` method names, plain-language `@DisplayName` without test ids. |
+| T12 | ArchUnit build checks: `tc-domain` framework-free; `ingest.*` never uses `query.*` and vice versa; DDL only in changelogs and the partition functions. |
+| T13 | **Starter tests** stay as they are today: plain JUnit + `ApplicationContextRunner`, no broker (unreachable bootstrap server or a recording `KafkaTemplate`). One Testcontainers-based starter → TCS contract test runs in Phase 7. |
+
+### 0.4 Definition of Done (every step)
+
+- [ ] Compiles with `-Werror`; Spotless applied.
+- [ ] `mvn verify` green for the module and lower layers.
+- [ ] Every test id of the step implemented and green.
+- [ ] Line coverage ≥ 85 %, branch ≥ 75 % for the layer; every error code exercised.
+- [ ] Javadoc self-contained (no references to design sections, ADRs or plan items).
+- [ ] Docs 03/04/05 updated if a contract changed (with a "Deviation" note).
+
+---
+
+## 1. Phase 0 — Reset to v2 and spike
+
+### 1.1 Repository
+
+The v1 reactor is kept frozen in its own directory; v2 is a new reactor next to it, seeded with the v1 parts that carry over.
+
+```text
+tracing-system/
+├─ tcs-v1/   pom.xml + tc-* — the v1 reactor as left at slice 2d-2b (frozen, builds on its own)
+├─ tcs-v2/   pom.xml + tc-* — the v2 reactor (this plan)
+├─ otlp-kafka-export-tracing-starter/, opentelemetry-demo/   independent projects (unchanged until Phase S)
+└─ agent/design-v1, agent/design-v2
+```
+
+- [x] **0-1** The uncommitted v1 work of slice 2d-2b moved into `tcs-v1/` with the rest of v1, still uncommitted; whether to commit it as the final v1 state is the user's decision. v2 does not build on it.
+- [x] **0-2** `tcs-v1/`: the root `pom.xml` and all `tc-*` modules moved with `git mv` (history kept); `mvn -f tcs-v1/pom.xml package -DskipTests` builds.
+- [x] **0-3** `tcs-v2/pom.xml`: `ru.aasmc:trace-collector:0.1.0-SNAPSHOT`, modules `tc-domain`, `tc-schema-changelog`, `tc-test-infra`, `tc-persistence`, `tc-schema-migrator`, `tc-ingester`, `tc-query-api`. Not carried over: `tc-enricher`, `tc-control-plane`, `tc-maintenance`, `tc-kafka-support`, and the ShedLock and RE2/J versions.
+- [x] **0-4** `tc-domain`: empty package plus `DomainArchitectureTest`. The v1 value objects that v2 reuses (`TraceId`, `SpanId`, `Hex`, `SpanKind`, `StatusCode`, `SpanStatus`, `SpanEvent`, `SpanLink`, `TraceFlags`, `EpochNanos`, `AttributeValue`, `Attributes`, `DomainViolationException`, `ViolationCode`) are copied from `tcs-v1` in Phase 1, one at a time and together with their tests, when a v2 test needs them. This keeps the TDD order and avoids carrying v1-only code.
+- [x] **0-5** `tc-schema-changelog`: empty master changelog (`databaseChangeLog: []`); the v2 changelogs are written in Phase 2, tests first.
+- [x] **0-6** `tc-persistence`: empty package; repositories, their test application and `@PersistenceIT` are added in Phase 2.
+- [x] **0-7** `tc-test-infra` copied without the foreign Kafka cluster, `VaultStubs`, the enrichment DLQ, the v1 changelog parameters and the v1 roles (`iac-bootstrap.sql` keeps `tc_owner`, `tc_migrator`, `tc_ingester`, `tc_query`). `TestJwtIssuer` mints `tcs.read` tokens instead of v1 roles. `TestPartitions` is removed; Phase 2 adds it again on top of `PartitionRepository` (2b-3).
+- [x] **0-8** `tc-schema-migrator`: application and production `application.yaml` without the v1 parameters; `SchemaMigratorApplicationIT` checks it runs Liquibase as `tc_migrator` acting as `tc_owner`. `MigrationsIT` and `RolesAndGrantsIT` are written again in Phase 2 against the v2 schema.
+- [x] **0-9** `tc-ingester`, `tc-query-api`: application skeletons (no `tc-kafka-support`, no Caffeine yet). `CLAUDE.md`, the CI workflow and the READMEs point to `tcs-v2/` and `agent/design-v2`.
+
+### 1.2 Spike: verify the remaining assumptions
+
+- [x] **0-10** `TraceRequestMarshaler` → `ExportTraceServiceRequest.parseFrom`.
+- [x] **0-11** `opentelemetry-proto` and its `protobuf-java`.
+- [x] **0-12** PgJDBC arrays in `INSERT … SELECT FROM unnest(…)`; 3 000-row batches; time handling.
+- [x] **0-13** Locks of partition drop and creation; `lock_timeout` inside a `SECURITY DEFINER` function.
+- [x] **0-14** `UNIQUE … INCLUDE` on a partitioned parent; `ON CONFLICT DO NOTHING` without a target.
+- [x] **0-15** `#paramName` in `MethodBasedEvaluationContext`; interface-declared annotations.
+- [x] **0-16** (added) `ANALYZE` of the partitioned tables as `tc_ingester`.
+
+Results and deviations are in §10.1. The spike was a throw-away Maven project outside the repository (PostgreSQL 18.7 through Testcontainers).
+
+### 1.3 Phase-0 gate
+
+- [x] `mvn verify` green in `tcs-v2` (`DomainArchitectureTest`, the `tc-test-infra` ITs, `SchemaMigratorApplicationIT`).
+- [x] Spike results recorded in §10.1; deviations written into 01, 03, 04 (and 06, 07 where they show the changed steps).
+
+---
+
+## 2. Phase S — Starter v2 (`otlp-kafka-export-tracing-starter`)
+
+### 2.1 Step a — API
+
+- [ ] **Sa-1** `TraceAttribute` (`@Repeatable`, `searchable`), `TraceAttributes`, `SearchableAttributeKeys`, `OtlpTraceRequestEncoder`, changed `KafkaSpanExporter` constructor, new property `tracing.searchable-attribute-keys` (03 §2).
+- [ ] **Sa-2** Version `0.1.0-SNAPSHOT`; dependencies per 03 §2.3.
+
+### 2.2 Step b — Test model
+
+- [ ] **Sb-1** `SpanDataFixtures`: spans with every attribute type, events, links, two resources, two scopes, error status (built with `TestSpanData` from `opentelemetry-sdk-testing`).
+- [ ] **Sb-2** `RecordingKafkaTemplate` (a `KafkaTemplate` subclass over a `MockProducer`) to capture records without a broker.
+- [ ] **Sb-3** `IdpServiceFixture`: beans with `@TraceAttribute(s)` on classes and interfaces, mirroring UC-12.
+
+### 2.3 Step c — Tests (red)
+
+| Id | Test class | Behaviour |
+|---|---|---|
+| S-01 | `OtlpTraceRequestEncoderTests` | Decoded request equals the input: ids, times, kind, status, attributes of every type, events, links, dropped counts |
+| S-02 | `OtlpTraceRequestEncoderTests` | Two resources → two `ResourceSpans`; two scopes → two `ScopeSpans` |
+| S-03 | `KafkaSpanExporterTests` | One record per trace; key = 32 lowercase hex trace id; value decodes |
+| S-04 | `KafkaSpanExporterTests` | One `tcs-searchable-attribute` header per searchable key present; none for others; no header when none present |
+| S-05 | `KafkaSpanExporterTests` | Send failure fails the result; shutdown rejects later exports and flushes once (kept from v1) |
+| S-06 | `SearchableAttributeKeysTests` | Initial keys; added keys; concurrent adds |
+| S-07 | `TraceAttributeInterceptorTests` | Single `@TraceAttribute` on the return value (existing behaviour) |
+| S-08 | `TraceAttributeInterceptorTests` | `@TraceAttributes` container and the repeated form give the same attributes in declaration order |
+| S-09 | `TraceAttributeInterceptorTests` | Arguments by name, `#p0`, `#a0`, `#args`, `#result` |
+| S-10 | `TraceAttributeInterceptorTests` | `void` / `null` result: argument expressions applied, result expressions skipped without WARN |
+| S-11 | `TraceAttributeInterceptorTests` | Typed values: string, enum, boolean, int/long, float/double, other objects |
+| S-12 | `TraceAttributeInterceptorTests` | Evaluation error logged, not thrown; other attributes still set; method result returned |
+| S-13 | `TraceAttributeInterceptorTests` | Method throws: no attributes, exception unchanged |
+| S-14 | `TraceAttributeInterceptorTests` | `searchable = false` sets the attribute but does not register the key |
+| S-15 | `TraceAttributeInterceptorTests` | Annotation declared on an interface method is applied, with JDK and CGLIB proxies, in a Boot context with and without AspectJ on the classpath |
+| S-16 | `OtlpKafkaTracingAutoConfigurationTests` | Bean graph with `byte[]` template; baggage tag fields and configured keys are searchable; user beans win |
+
+### 2.4 Steps d, e
+
+- [ ] **Sd-1** Implement; delete `TraceMessage`, `TraceMessageMapper` and their tests.
+- [ ] **Sd-2** `mvn install`; update `opentelemetry-demo` to `0.1.0-SNAPSHOT` and add the IdP demo endpoints (03 §2.10); `./mvnw test` green.
+- [ ] **Se-1** Gate: S-01…S-16 green; README of the starter describes the wire contract and the annotation forms; `CLAUDE.md` starter section updated.
+
+---
+
+## 3. Phase 1 — Domain (`tc-domain`)
+
+### 3.1 Step a — API
+
+- [ ] **1a-1** Types of 05 §3–§4 with Javadoc contracts: `TraceId`, `SpanId`, `EpochNanos`, `AttributeValue`, `Attributes`, `Span`, `Resource`, `ResourceHash`, `InstrumentationScope`, `SearchableKeys`, `IndexedValues`, `RetentionWindow`, `TraceSummary`, `BusinessOperationDefinition`, `KeyValue`, `Correlation`, `WalkStart`, `WalkLimits`, `CorrelationLookup`, `OperationLinker`, `BusinessOperation`, `ViolationCode` values.
+
+### 3.2 Step b — Test model (`tc-domain` test-jar, `…testmodel.domain`)
+
+- [ ] **1b-1** `SpanBuilder`, `AttributesBuilder` (adapted from v1), `TestTime`.
+- [ ] **1b-2** `IdpScenario`: T1, T2, T3 with the values of 06 §4, plus orderings (T3 before T2, T1 expired).
+- [ ] **1b-3** `InMemoryCorrelationLookup`: a fake port over a list of `Correlation`s, with an option to return rows in shuffled order and to count calls.
+
+### 3.3 Step c — Tests (red)
+
+| Id | Test class | Behaviour |
+|---|---|---|
+| D-01 | `TraceIdTest`, `SpanIdTest` | Bytes/hex round trips; length, case, all-zero rejection; UUID mapping |
+| D-02 | `SpanTest` | `end < start` rejected; duration; root detection |
+| D-03 | `IndexedValuesTest` | Canonical forms for every type; arrays flattened one level; kvlist/bytes skipped; too-long values dropped |
+| D-04 | `SearchableKeysTest` | Union of declared and configured keys; empty inputs |
+| D-05 | `RetentionWindowTest` | Expiry boundary aligned to the width grid; drop boundary; cover-until; future tolerance |
+| D-06 | `RetentionWindowTest` | Property: for many `now` values and widths, every droppable partition ends at or before the expiry boundary |
+| D-07 | `RetentionWindowTest` | Invalid configurations rejected (non-positive durations, tolerance ≥ ahead, window < width) |
+| D-08 | `ResourceHashTest` | Deterministic; schema URL changes the hash; equal bytes equal hash |
+| D-09 | `ResourceTest` | `serviceName` from attributes, default `unknown_service` |
+| D-10 | `TraceSummaryTest` | Root = earliest parentless span; partial trace fallback; counts, services, start/end; order-independent (permutations) |
+| D-11 | `BusinessOperationDefinitionTest` | Name/keys validation; primary key |
+| D-12 | `OperationLinkerTest` | IdP from `as-777`, from the code, from T1, from T3 → {T1, T2, T3} |
+| D-13 | `OperationLinkerTest` | Result independent of lookup row order and of which traces exist yet (T3 without T2 → {T3} from the code) |
+| D-14 | `OperationLinkerTest` | Only the definition's keys are followed; two definitions sharing a key do not mix |
+| D-15 | `OperationLinkerTest` | Cycles terminate; hub value truncated at `maxTraces`; `maxRounds` truncation |
+| D-16 | `OperationLinkerTest` | Foreign key in `FromValue` rejected; trace without values → empty operation |
+| D-17 | `OperationLinkerTest` | Each round queries only new values and new traces (call counting) |
+| D-18 | `DomainArchitectureTest` | Kept: no framework dependencies |
+
+### 3.4 Steps d, e
+
+- [ ] **1d-1** Implement.
+- [ ] **1e-1** Gate: D-01…D-18 green; 05 matches the code.
+
+---
+
+## 4. Phase 2 — Data
+
+### 4.1 Step a — API
+
+- [ ] **2a-1** Changelogs `001-data-tables.sql`, `002-partition-functions.sql`, `900-grants.sql` (04 §4) — written after their tests are red.
+- [ ] **2a-2** Repository interfaces in `tc-persistence`: `SpanBatchWriter` (`write(IngestBatch)`), `PartitionRepository` (`tryLock`, `ensure`, `dropEndingBefore`, `deleteResourcesLastSeenBefore`, `analyzeTables`, `coveredUntil`), `TraceReader` (`spans`, `resources`, `tracesContainingSpan`), `AttributeSearchRepository` (`matchingTraces`), `TraceSummaryRepository` (`summaries`), `AttributeKeyRepository` (`keysSeen`), `TraceAttributeLinks implements CorrelationLookup`.
+- [ ] **2a-3** Row records: `ResourceRow`, `SpanRow`, `AttributeRow`, `IngestBatch`.
+
+### 4.2 Step b — Test model (`tc-persistence` test-jar, `…testmodel.db`)
+
+- [ ] **2b-1** `IngestBatchBuilder` for tests (rows from domain `Span`s with chosen `received_at`).
+- [ ] **2b-2** `JdbcProbe` additions: `spanCount(traceId)`, `attributeRows(traceId)`, `partitions(parent)`, `resource(hash)`, `explain(sql, params)`.
+- [ ] **2b-3** `TestPartitions` delegating to `PartitionRepository.ensure`.
+
+### 4.3 Step c — Tests (red)
+
+| Id | Test class | Behaviour |
+|---|---|---|
+| P-01 | `MigrationsIT` | Changelog applies to an empty schema; re-run is a no-op; grants re-apply on change |
+| P-02 | `RolesAndGrantsIT` | `tc_ingester` may insert data and execute the four functions, may not select spans, drop tables or delete resources directly; `tc_query` may only select; `PUBLIC` executes nothing |
+| P-03 | `PartitionRepositoryIT` | `ensure` creates aligned partitions for both parents up to the bound, is idempotent, continues after a width change without overlap, records `data_partition` rows; completes while another transaction reads the parent or holds an open insert; recreates a partition whose table was dropped by hand, and fills a gap without overlapping its neighbours |
+| P-04 | `PartitionRepositoryIT` | `dropEndingBefore` drops exactly the partitions ending at or before the bound; returns the count; respects the lock timeout (a concurrent open transaction holding a lock on the parent → `55P03` within the timeout) |
+| P-05 | `PartitionRepositoryIT` | Advisory lock: two concurrent `tryLock` in two transactions → exactly one true |
+| P-06 | `PartitionRepositoryIT` | `deleteResourcesLastSeenBefore` deletes only older resources; `analyzeTables` as `tc_ingester` leaves statistics for the parents and every partition |
+| P-07 | `SpanBatchWriterIT` | Writes resources, spans, attribute rows; values round-trip (ids, times, JSON with every attribute type) |
+| P-08 | `SpanBatchWriterIT` | Same batch twice → no new rows; resource `last_seen_at` never moves backwards |
+| P-09 | `SpanBatchWriterIT` | Row without a partition → `23514` surfaced as a typed exception |
+| P-10 | `SpanBatchWriterIT` | Session time zone is UTC regardless of the JVM zone (run on a non-UTC JVM) |
+| P-11 | `TraceReaderIT` | Trace by id across several partitions, ordered; limit; resources by hash |
+| P-12 | `TraceReaderIT` | Span by id; several traces with the same span id |
+| P-13 | `AttributeSearchRepositoryIT` | AND of criteria across different spans of a trace; time range; cursor pages without gaps or duplicates |
+| P-14 | `AttributeSearchRepositoryIT` | `EXPLAIN` uses `trace_attribute_uk` and prunes partitions below `received_from` |
+| P-15 | `TraceSummaryRepositoryIT` | SQL summaries equal `TraceSummary.of` for the same spans (incl. partial traces) |
+| P-16 | `AttributeKeyRepositoryIT` | Distinct keys via the skip scan |
+| P-17 | `TraceAttributeLinksIT` | `tracesWith` and `valuesOf` return the IdP rows; `OperationLinker` over the real port gives {T1, T2, T3} |
+| P-18 | `EncodingsIT` | `TraceId` ↔ `uuid`, `SpanId` ↔ signed `bigint`, JSON number forms (`3` vs `3.0`, int64 extremes) survive jsonb |
+
+### 4.4 Steps d, e
+
+- [ ] **2d-1** Changelogs and grants (P-01, P-02).
+- [ ] **2d-2** Partition functions and repository (P-03…P-06).
+- [ ] **2d-3** Writer (P-07…P-10).
+- [ ] **2d-4** Readers and links (P-11…P-18).
+- [ ] **2e-1** Gate: P-01…P-18 green; 04 matches the code; `tc-schema-migrator` creates the first partitions after migration (P-01 extension).
+
+---
+
+## 5. Phase 3 — Application
+
+### 5.1 Step a — API
+
+- [ ] **3a-1** `tc-ingester`: `OtlpRecordDecoder`, `IngestBatchBuilder`, `ResourceWriteCache`, `IngestService`, `DeadLetterPublisher` (interface level), `IngesterProperties`.
+- [ ] **3a-2** `tc-query-api`: `TraceAssembler`, `AttributeSearch` (+ `SearchCriteria`, `Cursor`), `BusinessOperationService`, `BusinessOperationProperties`, `QueryProperties`.
+
+### 5.2 Step b — Test model
+
+- [ ] **3b-1** `OtlpRecords`: builds Kafka records (`ConsumerRecord<String, byte[]>`) from the starter's real encoder output (Phase S), with headers and timestamps; golden files for one IdP record per service, regenerated when the starter version changes (a diff fails the build).
+- [ ] **3b-2** Invalid record factory: garbage bytes, v1 JSON, 15-byte trace id, zero span id, `end < start`.
+
+### 5.3 Step c — Tests (red)
+
+| Id | Test class | Behaviour |
+|---|---|---|
+| A-01 | `OtlpRecordDecoderIT` | Golden records decode; invalid records rejected with the right reason; empty request accepted |
+| A-02 | `IngestBatchBuilderIT` | Only header ∪ configured keys indexed; value length and per-span caps; resource hash and service name; in-batch dedup |
+| A-03 | `IngestServiceIT` | Batch of IdP records → rows; expired records skipped and counted; future records to the DLQ |
+| A-04 | `IngestServiceIT` | Poison record → DLQ with headers, rest written |
+| A-05 | `IngestServiceIT` | DLQ unavailable → the whole batch fails (nothing written) |
+| A-06 | `ResourceWriteCacheIT` | Refresh by record time; entry recorded only after commit (rollback → re-written next time) |
+| A-07 | `PartitionMaintainerIT` | One run creates and drops by the `MutableClock`; only one of two concurrent runs works; lock timeout leaves state unchanged |
+| A-08 | `TraceAssemblerIT` | `TraceView` for T2 incl. resources, typed attributes, events, links; not found; truncation |
+| A-09 | `AttributeSearchIT` | Criteria parsing, clamping with warning, cursor round trip, limits, `NO_CRITERIA` / `TOO_MANY_CRITERIA` |
+| A-10 | `BusinessOperationServiceIT` | IdP operation from a value and from a trace; operations of a trace over several definitions; truncation flags; unknown definition / foreign key |
+| A-11 | `BusinessOperationPropertiesIT` | Invalid definitions fail context start-up (duplicate names, empty keys, duplicate keys) |
+| A-12 | `QueryTimeoutIT` | A query exceeding `statement-timeout` maps to `QueryTimeoutException` |
+
+### 5.4 Steps d, e
+
+- [ ] **3d-1** Ingester services (A-01…A-07). **3d-2** Query services (A-08…A-12).
+- [ ] **3e-1** Gate.
+
+---
+
+## 6. Phase 4 — Messaging and scheduling
+
+### 6.1 Steps a, b
+
+- [ ] **4a-1** `IngesterKafkaConfiguration` (batch container, `AckMode.BATCH`, `DefaultErrorHandler` with exponential back-off), `OtlpRecordListener`, scheduler for `PartitionMaintainer`, start-up ordering (maintainer before the container).
+- [ ] **4b-1** `KafkaProbe` helpers for producing golden records with headers and reading committed offsets; `KafkaTopicsFixture` creates `otlp-traces` and `otlp-traces.dlq`.
+
+### 6.2 Step c — Tests (red)
+
+| Id | Test class | Behaviour |
+|---|---|---|
+| M-01 | `OtlpRecordListenerIT` | Records produced to `otlp-traces` become rows; offsets committed after the rows exist |
+| M-02 | `OtlpRecordListenerIT` | Poison record lands in the DLQ; consumption continues |
+| M-03 | `ReplayIT` | Reset the group to the beginning → no new rows |
+| M-04 | `PostgresOutageIT` | Database unavailable (container paused) → no offsets committed, lag grows; resumed → rows written once |
+| M-05 | `MissingPartitionIT` | Partitions dropped manually → the listener recreates them and the batch succeeds |
+| M-06 | `StartupIT` | Fresh schema without partitions → maintainer runs before the first poll |
+| M-07 | `SchedulerIT` | Advancing the clock by one width triggers create/drop on the next run |
+| M-08 | `SelfTracingIT` | The ingester exports no spans (`otlp-traces` receives nothing from TCS itself) |
+
+### 6.3 Steps d, e
+
+- [ ] **4d-1** Implement. **4e-1** Gate incl. 10 flake-free CI runs of the M tests.
+
+---
+
+## 7. Phase 5 — REST API (`tc-query-api`)
+
+- [ ] **5a-1** OpenAPI document (`/api/v2`), DTOs (03 §4.4), ProblemDetail catalogue (03 §4.11), security (scope `tcs.read`).
+- [ ] **5b-1** `TestJwtIssuer` tokens with and without `tcs.read`; seeded IdP data through the Phase-2 writer.
+
+| Id | Test class | Behaviour |
+|---|---|---|
+| R-01 | `TraceControllerIT` | `GET /traces/{id}` 200 / 400 / 404; JSON shape matches 06 UC-05 |
+| R-02 | `SpanControllerIT` | `GET /spans/{id}` 0, 1, n matches |
+| R-03 | `SearchControllerIT` | `attr.*` parsing (keys with dots), paging via `nextCursor`, `Warning` header on clamping, errors |
+| R-04 | `AttributeKeysControllerIT` | Keys list; cache TTL with `MutableClock` |
+| R-05 | `BusinessOperationControllerIT` | Definitions list with `seenInWindow`; operation by value; operations of a trace; 400/404 codes |
+| R-06 | `SecurityIT` | 401 without token, 403 without scope, health public, CORS |
+| R-07 | `ProblemDetailIT` | Every error code of 03 §4.11 has a test path, incl. `503 QUERY_TIMEOUT` |
+| R-08 | `OpenApiIT` | `/v3/api-docs` matches the committed document (diff fails) |
+| R-09 | `ReplicaFallbackIT` | Replica datasource down → primary used |
+
+- [ ] **5d-1** Implement. **5e-1** Gate.
+
+---
+
+## 8. Phase 6 — UI (`tc-ui`)
+
+- [ ] **6a-1** Routes and components (03 §6); API client generated from the committed OpenAPI document.
+- [ ] **6b-1** Mock Service Worker handlers serving the R-tests' JSON fixtures.
+- [ ] **6c-1** Tests (Vitest + Testing Library; Playwright for journeys), red first:
+
+| Id | Behaviour |
+|---|---|
+| U-01 | Search box routes 32-hex to the trace, 16-hex to the span lookup, rejects other input |
+| U-02 | Attribute criteria form with key autocomplete; results table with "Load more" |
+| U-03 | Waterfall: depth from parent ids, partial-trace banner, span highlight from `?span=` |
+| U-04 | Span details drawer: typed attributes, events, links, resource |
+| U-05 | Business operation chips on the trace page; timeline page with linking values and truncation banner |
+| U-06 | OIDC login, silent renew, 403 page, 503 message |
+
+- [ ] **6d-1** Implement. **6e-1** Gate: Lighthouse accessibility ≥ 90; bundle < 300 KB gzip.
+
+---
+
+## 9. Phase 7 — E2E, performance, deployment
+
+- [ ] **7-1** `IdpLoginE2EIT` (Testcontainers Kafka + PostgreSQL, the demo app with the real starter, ingester and query API): three demo requests → `GET /business-operations/idp.login?key=idp.auth_session_id&value=…` returns three traces. Covers the starter → TCS contract (T13).
+- [ ] **7-2** `CollectorCompatibilityE2EIT`: an OTel Collector container with `kafkareceiver` (`topics: [otlp-traces]`, `encoding: otlp_proto`) and a `debug` exporter reads the starter's records without errors (verifies 01 §3.2).
+- [ ] **7-3** Retention drill: run with window 5 min, width 1 min; data disappears on schedule; no insert errors at the boundary.
+- [ ] **7-4** Failover drill (B7 of 04 §10).
+- [ ] **7-5** Benchmark B1…B6 at profile M; replace the assumptions in 02 §10 and 04 §9 with measurements.
+- [ ] **7-6** Helm chart: ingester, query API, UI, migrator job; topic creation requests for the platform team (02 §7); Grafana dashboard and alerts (02 §11.5); runbook (DLQ handling, replay, partition alerts).
+
+---
+
+## 10. Results
+
+### 10.1 Phase 0 (2026-11-28)
+
+**Layout as built.** See §1.1. `tcs-v2` builds with `mvn verify` in about 25 s: `DomainArchitectureTest`; `TcContainersIT`, `KafkaContainersIT`, `WireMockIT`, `MutableClockIT` in `tc-test-infra`; `SchemaMigratorApplicationIT`.
+
+**Spike results.**
+
+| Item | Result |
+|---|---|
+| 0-10 | **Confirmed.** `TraceRequestMarshaler.create(spans)` + `writeBinaryTo` (OpenTelemetry 1.62.0) produce bytes that `ExportTraceServiceRequest.parseFrom` (opentelemetry-proto 1.11.1-alpha) decodes with every field equal: ids, trace state, kind, nanosecond times, status code and message, attributes of all eight types (incl. `Long.MAX_VALUE`, `NaN` in a double array), events, links, scope name/version/attributes, resource schema URL. The same bytes parse as `TracesData`. `getBinarySerializedSize()` equals the written length. `create` **groups by resource, then by scope** (3 spans of 2 resources and 2 scopes → 2 `ResourceSpans` with 2 and 1 `ScopeSpans`). Dropped counts are total − recorded (`dropped_attributes_count = 2` for 8 recorded of 10). `Span.flags` is `0x101` for a sampled span with a local parent: the low byte holds the W3C flags, bit `0x100` says "is-remote is known". An empty payload parses as an empty request. |
+| 0-11 | **Confirmed, no pin needed.** `opentelemetry-proto` 1.11.1-alpha depends on `protobuf-java` 4.36.2, the version Spring Boot 4.1.3 manages through `protobuf-bom`. Only the `opentelemetry-proto` version is pinned in the parent POM (Phase 3). |
+| 0-12 | **Confirmed.** Arrays bind through `NamedParameterJdbcTemplate` with an `AbstractSqlTypeValue` that calls `Connection.createArrayOf` (`timestamptz` with `OffsetDateTime`, `uuid`, `int8`, `int4`, `int2`, `text`; JSON as `text[]` cast to `jsonb[]`); `:x::type[]` casts are parsed correctly. A 3 000-span batch (21 columns) takes ≈ 29 ms against a local container. jsonb keeps `9223372036854775807` exactly and `3.0` as written. **Deviation:** a bound timestamp with nanoseconds is *rounded* to microseconds (`.118456789` → `.118457`), so the ingester truncates explicitly (04 §5.1). **Deviation:** `options=-c TimeZone=UTC` in the JDBC URL has no effect, because PgJDBC sends the JVM's zone at connection start; `SET TIME ZONE 'UTC'` in `connection-init-sql` works (04 §5.1). |
+| 0-13 | **Confirmed, with a change.** `set_config('lock_timeout', …, true)` inside the `SECURITY DEFINER` function applies to its `DROP TABLE`: with a reader holding `ACCESS SHARE` on the parent, the drop fails with `55P03` after the timeout (≈ 505 ms for 500 ms); an open insert transaction blocks it the same way. The drop holds `ACCESS EXCLUSIVE` on **both** parents until the calling transaction commits, and the timeout stays set until then. **Deviation:** `CREATE TABLE … PARTITION OF` also takes `ACCESS EXCLUSIVE` on the parent and timed out next to a reader and next to an open insert; `CREATE TABLE (LIKE …)` + `ATTACH PARTITION` blocked in neither case. `tc.ensure_partitions` uses create + attach (04 §4.2, §7.5); the maintainer commits ensure, drop, and cleanup separately (03 §3.10). |
+| 0-14 | **Confirmed.** `UNIQUE (…) INCLUDE (start_time)` on the parent creates a matching unique index on every partition. `ON CONFLICT DO NOTHING` without a target skips rows that exist and duplicates inside the same statement (2 identical attribute rows → 1 inserted). Rows go to the partition of their `received_at`. A row without a partition fails with SQLSTATE `23514` (`no partition of relation "span" found for row`), which Spring translates to `DataIntegrityViolationException`, as for every `23xxx`. The listener therefore checks the SQLSTATE (03 §3.10). |
+| 0-15 | **Partly refuted.** `MethodBasedEvaluationContext` resolves `#clientId`, `#p1`, `#a0`, and the added `#args` and `#result`, for JDK and CGLIB proxies (`-parameters` is set by the Boot parent). `findMergedRepeatableAnnotations` returns both forms in declaration order. But an AspectJ `@annotation(TraceAttribute) \|\| @annotation(TraceAttributes)` pointcut **does not match** an annotation declared only on an interface method (JDK and CGLIB). An advisor with `AnnotationMatchingPointcut(null, …, true)` (`checkInherited`) for both annotations matches all three cases. **Deviation:** the starter registers `TraceAttributeInterceptor` as an infrastructure-role `DefaultPointcutAdvisor` instead of an `@Aspect` (01 §5, 03 §2.6, §2.8). S-15 proves it inside a Boot context. |
+| 0-16 | **New finding.** As `tc_ingester`, `ANALYZE tc.span, tc.trace_attribute` does nothing: PostgreSQL warns `permission denied to analyze "span", skipping it`, and no error reaches JDBC. `GRANT MAINTAIN` on the parents analyzes the parents but skips every partition with the same warning. Because autovacuum, and with it auto-analyze, is off for partitions, they would never get statistics. **Deviation:** new `SECURITY DEFINER` function `tc.analyze_data_tables()` (04 §4.2), executable by `tc_ingester`; called as the owner, it fills statistics for parents and partitions. |
+
+**Other decisions.**
+
+- **Starter location for Phase S.** Proposed: copy the starter into `tcs-v2/otlp-kafka-export-tracing-starter` as a reactor module. The v1 starter stays untouched for `opentelemetry-demo` until Sd-2. Phase 3 golden records (3b-1) can then depend on the real encoder directly. The starter keeps its own test rules (T13): its module overrides the surefire includes for `*Tests`.
+
+## 11. Use case → tests
+
+| UC | Tests |
+|---|---|
+| UC-01 | S-03, S-04, A-01…A-03, M-01, P-07, 7-1 |
+| UC-02 | P-08, M-03 |
+| UC-03 | A-04, A-05, M-02 |
+| UC-04 | D-05…D-07, P-03…P-06, A-07, M-05…M-07, 7-3 |
+| UC-05 | D-10, P-11, A-08, R-01, U-03, U-04 |
+| UC-06 | P-12, R-02, U-01 |
+| UC-07 | D-03, P-13, P-14, A-09, R-03, U-02 |
+| UC-08 | P-16, R-04, U-02 |
+| UC-09 | D-12…D-17, P-17, A-10, R-05, U-05, 7-1 |
+| UC-10 | D-12, A-10, R-05, U-05 |
+| UC-11 | R-06, U-01…U-06 |
+| UC-12 | S-06…S-16 |
+
+---
+
+## 12. Progress checklist
+
+**Phase 0 — Reset and spike**
+- [x] 0-1…0-9 repository reset
+- [x] 0-10…0-16 spike recorded
+- [x] Gate
+
+**Phase S — Starter v2**
+- [ ] Sa, Sb, S-01…S-16 red, Sd, Se
+
+**Phase 1 — Domain**
+- [ ] 1a, 1b, D-01…D-18 red, 1d, 1e
+
+**Phase 2 — Data**
+- [ ] 2a, 2b, P-01…P-18 red, 2d-1…2d-4, 2e
+
+**Phase 3 — Application**
+- [ ] 3a, 3b, A-01…A-12 red, 3d, 3e
+
+**Phase 4 — Messaging and scheduling**
+- [ ] 4a, 4b, M-01…M-08 red, 4d, 4e
+
+**Phase 5 — REST API**
+- [ ] 5a, 5b, R-01…R-09 red, 5d, 5e
+
+**Phase 6 — UI**
+- [ ] 6a, 6b, U-01…U-06 red, 6d, 6e
+
+**Phase 7 — E2E, performance, deployment**
+- [ ] 7-1…7-6
+
+---
+
+## 13. Risks
+
+| Risk | Mitigation |
+|---|---|
+| `TraceRequestMarshaler` (internal API) changes in a Boot upgrade | S-01 decodes the output on every build; spike 0-10 passed; fallback: hand-written mapping to `opentelemetry-proto` classes (01 §2.3) |
+| Producers without the starter send no searchable-key headers | `tcs.indexing.additional-keys`; documented in UC-01 1b |
+| Partition DDL blocks inserts under load | Creation uses create + attach, which does not conflict with inserts (spike 0-13); drops use a lock timeout and retry next minute (P-04, B4); fallback `DETACH CONCURRENTLY` (04 §7.5) |
+| Broad attribute searches time out | Statement timeout + UI hint; benchmark B5 decides whether a per-key statistics hint is needed |
+| A misconfigured correlation key (hub) makes walks expensive | `max-traces` / `max-rounds` limits, `truncated` flag, UI banner (D-15) |
+| Full-context tests slow the suite | One context per module, singleton containers (T6, T7), budget tracked from Phase 0 (v1 measured ≈ 6 s first class, < 0.2 s later classes) |
