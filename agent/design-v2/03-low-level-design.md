@@ -45,7 +45,7 @@ flowchart LR
         bsp[BatchSpanProcessor]
         exp[KafkaSpanExporter]
         enc[OtlpTraceRequestEncoder<br/>TraceRequestMarshaler]
-        tpl[otlpKafkaTemplate<br/>KafkaTemplate&lt;String, byte&#91;&#93;&gt;]
+        tpl[KafkaTemplate&lt;String, byte&#91;&#93;&gt;<br/>owned by the exporter]
     end
     bean -->|around advice| aspect
     aspect -->|setAttribute typed| span
@@ -60,7 +60,7 @@ flowchart LR
 
 | File | Status | Purpose |
 |---|---|---|
-| `OtlpKafkaTracingEnvironmentListener` | unchanged | Disables Boot's OTLP exporter, copies sampling probability |
+| `OtlpKafkaTracingEnvironmentListener` | unchanged (Javadoc added, own test class) | Disables Boot's OTLP exporter, copies sampling probability |
 | `OtlpKafkaTracingAutoConfiguration` | changed | `byte[]` producer stack, `SearchableAttributeKeys` bean, advisor wiring |
 | `OtlpKafkaTracingProperties` | changed | Adds `tracing.searchable-attribute-keys`; producer value serializer becomes `ByteArraySerializer` |
 | `KafkaSpanExporter` | changed | Encodes OTLP, adds headers |
@@ -71,7 +71,7 @@ flowchart LR
 | `TraceAttributeInterceptor` (replaces `TraceAttributeAspect`) | changed | Advisor instead of an `@Aspect`; handles both annotations incl. interface-declared ones, arguments in SpEL, typed values |
 | `TraceMessage`, `TraceMessageMapper` | **deleted** | Replaced by OTLP |
 
-`pom.xml`: add `io.opentelemetry:opentelemetry-exporter-otlp-common` (version managed by Boot's OpenTelemetry BOM). Remove `tools.jackson.core:jackson-databind` if nothing else uses it. Test scope: add `io.opentelemetry.proto:opentelemetry-proto` 1.11.1-alpha for decoding in tests. The artifact version becomes `0.1.0-SNAPSHOT`.
+`pom.xml`: add `io.opentelemetry:opentelemetry-exporter-otlp-common` (version managed by Boot's OpenTelemetry BOM). Remove `tools.jackson.core:jackson-databind` if nothing else uses it. Test scope: add `io.opentelemetry.proto:opentelemetry-proto` 1.11.1-alpha for decoding in tests. The artifact version becomes `0.1.0-SNAPSHOT`. **As built:** the starter is the module `tcs-v2/otlp-kafka-export-tracing-starter` of the v2 reactor and inherits its parent POM; `aspectjweaver` is no longer a dependency (the interceptor is a plain Spring AOP advisor).
 
 ### 2.4 `OtlpTraceRequestEncoder` and `KafkaSpanExporter`
 
@@ -130,7 +130,7 @@ public class KafkaSpanExporter implements SpanExporter {
 
     private CompletableResultCode exportTrace(String traceId, List<SpanData> spans) {
         try {
-            var record = new ProducerRecord<>(topic, null, traceId, OtlpTraceRequestEncoder.encode(spans),
+            ProducerRecord<String, byte[]> record = new ProducerRecord<>(topic, null, traceId, OtlpTraceRequestEncoder.encode(spans),
                     searchableKeyHeaders(spans));
             CompletableResultCode result = new CompletableResultCode();
             kafkaTemplate.send(record).whenComplete((metadata, exception) -> {
@@ -171,7 +171,7 @@ Notes:
 - **Key format.** `SpanData.getTraceId()` is already 32 lowercase hex characters, so the key equals the trace id string in logs and in the UI.
 - **Why one record per trace and not one per batch.** A per-batch record would mix traces and could not be keyed by trace id; per-trace records keep all fragments of a trace in one partition and ordered (02 ADR-01).
 - **Headers.** One header per key, repeated, so keys need no escaping. A record without searchable keys has no header.
-- **Record size.** At most `max-batch-size` (512) spans per record; ≈ 230 KB worst case at A2 sizes, below the 1 MiB default `max.request.size`.
+- **Record size.** At most Boot's `management.opentelemetry.tracing.export.max-batch-size` (512) spans per record; ≈ 230 KB worst case at A2 sizes, below the 1 MiB default `max.request.size`.
 - **Internal API guard.** `OtlpTraceRequestEncoderTests` decodes the bytes with `ExportTraceServiceRequest.parseFrom` and compares every field with the input `SpanData`. A Boot upgrade that changes `TraceRequestMarshaler` fails this test.
 
 ### 2.5 `SearchableAttributeKeys`
@@ -200,7 +200,7 @@ public final class SearchableAttributeKeys {
 
 The bean starts with:
 
-1. `management.otlp.tracing.searchable-attribute-keys` (list, default empty), for keys set by other code, e.g. `Span.current().setAttribute` or an instrumentation;
+1. `tcs.tracing.searchable-attribute-keys` (list, default empty), for keys set by other code, e.g. `Span.current().setAttribute` or an instrumentation;
 2. `management.tracing.baggage.tag-fields` (bound with `Binder`), because Micrometer Tracing copies those baggage entries onto every span. This is the recommended way to carry `idp.auth_session_id` across services.
 
 `TraceAttributeInterceptor` adds each key it sets whose annotation has `searchable = true` (the default). Keys are static strings in annotations, so the set stays small.
@@ -274,7 +274,7 @@ public class TraceAttributeInterceptor implements MethodInterceptor {
         Class<?> targetClass = AopUtils.getTargetClass(invocation.getThis());
         MethodAttributes attributes = attributes(invocation.getMethod(), targetClass);
         // parameter names come from the implementation method, which the annotations may not be declared on
-        var context = new MethodBasedEvaluationContext(result, attributes.method(), invocation.getArguments(), parameterNames);
+        MethodBasedEvaluationContext context = new MethodBasedEvaluationContext(result, attributes.method(), invocation.getArguments(), parameterNames);
         context.setVariable("result", result);
         context.setVariable("args", invocation.getArguments());
         Span span = Span.current();
@@ -306,7 +306,7 @@ public class TraceAttributeInterceptor implements MethodInterceptor {
 **Deviation (Phase 0 spike 0-15): an advisor, not an `@Aspect`.** An AspectJ `@annotation(…)` pointcut matches only annotations on the implementation method; an annotation declared on an interface method is never matched (verified with JDK and CGLIB proxies). The interceptor is therefore registered as an advisor whose pointcut checks inherited annotations:
 
 ```java
-var pointcut = new ComposablePointcut(new AnnotationMatchingPointcut(null, TraceAttribute.class, true))
+ComposablePointcut pointcut = new ComposablePointcut(new AnnotationMatchingPointcut(null, TraceAttribute.class, true))
         .union(new AnnotationMatchingPointcut(null, TraceAttributes.class, true));   // true = check interfaces and superclasses
 new DefaultPointcutAdvisor(pointcut, new TraceAttributeInterceptor(searchableKeys));
 ```
@@ -338,56 +338,64 @@ Behaviour changes compared with v1, all compatible with existing usages:
 
 ### 2.7 Properties
 
+**Deviation (Phase S review).** Spring Boot 4 deprecates `management.otlp.tracing.*` at level `error` (replacements under `management.tracing.export.otlp.*` and `management.opentelemetry.tracing.export.*`), so the starter moved to a namespace of its own, `tcs.tracing`, and its batching settings were dropped in favour of Boot's.
+
 | Property | Default | Change |
 |---|---|---|
-| `management.otlp.topic` | `otlp-traces` | — |
-| `management.otlp.kafka.*` | idempotent producer, `acks=all`, max retries | value serializer is `ByteArraySerializer`; recommend `compression-type: zstd` |
-| `management.otlp.tracing.sampling.probability` | `1.0` | — |
-| `management.otlp.tracing.export.enabled` / `schedule-delay` / `timeout` / `max-queue-size` / `max-batch-size` | `true` / 5 s / 30 s / 2048 / 512 | — |
-| `management.otlp.tracing.searchable-attribute-keys` | `[]` | **new** |
+| `tcs.tracing.enabled` | `true` | **renamed** from `management.otlp.tracing.export.enabled` |
+| `tcs.tracing.topic` | `otlp-traces` | **renamed** from `management.otlp.topic` |
+| `tcs.tracing.kafka.*` | idempotent producer, `acks=all`, max retries, `max.block.ms=5000` | **renamed** from `management.otlp.kafka.*`; serializers are fixed (`String`/`byte[]`); recommend `compression-type: zstd`. The `max.block.ms` default keeps an unreachable broker from blocking the export thread for Kafka's default 60 s per trace |
+| `tcs.tracing.searchable-attribute-keys` | `[]` | **new** |
+| `management.tracing.sampling.probability` | `1.0` while the starter exports (Boot's default 0.1) | the starter's own sampling property is gone; it sets Boot's at the lowest precedence |
+| `management.opentelemetry.tracing.export.schedule-delay` / `timeout` / `max-queue-size` / `max-batch-size` | Boot's: 5 s / 30 s / 2048 / 512 | replace `management.otlp.tracing.export.*` |
 
-### 2.8 Auto-configuration changes
+### 2.8 Auto-configuration
+
+**Deviation (Phase S review).** The starter registers no `BatchSpanProcessor`. Boot's `OpenTelemetryTracingAutoConfiguration` creates its own processor (`@ConditionalOnMissingBean`) before the starter's auto-configuration is processed, and that processor exports to every `SpanExporter` bean. The starter therefore only contributes the exporter, and Boot's span filters and batching apply. The Kafka producer is not a bean either: as a `SmartLifecycle` bean, Spring stopped it before the tracer provider exported its last spans. The exporter owns it and closes it in `shutdown()` (`ProducerFactory.reset()`).
 
 ```java
 @Bean
-@ConditionalOnMissingBean(name = "otlpKafkaProducerFactory")
-@ConditionalOnProperty(prefix = "management.otlp.tracing.export", name = "enabled", havingValue = "true", matchIfMissing = true)
-public DefaultKafkaProducerFactory<String, byte[]> otlpKafkaProducerFactory(OtlpKafkaTracingProperties properties) {
-    Map<String, Object> producerProperties = new HashMap<>(properties.getKafka().buildProducerProperties());
-    return new DefaultKafkaProducerFactory<>(producerProperties, new StringSerializer(), new ByteArraySerializer());
+@ConditionalOnMissingBean
+public SearchableAttributeKeys searchableAttributeKeys(OtlpKafkaTracingProperties properties, Environment environment) {
+    // tcs.tracing.searchable-attribute-keys ∪ management.tracing.baggage.tag-fields
 }
 
 @Bean
 @ConditionalOnMissingBean
-public SearchableAttributeKeys searchableAttributeKeys(OtlpKafkaTracingProperties properties, Environment environment) {
-    List<String> baggageTagFields = Binder.get(environment)
-            .bind("management.tracing.baggage.tag-fields", Bindable.listOf(String.class))
-            .orElse(List.of());
-    return new SearchableAttributeKeys(concat(properties.getTracing().getSearchableAttributeKeys(), baggageTagFields));
+@ConditionalOnBooleanProperty(name = "tcs.tracing.enabled", matchIfMissing = true)
+public KafkaSpanExporter kafkaSpanExporter(OtlpKafkaTracingProperties properties, SearchableAttributeKeys keys) {
+    DefaultKafkaProducerFactory<String, byte[]> producerFactory = new DefaultKafkaProducerFactory<>(
+            properties.getKafka().buildProducerProperties(), new StringSerializer(), new ByteArraySerializer());
+    return new KafkaSpanExporter(new KafkaTemplate<>(producerFactory), properties.getTopic(), keys);
 }
 
 @Bean
 @ConditionalOnMissingBean(name = "traceAttributeAdvisor")
 @Role(BeanDefinition.ROLE_INFRASTRUCTURE)   // also applied when Boot falls back to InfrastructureAdvisorAutoProxyCreator (no AspectJ)
 public static DefaultPointcutAdvisor traceAttributeAdvisor(ObjectProvider<SearchableAttributeKeys> searchableAttributeKeys) {
-    var pointcut = new ComposablePointcut(new AnnotationMatchingPointcut(null, TraceAttribute.class, true))
+    ComposablePointcut pointcut = new ComposablePointcut(new AnnotationMatchingPointcut(null, TraceAttribute.class, true))
             .union(new AnnotationMatchingPointcut(null, TraceAttributes.class, true));
-    // the advisor is created while post-processors are set up; resolve the registry only on the first call
-    return new DefaultPointcutAdvisor(pointcut, new TraceAttributeInterceptor(searchableAttributeKeys::getObject));
+    // the advisor is created while post-processors are set up; resolve the registry once, on the first call
+    return new DefaultPointcutAdvisor(pointcut,
+            new TraceAttributeInterceptor(SingletonSupplier.of(searchableAttributeKeys::getObject)));
 }
 ```
 
-`otlpKafkaTemplate`, `kafkaSpanExporter` and `otlpKafkaBatchSpanProcessor` change only their generic types and constructor arguments.
+Further review changes:
+- **Logging.** The exporter logs one WARN per failed batch, with the number of failed traces and the most specific cause. Per-trace stack traces are logged at DEBUG.
+- **Fail fast on a version mismatch.** The exporter encodes an empty request in its constructor, so a mismatched OpenTelemetry SDK fails at start-up. A `LinkageError` during an export fails that export instead of killing the worker thread.
+- **Unparsable expressions.** The interceptor logs an expression it cannot parse once, at WARN, and ignores it. The method's result is always returned.
 
 ### 2.9 Starter tests
 
 | Test class | What it proves |
 |---|---|
 | `OtlpTraceRequestEncoderTests` | Bytes decode as `ExportTraceServiceRequest`; ids, times, kind, status, attributes of every type, events, links, resource and scope match the `SpanData`; spans of two resources produce two `ResourceSpans` |
-| `KafkaSpanExporterTests` | One record per trace; key = trace id; headers only for searchable keys present; send failure fails the result; shutdown semantics |
+| `KafkaSpanExporterTests` | One record per trace; key = trace id; headers only for searchable keys present; send failure and partial failure fail the result with one warning; shutdown flushes and closes the producer once |
 | `SearchableAttributeKeysTests` | Initial keys, added keys, thread safety |
-| `TraceAttributeInterceptorTests` | Single annotation; container; repeated form; arguments by name and position; `void` and `null` results; typed values; evaluation failure is not thrown; `searchable = false` not registered; interface-declared annotations |
-| `OtlpKafkaTracingAutoConfigurationTests` | Bean wiring; baggage tag fields become searchable; beans back off when user-defined |
+| `TraceAttributeInterceptorTests` | Single annotation; container; repeated form; arguments by name and position; `void` and `null` results; typed values; evaluation and parse failures are not thrown; `searchable = false` not registered; interface-declared annotations |
+| `OtlpKafkaTracingAutoConfigurationTests` | Bean wiring; producer defaults; baggage tag fields become searchable; beans back off when user-defined; with Boot's tracing auto-configuration, Boot's processor feeds the exporter |
+| `OtlpKafkaTracingEnvironmentListenerTests` | Boot's OTLP export off and full sampling by default while exporting; explicit properties win; nothing when export is disabled |
 
 ### 2.10 Demo application changes
 
@@ -573,7 +581,7 @@ Three statements per batch, in this order, all in the batch transaction (SQL in 
 
 ```java
 void publish(ConsumerRecord<String, byte[]> record, RejectionReason reason, String detail) {
-    var deadLetter = new ProducerRecord<>(deadLetterTopic, null, record.key(), record.value(), List.of(
+    ProducerRecord<String, byte[]> deadLetter = new ProducerRecord<>(deadLetterTopic, null, record.key(), record.value(), List.of(
             header("tcs-dlq-reason", reason.name()),
             header("tcs-dlq-exception", detail == null ? "" : detail),
             header("tcs-dlq-source-partition", Integer.toString(record.partition())),

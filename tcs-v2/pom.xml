@@ -5,7 +5,8 @@
 
     <!--
       Trace Collector System v2 (TCS v2) reactor. Design: agent/design-v2/01..08, plan: agent/design-v2/09.
-      The v1 reactor lives in ../tcs-v1 and is frozen.
+      The v1 reactor lives in ../tcs-v1 and is frozen. The module otlp-kafka-export-tracing-starter is the client
+      library; ../otlp-kafka-export-tracing-starter is its frozen v1 version, used by nothing.
     -->
     <parent>
         <groupId>org.springframework.boot</groupId>
@@ -28,6 +29,8 @@
         <module>tc-persistence</module>
         <!-- test infrastructure (test scope only) -->
         <module>tc-test-infra</module>
+        <!-- client library: the starter that services use to export their traces -->
+        <module>otlp-kafka-export-tracing-starter</module>
         <!-- deployables -->
         <module>tc-schema-migrator</module>
         <module>tc-ingester</module>
@@ -40,6 +43,7 @@
 
         <!-- not managed by Spring Boot 4.1.3 (Boot manages Testcontainers 2.0.5, Liquibase 5.0.4,
              Awaitility 4.3.0, Caffeine 3.2.4, AssertJ, JUnit Jupiter 6) -->
+        <opentelemetry-proto.version>1.11.1-alpha</opentelemetry-proto.version>
         <springdoc.version>3.0.3</springdoc.version>
         <archunit.version>1.4.1</archunit.version>
         <wiremock.version>3.13.2</wiremock.version>
@@ -87,6 +91,12 @@
             </dependency>
 
             <!-- third party -->
+            <!-- protobuf-java comes from Boot's protobuf-bom (4.36.2), the version this release is built with -->
+            <dependency>
+                <groupId>io.opentelemetry.proto</groupId>
+                <artifactId>opentelemetry-proto</artifactId>
+                <version>${opentelemetry-proto.version}</version>
+            </dependency>
             <dependency>
                 <groupId>org.springdoc</groupId>
                 <artifactId>springdoc-openapi-starter-webmvc-api</artifactId>

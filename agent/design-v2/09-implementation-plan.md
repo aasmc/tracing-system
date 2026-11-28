@@ -112,14 +112,14 @@ Results and deviations are in §10.1. The spike was a throw-away Maven project o
 
 ### 2.1 Step a — API
 
-- [ ] **Sa-1** `TraceAttribute` (`@Repeatable`, `searchable`), `TraceAttributes`, `SearchableAttributeKeys`, `OtlpTraceRequestEncoder`, changed `KafkaSpanExporter` constructor, new property `tracing.searchable-attribute-keys` (03 §2).
-- [ ] **Sa-2** Version `0.1.0-SNAPSHOT`; dependencies per 03 §2.3.
+- [x] **Sa-1** `TraceAttribute` (`@Repeatable`, `searchable`), `TraceAttributes`, `SearchableAttributeKeys`, `OtlpTraceRequestEncoder`, changed `KafkaSpanExporter` constructor, new property `tracing.searchable-attribute-keys` (03 §2).
+- [x] **Sa-2** Version `0.1.0-SNAPSHOT`; dependencies per 03 §2.3. The starter is the module `tcs-v2/otlp-kafka-export-tracing-starter` (§10.2).
 
 ### 2.2 Step b — Test model
 
-- [ ] **Sb-1** `SpanDataFixtures`: spans with every attribute type, events, links, two resources, two scopes, error status (built with `TestSpanData` from `opentelemetry-sdk-testing`).
-- [ ] **Sb-2** `RecordingKafkaTemplate` (a `KafkaTemplate` subclass over a `MockProducer`) to capture records without a broker.
-- [ ] **Sb-3** `IdpServiceFixture`: beans with `@TraceAttribute(s)` on classes and interfaces, mirroring UC-12.
+- [x] **Sb-1** `SpanDataFixtures`: spans with every attribute type, events, links, two resources, two scopes, error status (built with `TestSpanData` from `opentelemetry-sdk-testing`).
+- [x] **Sb-2** `RecordingKafkaTemplate` (a `KafkaTemplate` subclass over a `MockProducer`) to capture records without a broker.
+- [x] **Sb-3** `IdpServiceFixture`: beans with `@TraceAttribute(s)` on classes and interfaces, mirroring UC-12.
 
 ### 2.3 Step c — Tests (red)
 
@@ -129,24 +129,25 @@ Results and deviations are in §10.1. The spike was a throw-away Maven project o
 | S-02 | `OtlpTraceRequestEncoderTests` | Two resources → two `ResourceSpans`; two scopes → two `ScopeSpans` |
 | S-03 | `KafkaSpanExporterTests` | One record per trace; key = 32 lowercase hex trace id; value decodes |
 | S-04 | `KafkaSpanExporterTests` | One `tcs-searchable-attribute` header per searchable key present; none for others; no header when none present |
-| S-05 | `KafkaSpanExporterTests` | Send failure fails the result; shutdown rejects later exports and flushes once (kept from v1) |
+| S-05 | `KafkaSpanExporterTests` | Send failure and partial failure fail the result with one warning per batch; shutdown flushes and closes the producer once and rejects later exports |
 | S-06 | `SearchableAttributeKeysTests` | Initial keys; added keys; concurrent adds |
 | S-07 | `TraceAttributeInterceptorTests` | Single `@TraceAttribute` on the return value (existing behaviour) |
-| S-08 | `TraceAttributeInterceptorTests` | `@TraceAttributes` container and the repeated form give the same attributes in declaration order |
-| S-09 | `TraceAttributeInterceptorTests` | Arguments by name, `#p0`, `#a0`, `#args`, `#result` |
+| S-08 | `TraceAttributeInterceptorTests` | `@TraceAttributes` container and the repeated form give the same attributes |
+| S-09 | `TraceAttributeInterceptorTests` | Arguments by name, `#p0`, `#a0`, `#args`, `#result`; repeated calls with different arguments and results each get their own values (only parsed expressions are cached) |
 | S-10 | `TraceAttributeInterceptorTests` | `void` / `null` result: argument expressions applied, result expressions skipped without WARN |
 | S-11 | `TraceAttributeInterceptorTests` | Typed values: string, enum, boolean, int/long, float/double, other objects |
-| S-12 | `TraceAttributeInterceptorTests` | Evaluation error logged, not thrown; other attributes still set; method result returned |
+| S-12 | `TraceAttributeInterceptorTests` | Evaluation error logged, not thrown; an unparsable expression is logged once and skipped; other attributes still set; method result returned |
 | S-13 | `TraceAttributeInterceptorTests` | Method throws: no attributes, exception unchanged |
 | S-14 | `TraceAttributeInterceptorTests` | `searchable = false` sets the attribute but does not register the key |
 | S-15 | `TraceAttributeInterceptorTests` | Annotation declared on an interface method is applied, with JDK and CGLIB proxies, in a Boot context with and without AspectJ on the classpath |
-| S-16 | `OtlpKafkaTracingAutoConfigurationTests` | Bean graph with `byte[]` template; baggage tag fields and configured keys are searchable; user beans win |
+| S-16 | `OtlpKafkaTracingAutoConfigurationTests` | Exporter and advisor registered; producer defaults incl. `max.block.ms`; baggage tag fields and configured keys are searchable; export disabled keeps the advisor; user beans win; with Boot's tracing auto-configuration, Boot's batch span processor feeds the exporter |
+| S-17 | `OtlpKafkaTracingEnvironmentListenerTests` | Boot's OTLP export off and sampling copied while exporting; explicit properties win; nothing when disabled; added once |
 
 ### 2.4 Steps d, e
 
-- [ ] **Sd-1** Implement; delete `TraceMessage`, `TraceMessageMapper` and their tests.
-- [ ] **Sd-2** `mvn install`; update `opentelemetry-demo` to `0.1.0-SNAPSHOT` and add the IdP demo endpoints (03 §2.10); `./mvnw test` green.
-- [ ] **Se-1** Gate: S-01…S-16 green; README of the starter describes the wire contract and the annotation forms; `CLAUDE.md` starter section updated.
+- [x] **Sd-1** Implement; `TraceMessage`, `TraceMessageMapper` and their tests are not carried over.
+- [x] **Sd-2** `mvn install`; update `opentelemetry-demo` to `0.1.0-SNAPSHOT` and add the IdP demo endpoints (03 §2.10); `./mvnw test` green.
+- [x] **Se-1** Gate: S-01…S-17 green; README of the starter describes the wire contract and the annotation forms; `CLAUDE.md` starter section updated.
 
 ---
 
@@ -372,67 +373,36 @@ Results and deviations are in §10.1. The spike was a throw-away Maven project o
 
 **Other decisions.**
 
-- **Starter location for Phase S.** Proposed: copy the starter into `tcs-v2/otlp-kafka-export-tracing-starter` as a reactor module. The v1 starter stays untouched for `opentelemetry-demo` until Sd-2. Phase 3 golden records (3b-1) can then depend on the real encoder directly. The starter keeps its own test rules (T13): its module overrides the surefire includes for `*Tests`.
+- **Starter location for Phase S** (agreed): `tcs-v2/otlp-kafka-export-tracing-starter`, a reactor module; see §10.2.
 
-## 11. Use case → tests
+### 10.2 Phase S (2026-11-28)
 
-| UC | Tests |
-|---|---|
-| UC-01 | S-03, S-04, A-01…A-03, M-01, P-07, 7-1 |
-| UC-02 | P-08, M-03 |
-| UC-03 | A-04, A-05, M-02 |
-| UC-04 | D-05…D-07, P-03…P-06, A-07, M-05…M-07, 7-3 |
-| UC-05 | D-10, P-11, A-08, R-01, U-03, U-04 |
-| UC-06 | P-12, R-02, U-01 |
-| UC-07 | D-03, P-13, P-14, A-09, R-03, U-02 |
-| UC-08 | P-16, R-04, U-02 |
-| UC-09 | D-12…D-17, P-17, A-10, R-05, U-05, 7-1 |
-| UC-10 | D-12, A-10, R-05, U-05 |
-| UC-11 | R-06, U-01…U-06 |
-| UC-12 | S-06…S-16 |
+**As built.**
+- **Module.** `tcs-v2/otlp-kafka-export-tracing-starter` (`ru.aasmc:otlp-kafka-export-tracing-starter:0.1.0-SNAPSHOT`) is a module of the v2 reactor. It inherits the reactor's parent POM: `-Werror`, Spotless, JaCoCo, and the Boot 4.1.3 BOM. It depends on no TCS module. The v1 starter in `otlp-kafka-export-tracing-starter/` is untouched and no longer used.
+- **Dependencies.**
+  - Added: `opentelemetry-exporter-otlp-common`. In test scope: `opentelemetry-sdk-testing`, `opentelemetry-proto` (version pinned in the parent), and `aspectjweaver`, so the advisor is tested with and without AspectJ.
+  - Removed: `jackson-databind` and the compile-scope `aspectjweaver`.
+- **Classes.** `OtlpTraceRequestEncoder`, `KafkaSpanExporter`, `SearchableAttributeKeys`, `TraceAttribute`/`TraceAttributes`, `TraceAttributeInterceptor` with the advisor bean, `OtlpKafkaTracingAutoConfiguration`. `OtlpKafkaTracingProperties` and `OtlpKafkaTracingEnvironmentListener` are carried over with the new property and Javadoc.
+- **Tests.** 37 starter tests (S-01…S-17). The tests written before the code were all red first. Coverage: line 95.7 %, branch 94.4 %.
+- **Demo.** `opentelemetry-demo` uses 0.1.0-SNAPSHOT. `IdpLoginService` and `IdpLoginController` serve `POST /demo/login/{first-factor,second-factor,token}` and hash the authorization code. `IdpLoginTests` runs the three requests through the full Boot context and checks the attributes on each request's server span, using an in-memory span processor next to the Kafka one. Both demo tests pass.
+- **Wire contract and annotation forms.** Documented in the starter's `README.md`.
 
----
+**Deviations.**
+- **S-08** no longer claims declaration order: span attributes are a map, so order is not observable. Duplicate keys are not a supported use.
+- **S-17 is new.** The environment listener had no test class of its own.
+- **`RecordingKafkaTemplate`** is a `KafkaTemplate` over spring-kafka's `MockProducerFactory` with a non-auto-completing `MockProducer`. Tests decide when sends succeed or fail, and the template counts flushes.
+- **Fixture types are public.** With a `FilteredClassLoader` (the no-AspectJ case), CGLIB cannot subclass package-private classes.
+- **Consumers need the reactor POM.** The published POM names `ru.aasmc:trace-collector` as parent, so it must be installed or deployed together with the starter (`mvn install -pl otlp-kafka-export-tracing-starter -am`).
 
-## 12. Progress checklist
-
-**Phase 0 — Reset and spike**
-- [x] 0-1…0-9 repository reset
-- [x] 0-10…0-16 spike recorded
-- [x] Gate
-
-**Phase S — Starter v2**
-- [ ] Sa, Sb, S-01…S-16 red, Sd, Se
-
-**Phase 1 — Domain**
-- [ ] 1a, 1b, D-01…D-18 red, 1d, 1e
-
-**Phase 2 — Data**
-- [ ] 2a, 2b, P-01…P-18 red, 2d-1…2d-4, 2e
-
-**Phase 3 — Application**
-- [ ] 3a, 3b, A-01…A-12 red, 3d, 3e
-
-**Phase 4 — Messaging and scheduling**
-- [ ] 4a, 4b, M-01…M-08 red, 4d, 4e
-
-**Phase 5 — REST API**
-- [ ] 5a, 5b, R-01…R-09 red, 5d, 5e
-
-**Phase 6 — UI**
-- [ ] 6a, 6b, U-01…U-06 red, 6d, 6e
-
-**Phase 7 — E2E, performance, deployment**
-- [ ] 7-1…7-6
-
----
-
-## 13. Risks
-
-| Risk | Mitigation |
-|---|---|
-| `TraceRequestMarshaler` (internal API) changes in a Boot upgrade | S-01 decodes the output on every build; spike 0-10 passed; fallback: hand-written mapping to `opentelemetry-proto` classes (01 §2.3) |
-| Producers without the starter send no searchable-key headers | `tcs.indexing.additional-keys`; documented in UC-01 1b |
-| Partition DDL blocks inserts under load | Creation uses create + attach, which does not conflict with inserts (spike 0-13); drops use a lock timeout and retry next minute (P-04, B4); fallback `DETACH CONCURRENTLY` (04 §7.5) |
-| Broad attribute searches time out | Statement timeout + UI hint; benchmark B5 decides whether a per-key statistics hint is needed |
-| A misconfigured correlation key (hub) makes walks expensive | `max-traces` / `max-rounds` limits, `truncated` flag, UI banner (D-15) |
-| Full-context tests slow the suite | One context per module, singleton containers (T6, T7), budget tracked from Phase 0 (v1 measured ≈ 6 s first class, < 0.2 s later classes) |
+**Review addendum (subagent review of Phase S, fixed before hand-over).**
+1. **Boot's processor won.** Spring Boot's `OpenTelemetryTracingAutoConfiguration` registers its `BatchSpanProcessor` first, so the starter's processor never existed in a real application, and the starter's batching properties had no effect.
+   - The starter now registers only the exporter. Batching uses Boot's `management.opentelemetry.tracing.export.*`.
+   - A new S-16 case runs with Boot's tracing auto-configurations and shows that a finished span becomes a record.
+2. **Unparsable expressions.** A SpEL expression that could not be parsed threw to the caller after the method had run. It is now logged once and skipped (S-12).
+3. **Unreachable broker.** A send waited up to Kafka's default `max.block.ms` of 60 s on the single export thread. The default is now 5 s and can be configured.
+4. **Producer lifecycle.** The producer factory was a `SmartLifecycle` bean, so Spring stopped it before the last export, and it re-created producers during shutdown. The exporter now owns the producer and closes it in `shutdown()`. In a demo run against a dead broker, one producer is created, flushed, then closed.
+5. **Logging.** There is one WARN per failed batch with the count and the cause; per-trace details are at DEBUG.
+6. **Fail fast.** The exporter encodes an empty request at construction, and a `LinkageError` during an export fails that export. The README states the OpenTelemetry version-alignment requirement.
+7. **Registry lookup.** The interceptor resolves the key registry once (`SingletonSupplier`).
+8. **Property namespace.** Spring Boot 4 deprecates `management.otlp.tracing.*`, the starter's old main switch, at level `error`. The properties moved to `tcs.tracing.*` (03 §2.7), and the starter's own sampling property was replaced by a default for Boot's.
+9. **Smaller fixes.** Docs and comments, test names without history, the demo returns 400 for an unknown session or code, and the demo is on Boot 4.1.3.

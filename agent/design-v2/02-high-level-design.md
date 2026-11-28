@@ -373,7 +373,7 @@ v1 kept a `trace_summary` row per trace, merged on every fragment. With one hour
 
 **Context.** Indexing every span attribute would multiply the write volume (≈ 10 attributes per span, 200 000 index rows/s at profile M). v1 kept an admin-managed registry; v2 has no admin API.
 
-**Decision.** The starter adds one Kafka header `tcs-searchable-attribute` per searchable key present in the record. A key is searchable when it was set through `@TraceAttribute`, when it is a baggage tag field (`management.tracing.baggage.tag-fields`), or when it is listed in `management.otlp.tracing.searchable-attribute-keys`. The ingester indexes span attributes whose key is in the header set or in its own `tcs.indexing.additional-keys` (for producers that do not use the starter). Business operation keys must be searchable.
+**Decision.** The starter adds one Kafka header `tcs-searchable-attribute` per searchable key present in the record. A key is searchable when it was set through `@TraceAttribute`, when it is a baggage tag field (`management.tracing.baggage.tag-fields`), or when it is listed in `tcs.tracing.searchable-attribute-keys`. The ingester indexes span attributes whose key is in the header set or in its own `tcs.indexing.additional-keys` (for producers that do not use the starter). Business operation keys must be searchable.
 
 **Consequences.**
 - No backend configuration is needed for new `@TraceAttribute` keys.

@@ -154,7 +154,7 @@ erDiagram
     TCS_QUERY_CONFIGURATION ||--|{ BUSINESS_OPERATION_DEFINITION : "tcs.business-operations.definitions"
     BUSINESS_OPERATION_DEFINITION ||--|{ CORRELATION_KEY : keys
     TCS_INGEST_CONFIGURATION ||--o{ ADDITIONAL_SEARCHABLE_KEY : "tcs.indexing.additional-keys"
-    STARTER_CONFIGURATION ||--o{ STARTER_SEARCHABLE_KEY : "management.otlp.tracing.searchable-attribute-keys"
+    STARTER_CONFIGURATION ||--o{ STARTER_SEARCHABLE_KEY : "tcs.tracing.searchable-attribute-keys"
     TCS_INGEST_CONFIGURATION ||--|| RETENTION_SETTINGS : "tcs.retention"
 
     TCS_QUERY_CONFIGURATION {

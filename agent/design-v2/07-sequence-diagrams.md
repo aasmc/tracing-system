@@ -30,10 +30,10 @@ sequenceDiagram
     participant S as SecondFactorService.verify
     participant SP as Span.current()
     participant K as SearchableAttributeKeys
-    participant B as BatchSpanProcessor
+    participant B as BatchSpanProcessor (Spring Boot's)
     participant E as KafkaSpanExporter
     participant M as TraceRequestMarshaler
-    participant T as otlpKafkaTemplate
+    participant T as KafkaTemplate (owned by the exporter)
     participant KF as Kafka otlp-traces
 
     C->>P: verify("as-777", otp, 1)

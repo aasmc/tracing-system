@@ -384,7 +384,7 @@ GET /api/v2/attribute-keys
 2. Deploy. The first span carrying `order_id` is exported with header `tcs-searchable-attribute: order_id`.
 3. Within seconds `order_id` appears in `/attribute-keys`. No TCS change is needed.
 
-Alternatives: keys set without the annotation are made searchable with `management.otlp.tracing.searchable-attribute-keys` (starter) or `tcs.indexing.additional-keys` (TCS); baggage tag fields are searchable automatically.
+Alternatives: keys set without the annotation are made searchable with `tcs.tracing.searchable-attribute-keys` (starter) or `tcs.indexing.additional-keys` (TCS); baggage tag fields are searchable automatically.
 
 ---
 

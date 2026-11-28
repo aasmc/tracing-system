@@ -11,6 +11,7 @@ import java.util.concurrent.TimeoutException;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.common.KafkaFuture;
 import org.apache.kafka.common.errors.TopicExistsException;
 
 /**
@@ -60,7 +61,8 @@ public final class KafkaTopicsFixture {
 
     private KafkaTopicsFixture createTopics(Collection<NewTopic> topics) {
         try (Admin admin = admin()) {
-            for (var entry : admin.createTopics(topics).values().entrySet()) {
+            for (Map.Entry<String, KafkaFuture<Void>> entry :
+                    admin.createTopics(topics).values().entrySet()) {
                 try {
                     entry.getValue().get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
                 } catch (ExecutionException e) {

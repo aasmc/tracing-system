@@ -2,6 +2,7 @@ package ru.aasmc.tracing.testinfra.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.sql.Connection;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
@@ -24,7 +25,7 @@ class TcContainersIT {
     @Test
     @DisplayName("the context's DataSource is connected to the PostgreSQL 18 container via @ServiceConnection")
     void given_context_when_queryingServerVersion_then_postgres18() throws Exception {
-        try (var connection = dataSource.getConnection()) {
+        try (Connection connection = dataSource.getConnection()) {
             assertThat(connection.getMetaData().getURL())
                     .isEqualTo(TcContainers.postgres().getJdbcUrl());
         }
