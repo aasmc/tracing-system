@@ -1,12 +1,12 @@
-# CI for the Trace Collector System reactor (09 item 0-5). Runs on a Docker-capable runner;
+# CI for the Trace Collector System v2 reactor (tcs-v2). The frozen v1 reactor (tcs-v1) is not built. Runs on a Docker-capable runner;
 # Testcontainers' Ryuk is enabled (default) and container reuse is never enabled in CI.
 name: trace-collector
 
 on:
   push:
-    paths: ['pom.xml', 'tc-*/**', '.github/workflows/trace-collector.yml']
+    paths: ['tcs-v2/**', '.github/workflows/trace-collector.yml']
   pull_request:
-    paths: ['pom.xml', 'tc-*/**', '.github/workflows/trace-collector.yml']
+    paths: ['tcs-v2/**', '.github/workflows/trace-collector.yml']
 
 jobs:
   verify:
@@ -25,12 +25,13 @@ jobs:
           docker pull apache/kafka:4.2.2
       - name: Build and test (surefire *Test, failsafe *IT, Spotless, JaCoCo)
         run: mvn -B -ntp verify
+        working-directory: tcs-v2
       - name: Test reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: test-reports
           path: |
-            tc-*/target/surefire-reports/
-            tc-*/target/failsafe-reports/
-            tc-*/target/site/jacoco/
+            tcs-v2/tc-*/target/surefire-reports/
+            tcs-v2/tc-*/target/failsafe-reports/
+            tcs-v2/tc-*/target/site/jacoco/

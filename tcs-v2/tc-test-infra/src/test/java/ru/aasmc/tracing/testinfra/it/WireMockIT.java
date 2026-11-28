@@ -1,0 +1,75 @@
+package ru.aasmc.tracing.testinfra.it;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.oauth2.jwt.BadJwtException;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtDecoders;
+import org.springframework.security.oauth2.jwt.JwtValidationException;
+import ru.aasmc.tracing.testinfra.TcWireMockConfiguration;
+import ru.aasmc.tracing.testinfra.TestJwtIssuer;
+
+@InfraIT
+class WireMockIT {
+
+    private static final HttpClient HTTP = HttpClient.newHttpClient();
+
+    @Autowired
+    TestJwtIssuer issuer;
+
+    @Value("${" + TcWireMockConfiguration.ISSUER_URI_PROPERTY + "}")
+    String issuerUriProperty;
+
+    @Test
+    @DisplayName("the OIDC discovery document and the JWKS are served and registered as properties")
+    void given_issuer_when_fetchingDiscoveryAndJwks_then_served() throws Exception {
+        HttpResponse<String> discovery = get(issuer.issuerUri() + "/.well-known/openid-configuration");
+        HttpResponse<String> jwks = get(issuer.jwkSetUri());
+
+        assertThat(discovery.statusCode()).isEqualTo(200);
+        assertThat(discovery.body()).contains("\"issuer\": \"" + issuer.issuerUri() + "\"");
+        assertThat(jwks.statusCode()).isEqualTo(200);
+        assertThat(jwks.body()).contains("\"kid\":\"tc-test-key\"").doesNotContain("\"d\":");
+        assertThat(issuerUriProperty).isEqualTo(issuer.issuerUri());
+    }
+
+    @Test
+    @DisplayName("a JWT minted by TestJwtIssuer validates with Spring's Nimbus decoder built from the issuer")
+    void given_mintedToken_when_decodedViaIssuerLocation_then_validWithScope() {
+        JwtDecoder decoder = JwtDecoders.fromIssuerLocation(issuer.issuerUri());
+
+        Jwt jwt = decoder.decode(issuer.reader());
+
+        assertThat(jwt.getIssuer()).hasToString(issuer.issuerUri());
+        assertThat(jwt.getClaimAsString("scope")).isEqualTo("openid tcs.read");
+    }
+
+    @Test
+    @DisplayName("expired, wrong-issuer and unknown-key tokens are rejected")
+    void given_invalidTokens_when_decoded_then_rejected() {
+        JwtDecoder decoder = JwtDecoders.fromIssuerLocation(issuer.issuerUri());
+
+        assertThatThrownBy(() -> decoder.decode(issuer.token("u").expired().mint()))
+                .isInstanceOf(JwtValidationException.class)
+                .hasMessageContaining("expired");
+        assertThatThrownBy(() -> decoder.decode(issuer.token("u").wrongIssuer().mint()))
+                .isInstanceOf(JwtValidationException.class)
+                .hasMessageContaining("iss");
+        assertThatThrownBy(() -> decoder.decode(issuer.token("u").unknownKey().mint()))
+                .isInstanceOf(BadJwtException.class);
+    }
+
+    private static HttpResponse<String> get(String uri) throws Exception {
+        return HTTP.send(HttpRequest.newBuilder(URI.create(uri)).GET().build(), HttpResponse.BodyHandlers.ofString());
+    }
+}
