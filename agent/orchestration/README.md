@@ -1,0 +1,49 @@
+# TCS v2 — Agent Orchestration System
+
+A multi-agent setup that executes `agent/design-v2/09-implementation-plan.md` with minimal human involvement and minimal token spend.
+
+## Roles
+
+| Role | Agent type | Responsibility |
+|---|---|---|
+| Orchestrator | main session | Picks the next task from the plan, writes briefs, dispatches workers, accepts reports, ticks plan checkboxes, updates `STATE.md`, commits per phase, escalates to the human |
+| Scout | `explore` subagent | Read-only reconnaissance when a brief lacks facts about the codebase |
+| Implementer | `coder` subagent | TDD steps a–e of a layer; one agent per layer, kept alive via `resume` |
+| Reviewer | `java-kotlin-spring-reviewer` subagent | Cold review of the layer's diff after step d |
+| Acceptor | `work-acceptance-reviewer` subagent | Phase gate: verifies every plan checkbox of the phase |
+
+## Pipeline per layer (TDD steps a–e)
+
+1. **Step a — API**: implementer writes interfaces/records/Javadoc with `UnsupportedOperationException` bodies; compiles.
+2. **Step b — test model**: same implementer (`resume`), builders/fixtures compile.
+3. **Step c — tests red**: same implementer; report lists failing test ids and reasons (must fail for the right reason).
+4. **Step d — implement**: same implementer; report carries the `mvn verify` summary.
+5. **Step e — review**: reviewer (cold, reads the diff) → findings go back to the implementer via `resume` → re-verify.
+6. **Phase gate**: acceptor checks the phase's checkboxes against reality → orchestrator ticks the plan, updates `STATE.md`, commits (`TCS v2 Phase N: …`), reports to the human.
+
+## Token economy rules
+
+- One implementer per layer, continued via `resume`; no cold restarts for fixes.
+- Briefs quote only the contract excerpts needed — never "read the whole design doc".
+- Builds and tests run inside subagents; only status + failing test names come back.
+- Reports are capped (~50 lines): `DONE/BLOCKED`, files touched, test status, deviations, follow-ups.
+- The orchestrator never re-reads files it delegated.
+- Parallelism (swarm) only for genuinely independent packets (e.g. `tc-ingester` vs `tc-query-api` in Phase 3 after the shared API step; Phase 6 UI vs backend phases).
+
+## Human involvement
+
+- Checkpoints only at phase gates: orchestrator presents the acceptor's verdict and the commit.
+- Escalation mid-phase only when a worker reports `BLOCKED` or a deviation needs a decision.
+- Git: one commit per accepted phase. Workers never commit.
+
+## Files
+
+- `STATE.md` — living state: current phase/step, done, deviations, blockers. Survives context compaction; the orchestrator re-reads it first in every new session.
+- `briefs/<step-id>.md` — one brief per task packet (template: `briefs/_template.md`).
+- `reports/<step-id>.md` — worker reports (format: `reports/_template.md`).
+
+## Rules every brief must carry
+
+- TDD rules T1–T13 and the Definition of Done from plan §0.3–§0.4.
+- Code rules from `CLAUDE.md`: KISS/DRY/YAGNI; self-contained Javadoc (no citations of ADRs, design sections, use cases or plan items); no test ids in `@DisplayName`; compiler `-Werror`; Spotless (`mvn spotless:apply` before finishing).
+- Exact module paths and package names; the worker must not roam outside the brief's scope without reporting it.
