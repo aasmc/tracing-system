@@ -68,11 +68,13 @@ Packages:
 
 | Package | Content |
 |---|---|
-| `domain.trace` | `TraceId`, `SpanId`, `Span`, `SpanKind`, `StatusCode`, `SpanStatus`, `SpanEvent`, `SpanLink`, `TraceFlags`, `EpochNanos`, `Resource`, `ResourceHash`, `InstrumentationScope`, `TraceSummary` |
-| `domain.attribute` | `AttributeKey`, `AttributeValue`, `Attributes`, `SearchableKeys`, `IndexedValues`, `AttributeCriterion` |
+| `domain.trace` | `TraceId`, `SpanId`, `Span`, `SpanKind`, `StatusCode`, `SpanStatus`, `SpanEvent`, `SpanLink`, `DroppedCounts`, `EpochNanos`, `Resource`, `ResourceHash`, `InstrumentationScope`, `SpanWithService`, `TraceSummary` |
+| `domain.attribute` | `AttributeValue`, `Attributes`, `SearchableKeys`, `IndexedValues` |
 | `domain.retention` | `RetentionWindow` |
 | `domain.operation` | `BusinessOperationDefinition`, `KeyValue`, `Correlation`, `BusinessOperation`, `OperationLinker`, `CorrelationLookup`, `WalkLimits`, `WalkStart` |
 | `domain` | `DomainViolationException`, `ViolationCode` |
+
+**Deviation (Phase 1).** Keys are plain `String`s (no `AttributeKey`), and span flags are the OTLP `int` (no `TraceFlags`); neither had a rule to enforce. `AttributeCriterion` is added with the search use case in Phase 3. A missing (`null`) argument is a programming error and throws `NullPointerException`; `DomainViolationException` with a `ViolationCode` (`INVALID_TRACE_ID`, `INVALID_SPAN_ID`, `INVALID_TIME`, `INVALID_SPAN`, `INVALID_TRACE_SUMMARY`, `INVALID_RETENTION_WINDOW`, `INVALID_OPERATION_DEFINITION`, `INVALID_WALK_LIMITS`, `KEY_NOT_IN_DEFINITION`) is reserved for broken rules.
 
 ---
 
@@ -81,22 +83,23 @@ Packages:
 ### 3.1 `TraceId` and `SpanId`
 
 ```java
-public record TraceId(long high, long low) {
+public record TraceId(long high, long low) implements Comparable<TraceId> {   // unsigned order = PostgreSQL uuid order
     public TraceId {
         if (high == 0 && low == 0) throw violation(INVALID_TRACE_ID, "trace id must not be all zero");
     }
     public static TraceId fromBytes(byte[] bytes);   // exactly 16 bytes
     public static TraceId parse(String hex);         // exactly 32 hex characters, any case
+    public static TraceId fromUuid(UUID uuid);
     public String toHex();                           // 32 lowercase characters
     public UUID toUuid();
 }
 
-public record SpanId(long value) {
+public record SpanId(long value) implements Comparable<SpanId> {               // unsigned order
     public SpanId {
         if (value == 0) throw violation(INVALID_SPAN_ID, "span id must not be zero");
     }
     public static SpanId fromBytes(byte[] bytes);    // exactly 8 bytes
-    public static Optional<SpanId> parentFromBytes(byte[] bytes);   // empty array → empty
+    public static Optional<SpanId> parentFromBytes(byte[] bytes);   // empty array or 8 zero bytes → empty
     public static SpanId parse(String hex);          // exactly 16 hex characters
     public String toHex();
 }
@@ -118,14 +121,17 @@ public sealed interface AttributeValue {
     record IntValue(long value) implements AttributeValue {}
     record DoubleValue(double value) implements AttributeValue {}
     record ArrayValue(List<AttributeValue> values) implements AttributeValue {}
-    record KeyValueListValue(Map<String, AttributeValue> values) implements AttributeValue {}
-    record BytesValue(byte[] value) implements AttributeValue {}   // equals/hashCode by content
+    record KeyValueListValue(Attributes values) implements AttributeValue {}
+    record EmptyValue() implements AttributeValue {}             // an OTLP AnyValue with no field set
+    record BytesValue(byte[] value) implements AttributeValue {}   // equals/hashCode by content, copied in and out
 }
 
-public record Attributes(Map<String, AttributeValue> values) {     // insertion-ordered, unmodifiable
+public record Attributes(SequencedMap<String, AttributeValue> values) {   // producer's order, unmodifiable
     public Optional<AttributeValue> get(String key);
 }
 ```
+
+Doubles are kept as sent, NaN and infinities included (OTLP allows them; the JSON mapping of the storage layer decides how to write them).
 
 ### 3.4 `SearchableKeys` and `IndexedValues`
 
@@ -152,8 +158,8 @@ Rules of `IndexedValues.of`:
 | `IntValue` | `[Long.toString(value)]` |
 | `DoubleValue` | `[Double.toString(value)]` |
 | `ArrayValue` | concatenation of the scalar elements' results; nested arrays and maps skipped |
-| `KeyValueListValue`, `BytesValue` | `[]` |
-| any result longer than `maxLength` | dropped |
+| `KeyValueListValue`, `BytesValue`, `EmptyValue` | `[]` |
+| any result longer than `maxLength` characters (Unicode code points) | dropped |
 
 The ingester additionally caps the number of indexed values per span (`max-values-per-span`); the cap is applied by the caller so `IndexedValues` stays a pure function of one value.
 
@@ -174,9 +180,11 @@ public record RetentionWindow(Duration window, Duration partitionWidth, Duration
         return receivedAt.isAfter(now.plus(futureTolerance));
     }
 
-    /** Partitions ending at or before this instant may be dropped. */
+    /** Partitions ending at or before this instant may be dropped; never after the expiry boundary. */
     public Instant dropBoundary(Instant now) {
-        return now.minus(window).minus(dropGrace);
+        Instant windowAndGraceAgo = now.minus(window).minus(dropGrace);
+        Instant expiryBoundary = expiryBoundary(now);
+        return windowAndGraceAgo.isBefore(expiryBoundary) ? windowAndGraceAgo : expiryBoundary;
     }
 
     /** Partitions must exist up to this instant. */
@@ -186,23 +194,26 @@ public record RetentionWindow(Duration window, Duration partitionWidth, Duration
 }
 ```
 
+Partition bounds are multiples of `partitionWidth` counted from `GRID_ORIGIN = 2000-01-01T00:00:00Z`, the origin of `date_bin` in the partition functions (04 §7.1), so Java and SQL agree for any width.
+
 Invariants (checked in the constructor, values come from configuration):
 
 - all durations positive, `dropGrace` may be zero;
+- `partitionWidth` a whole number of microseconds, the resolution of the database's timestamps;
 - `futureTolerance < partitionsAhead`, so a record accepted as "not too far in the future" always has a partition;
 - `window ≥ partitionWidth`.
 
-**Key property (tested):** for every `now`, every partition that `dropBoundary(now)` allows to drop ends at or before `expiryBoundary(now)`. Since partition bounds are aligned to the width grid, `upper ≤ now − window − grace ≤ now − window`, and the largest grid point not after `now − window` is `expiryBoundary(now)`. Therefore the ingester never inserts into a partition the maintainer may drop.
+**Key property (tested):** for every `now`, every partition that `dropBoundary(now)` allows to drop ends at or before `expiryBoundary(now)`. The cap at the expiry boundary gives this directly; it is needed because a partition created with an earlier width can end off the current width's grid, where `now − window − grace` alone could already pass it. Therefore the ingester never inserts into a partition the maintainer may drop.
 
 ### 3.6 `Resource`, `ResourceHash`, `InstrumentationScope`
 
 ```java
 public record Resource(Attributes attributes, String schemaUrl) {
-    public String serviceName();   // attribute service.name, or "unknown_service"
+    public String serviceName();   // attribute service.name when it is a non-empty string, else "unknown_service"
 }
 
 public record ResourceHash(long value) {
-    /** First 8 bytes of SHA-256 over the encoded resource followed by its schema URL. */
+    /** First 8 bytes of SHA-256 over len(encoded) as 4 bytes big-endian, the encoded resource and the UTF-8 schema URL. */
     public static ResourceHash of(byte[] encodedResource, String schemaUrl);
 }
 
@@ -222,6 +233,7 @@ public record Span(
         DroppedCounts dropped) {
     public Span {
         if (end.value() < start.value()) throw violation(INVALID_TIME, "span ends before it starts");
+        if (parentSpanId.equals(Optional.of(spanId))) throw violation(INVALID_SPAN, "span is its own parent");
     }
     public long durationNanos();
     public boolean isRoot();       // no parent
@@ -229,7 +241,7 @@ public record Span(
 }
 ```
 
-`SpanKind` (UNSPECIFIED, INTERNAL, SERVER, CLIENT, PRODUCER, CONSUMER) and `StatusCode` (UNSET, OK, ERROR) carry the OTLP numeric codes used in storage.
+`SpanKind` (UNSPECIFIED, INTERNAL, SERVER, CLIENT, PRODUCER, CONSUMER) and `StatusCode` (UNSET, OK, ERROR) carry the OTLP numeric codes used in storage; `fromCode` maps a code this version does not know to UNSPECIFIED / UNSET, so a newer producer never sends a record to the DLQ for it. `DroppedCounts`, `SpanEvent.droppedAttributes` and `SpanLink.droppedAttributes` are `long`, because OTLP sends the counts as unsigned 32-bit numbers. `SpanStatus.message` and `traceState` are `""` when absent, as in protobuf.
 
 ---
 
@@ -243,13 +255,13 @@ public record TraceSummary(
         Instant start, Instant end, int spanCount, int errorCount, SortedSet<String> serviceNames) {
 
     /** Summary of the spans of one trace; the spans may be any subset of the trace. */
-    public static TraceSummary of(List<SpanWithService> spans);
+    public static TraceSummary of(List<SpanWithService> spans);   // SpanWithService(String serviceName, Span span)
 }
 ```
 
 Rules:
 
-1. The **root** is the earliest-starting span without a parent; ties broken by span id.
+1. The **root** is the earliest-starting span without a parent; ties broken by span id (unsigned).
 2. If no span lacks a parent (the root fragment has not arrived or has expired), the earliest span stands in for it and `rootSpanFound = false`.
 3. `start` = earliest start; `end` = latest end; `spanCount`, `errorCount` and `serviceNames` over all spans.
 4. The summary is the same for any order of the input (tested with permutations).
@@ -282,7 +294,7 @@ public sealed interface WalkStart {
     record FromValue(KeyValue value) implements WalkStart {}
 }
 
-public record WalkLimits(int maxTraces, int maxRounds) {}          // positive; from configuration
+public record WalkLimits(int maxTraces, int maxRounds) {}          // positive, maxTraces < Integer.MAX_VALUE (one more is looked up); from configuration
 
 public interface CorrelationLookup {
     Set<TraceId> tracesWith(Collection<KeyValue> values, int limit);
@@ -298,8 +310,9 @@ public final class OperationLinker {
 ```java
 public record BusinessOperation(
         BusinessOperationDefinition definition,
-        Set<TraceId> traces,
-        List<Correlation> correlations,   // every correlation found on the traces, for the definition's keys
+        SortedSet<TraceId> traces,        // sorted by id
+        List<Correlation> correlations,   // every correlation found on the traces, for the definition's keys;
+                                          // sorted by trace, span start, span, key, value, so equal content is equal
         boolean truncated) {
 
     public SortedSet<String> primaryValues();          // values of definition.primaryKey()
@@ -313,7 +326,7 @@ public record BusinessOperation(
 1. A `FromValue` start must use one of the definition's keys (`KEY_NOT_IN_DEFINITION`).
 2. Only the definition's keys are followed. Two definitions never mix, even if they share a key.
 3. Each round adds the traces reachable through the newly found values, then the values found on the newly added traces.
-4. The walk ends when a round finds nothing new, after `maxRounds` rounds, or when more than `maxTraces` traces are known; in the last two cases with a non-empty frontier, `truncated = true`.
+4. The walk ends when a round finds nothing new, after `maxRounds` rounds, or when more than `maxTraces` traces would be known; in the last two cases `truncated = true`. At the trace limit the walk keeps the new traces with the smallest ids (and still loads their values), so a cut operation is deterministic.
 5. The result is independent of the order in which traces arrived and of the order the lookup returns rows (tested by permuting a fake lookup).
 6. A trace that carries no value of the definition gives an empty operation (`isEmpty()`), which the API reports as "not part of this operation".
 

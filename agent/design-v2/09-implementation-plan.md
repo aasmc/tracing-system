@@ -155,13 +155,13 @@ Results and deviations are in §10.1. The spike was a throw-away Maven project o
 
 ### 3.1 Step a — API
 
-- [ ] **1a-1** Types of 05 §3–§4 with Javadoc contracts: `TraceId`, `SpanId`, `EpochNanos`, `AttributeValue`, `Attributes`, `Span`, `Resource`, `ResourceHash`, `InstrumentationScope`, `SearchableKeys`, `IndexedValues`, `RetentionWindow`, `TraceSummary`, `BusinessOperationDefinition`, `KeyValue`, `Correlation`, `WalkStart`, `WalkLimits`, `CorrelationLookup`, `OperationLinker`, `BusinessOperation`, `ViolationCode` values.
+- [x] **1a-1** Types of 05 §3–§4 with Javadoc contracts: `TraceId`, `SpanId`, `EpochNanos`, `AttributeValue`, `Attributes`, `Span`, `Resource`, `ResourceHash`, `InstrumentationScope`, `SearchableKeys`, `IndexedValues`, `RetentionWindow`, `TraceSummary`, `BusinessOperationDefinition`, `KeyValue`, `Correlation`, `WalkStart`, `WalkLimits`, `CorrelationLookup`, `OperationLinker`, `BusinessOperation`, `ViolationCode` values.
 
 ### 3.2 Step b — Test model (`tc-domain` test-jar, `…testmodel.domain`)
 
-- [ ] **1b-1** `SpanBuilder`, `AttributesBuilder` (adapted from v1), `TestTime`.
-- [ ] **1b-2** `IdpScenario`: T1, T2, T3 with the values of 06 §4, plus orderings (T3 before T2, T1 expired).
-- [ ] **1b-3** `InMemoryCorrelationLookup`: a fake port over a list of `Correlation`s, with an option to return rows in shuffled order and to count calls.
+- [x] **1b-1** `SpanBuilder`, `AttributesBuilder` (adapted from v1), `TestTime`.
+- [x] **1b-2** `IdpScenario`: T1, T2, T3 with the values of 06 §4, plus orderings (T3 before T2, T1 expired).
+- [x] **1b-3** `InMemoryCorrelationLookup`: a fake port over a list of `Correlation`s, with an option to return rows in shuffled order and to count calls.
 
 ### 3.3 Step c — Tests (red)
 
@@ -188,8 +188,8 @@ Results and deviations are in §10.1. The spike was a throw-away Maven project o
 
 ### 3.4 Steps d, e
 
-- [ ] **1d-1** Implement.
-- [ ] **1e-1** Gate: D-01…D-18 green; 05 matches the code.
+- [x] **1d-1** Implement.
+- [x] **1e-1** Gate: D-01…D-18 green; 05 matches the code.
 
 ---
 
@@ -406,3 +406,23 @@ Results and deviations are in §10.1. The spike was a throw-away Maven project o
 7. **Registry lookup.** The interceptor resolves the key registry once (`SingletonSupplier`).
 8. **Property namespace.** Spring Boot 4 deprecates `management.otlp.tracing.*`, the starter's old main switch, at level `error`. The properties moved to `tcs.tracing.*` (03 §2.7), and the starter's own sampling property was replaced by a default for Boot's.
 9. **Smaller fixes.** Docs and comments, test names without history, the demo returns 400 for an unknown session or code, and the demo is on Boot 4.1.3.
+
+### 10.3 Phase 1 (2026-11-28)
+
+**As built.**
+
+- **Classes.** All types of 05 §3–§4 in `ru.aasmc.tracing.collector.domain` (`trace`, `attribute`, `retention`, `operation`), plus `DomainViolationException` and `ViolationCode`. The v1 value objects were copied with their tests as the v2 tests needed them (0-4).
+- **Tests.** 145 tests, D-01…D-18, plain JUnit 5 + AssertJ; the test model (`SpanBuilder`, `AttributesBuilder`, `TestTime`, `IdpScenario`, `InMemoryCorrelationLookup`, `Permutations`, `DomainIds`, `Violations`) is in the test-jar. Coverage: line 96.4 %, branch 95.6 %.
+- **Doc deviations (written into 05 with a "Deviation (Phase 1)" note).** Keys are plain `String`s (no `AttributeKey`); span flags are the OTLP `int` (no `TraceFlags`); `AttributeCriterion` comes with the search use case in Phase 3; `null` arguments throw `NullPointerException`, `DomainViolationException` is reserved for broken rules; `KeyValueListValue` holds an `Attributes`; `ResourceHash` hashes a length-prefixed encoding; a span that is its own parent is rejected; partition bounds count from `GRID_ORIGIN`.
+
+**Review addendum (subagent review of Phase 1, fixed before hand-over).**
+
+1. **`dropBoundary` cap kept, docs corrected.** The code caps the drop boundary at the expiry boundary; the reviewer proposed dropping the cap and keeping the docs' unclamped formula. Rejected: the cap is what protects a partition created with an earlier width, whose end need not fall on the current width's grid — without it such a partition could be dropped while it still accepts records (the "earlier width" test fails). Instead 05 §3.5, 03 §3.10, 04 §7.2, 06 (UC-04) and 07 (SD-04) now show the capped semantics (`drop boundary = min(now − window − grace, expiry boundary)` = 09:40 in the worked example, resource delete bound 09:30).
+2. **D-06 property strengthened.** The property test also checks partitions of every other width in the matrix: a droppable partition end (a grid point of any earlier width not after `dropBoundary`) never lies after the expiry boundary.
+3. **`EmptyValue` documented.** 05 §3.3 lists it and §3.4 maps it to no indexed forms; the length cap is stated in Unicode code points.
+4. **`RetentionWindow` invariants.** 05 §3.5 now lists the whole-microseconds `partitionWidth` rule.
+5. **Walk pseudocode.** 03's `link` pseudocode now reads the start trace's values first and counts the start trace only when it carries the definition's values, matching `OperationLinker` and D-16.
+6. **Smaller contract notes in 05.** `WalkLimits.maxTraces < Integer.MAX_VALUE` (one more trace is looked up to detect the limit); `Resource.serviceName()` falls back to `unknown_service` for a missing, empty or non-string `service.name`.
+7. **Maintainer configuration.** 03 §3.10 no longer calls `dropLockTimeout`/`resourceRefreshInterval` on `RetentionWindow`; a note states they come from the maintainer's `tcs.retention.*` configuration.
+8. **`Span` null checks.** All components are now `requireNonNull`-checked in the compact constructor.
+9. **`BytesValue.equals`.** Reads the field directly instead of the cloning accessor.

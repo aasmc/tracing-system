@@ -173,14 +173,14 @@ sequenceDiagram
 
     S->>PM: maintain() at 10:47
     Note over PM,PG: each step is its own transaction that first takes pg_try_advisory_xact_lock(…); if another pod holds it, the step is skipped
-    PM->>W: expiryBoundary(now)=09:40, coverUntil(now)=11:17, dropBoundary(now)=09:46
+    PM->>W: expiryBoundary(now)=09:40, coverUntil(now)=11:17, dropBoundary(now)=09:40
     PM->>PG: BEGIN; lock; SELECT tc.ensure_partitions('09:40', '11:17', '10 min'); COMMIT
     PG-->>PM: 2 created ([11:10, 11:20) for span and trace_attribute, CREATE + ATTACH)
-    PM->>PG: BEGIN; lock; SELECT tc.drop_partitions_ending_before('09:46', '2 s')
+    PM->>PG: BEGIN; lock; SELECT tc.drop_partitions_ending_before('09:40', '2 s')
     alt lock on parents within 2 s
         PG-->>PM: 2 dropped ([09:30, 09:40))
         PM->>PG: COMMIT (releases ACCESS EXCLUSIVE on the parents)
-        PM->>PG: BEGIN; lock; SELECT tc.delete_resources_last_seen_before('09:36'); SELECT tc.analyze_data_tables(); COMMIT
+        PM->>PG: BEGIN; lock; SELECT tc.delete_resources_last_seen_before('09:30'); SELECT tc.analyze_data_tables(); COMMIT
     else lock timeout
         PG-->>PM: ERROR 55P03 lock_not_available
         PM->>PG: ROLLBACK

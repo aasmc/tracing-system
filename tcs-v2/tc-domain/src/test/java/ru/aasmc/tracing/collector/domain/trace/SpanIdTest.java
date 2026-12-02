@@ -1,0 +1,105 @@
+package ru.aasmc.tracing.collector.domain.trace;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static ru.aasmc.tracing.collector.testmodel.domain.Violations.assertViolation;
+
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
+import ru.aasmc.tracing.collector.domain.ViolationCode;
+import ru.aasmc.tracing.collector.testmodel.domain.DomainIds;
+
+class SpanIdTest {
+
+    private static final String HEX = "00f067aa0ba902b7";
+
+    @Test
+    @DisplayName("reads OTLP's 8 bytes and prints them as 16 lowercase hex characters")
+    void given_eightBytes_when_fromBytes_then_sameBitsAsHex() {
+        SpanId id = SpanId.fromBytes(HexFormat.of().parseHex(HEX));
+
+        assertThat(id).isEqualTo(DomainIds.spanId(HEX));
+        assertThat(id.toHex()).isEqualTo(HEX);
+        assertThat(id.toString()).isEqualTo(HEX);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 7, 9, 16})
+    @DisplayName("rejects bytes of any length but 8")
+    void given_wrongByteCount_when_fromBytes_then_invalidSpanId(int length) {
+        assertViolation(ViolationCode.INVALID_SPAN_ID, () -> SpanId.fromBytes(new byte[length]));
+    }
+
+    @Test
+    @DisplayName("rejects 8 zero bytes")
+    void given_zeroBytes_when_fromBytes_then_invalidSpanId() {
+        assertViolation(ViolationCode.INVALID_SPAN_ID, () -> SpanId.fromBytes(new byte[8]));
+    }
+
+    @Test
+    @DisplayName("a missing array or text is a programming error")
+    void given_null_when_readOrParsed_then_nullPointerException() {
+        assertThatThrownBy(() -> SpanId.fromBytes(null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> SpanId.parentFromBytes(null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> SpanId.parse(null)).isInstanceOf(NullPointerException.class);
+    }
+
+    @Test
+    @DisplayName("a root span's parent, sent as no bytes or as 8 zero bytes, is empty")
+    void given_emptyOrZeroParent_when_parentFromBytes_then_empty() {
+        assertThat(SpanId.parentFromBytes(new byte[0])).isEmpty();
+        assertThat(SpanId.parentFromBytes(new byte[8])).isEmpty();
+    }
+
+    @Test
+    @DisplayName("any other parent is read like a span id, so a broken one is rejected")
+    void given_parentBytes_when_parentFromBytes_then_readLikeSpanId() {
+        assertThat(SpanId.parentFromBytes(HexFormat.of().parseHex(HEX))).contains(DomainIds.spanId(HEX));
+        assertViolation(ViolationCode.INVALID_SPAN_ID, () -> SpanId.parentFromBytes(new byte[3]));
+    }
+
+    @Test
+    @DisplayName("parses lower- and upper-case hex; ids from 8000000000000000 up are negative longs")
+    void given_hexInEitherCase_when_parse_then_sameId() {
+        assertThat(SpanId.parse(HEX)).isEqualTo(DomainIds.spanId(HEX));
+        assertThat(SpanId.parse(HEX.toUpperCase(Locale.ROOT))).isEqualTo(DomainIds.spanId(HEX));
+        assertThat(SpanId.parse("ffffffffffffffff").value()).isEqualTo(-1L);
+        assertThat(new SpanId(-1L).toHex()).isEqualTo("ffffffffffffffff");
+    }
+
+    @ParameterizedTest
+    @EmptySource
+    @ValueSource(
+            strings = {
+                "00f067aa0ba902b",
+                "00f067aa0ba902b70",
+                "00f067aa0ba902bz",
+                "+0f067aa0ba902b7",
+                "0000000000000000"
+            })
+    @DisplayName("rejects a wrong length, a non-hex character and the zero id")
+    void given_invalidHex_when_parse_then_invalidSpanId(String hex) {
+        assertViolation(ViolationCode.INVALID_SPAN_ID, () -> SpanId.parse(hex));
+    }
+
+    @Test
+    @DisplayName("rejects zero when built from bits")
+    void given_zero_when_constructed_then_invalidSpanId() {
+        assertViolation(ViolationCode.INVALID_SPAN_ID, () -> new SpanId(0));
+    }
+
+    @Test
+    @DisplayName("orders ids as unsigned numbers")
+    void given_ids_when_sorted_then_unsignedOrder() {
+        List<SpanId> ascending =
+                List.of(new SpanId(1), new SpanId(Long.MAX_VALUE), new SpanId(Long.MIN_VALUE), new SpanId(-1));
+
+        assertThat(ascending.reversed().stream().sorted().toList()).isEqualTo(ascending);
+    }
+}

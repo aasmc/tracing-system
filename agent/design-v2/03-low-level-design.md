@@ -600,10 +600,10 @@ public void maintain() {
     Instant now = clock.instant();
     // each step commits on its own: the drop holds ACCESS EXCLUSIVE on both parents until its commit
     underLock(() -> partitions.ensure(window.expiryBoundary(now), window.coverUntil(now), window.partitionWidth()));
-    int dropped = underLock(() -> partitions.dropEndingBefore(window.dropBoundary(now), window.dropLockTimeout()));   // now − window − grace
+    int dropped = underLock(() -> partitions.dropEndingBefore(window.dropBoundary(now), config.dropLockTimeout()));   // min(now − window − grace, expiry boundary)
     if (dropped > 0) {
         underLock(() -> {
-            partitions.deleteResourcesLastSeenBefore(window.dropBoundary(now).minus(window.resourceRefreshInterval()));
+            partitions.deleteResourcesLastSeenBefore(window.dropBoundary(now).minus(config.resourceRefreshInterval()));
             partitions.analyzeTables();                           // tc.analyze_data_tables(): parents and partitions
             return 0;
         });
@@ -617,10 +617,11 @@ private int underLock(IntSupplier step) {                       // 0 when anothe
 ```
 
 - Runs on every ingester instance; the advisory lock lets one of them do the work.
+- `config` holds the maintainer's own `tcs.retention.*` settings (`dropLockTimeout`, `resourceRefreshInterval`); they are not part of `RetentionWindow`.
 - **Deviation (Phase 0 spikes 0-13, 0-16).** The drop holds `ACCESS EXCLUSIVE` on both parents until its transaction commits, and the `lock_timeout` it sets stays in force until then, so the three steps commit separately (each takes the advisory lock again). Resources are deleted only after a successful drop, so a drop that timed out never leaves live spans without their resource. `tc_ingester` cannot `ANALYZE` the tables (PostgreSQL only warns and skips them; `MAINTAIN` on the parents does not cover the partitions), so `analyzeTables()` calls the `SECURITY DEFINER` function `tc.analyze_data_tables()` (04 §4.2), which also analyzes every partition. That matters because auto-analyze is off together with autovacuum.
 - It also runs once at start-up, before the listener container starts (`SmartLifecycle` phase), so a fresh database gets partitions before the first insert.
 - `OtlpRecordListener` catches SQLSTATE `23514` ("no partition of relation … found for row"), calls `ensure` through the same `underLock` step and rethrows so the batch is retried. Concurrent `ensure` calls from several pods would otherwise race on the same partition name. Spring maps `23514` to `DataIntegrityViolationException`, like every other `23xxx` state, so the listener checks the SQLSTATE of the cause, not the exception type (spike 0-14).
-- `dropEndingBefore` uses a boundary `drop-grace` older than `now − window`, while `RetentionWindow.isExpired` rejects records older than the start of the partition containing `now − window`. Every partition that may be dropped therefore ends at or before the expiry boundary, so an insert never races a drop (04 §7.2, 05 §3.5).
+- `dropEndingBefore` uses `RetentionWindow.dropBoundary`: `now − window − dropGrace`, capped at the expiry boundary so that a partition created with an earlier width, whose end may fall off the current grid, is never dropped while it still accepts records. `RetentionWindow.isExpired` rejects records older than the start of the partition containing `now − window`, so every partition that may be dropped ends at or before the expiry boundary and an insert never races a drop (04 §7.2, 05 §3.5).
 
 ### 3.11 Metrics
 
@@ -803,27 +804,31 @@ public interface CorrelationLookup {
 
 ```text
 link(definition, start):                      start = a trace id, or a (key, value) of the definition
-    knownTraces  = {}            knownValues = {}
-    frontier     = start is a trace ? {start trace} : {}
-    valueFrontier= start is a value ? {start value} : {}
+    knownTraces = {}             correlations = []
+    newValues   = start is a value ? {start value} : {}     (rejected unless its key is one of the definition's)
+    knownValues = newValues
+    if start is a trace:                                     not a round
+        found = lookup.valuesOf({start trace}, definition.keys)
+        correlations += found;  newValues = knownValues = values(found)
+        if newValues not empty: knownTraces = {start trace}   a start trace without the definition's values is not part of the operation
     for round in 1..maxRounds:
-        if valueFrontier not empty:
-            newTraces = lookup.tracesWith(valueFrontier, maxTraces + 1) − knownTraces
-            frontier ∪= newTraces
-        if frontier empty: break
-        knownTraces ∪= frontier
-        if |knownTraces| > maxTraces: truncate to maxTraces; truncated = true; break
-        correlations = lookup.valuesOf(frontier, definition.keys)
-        valueFrontier = values(correlations) − knownValues
-        knownValues ∪= valueFrontier
-        frontier = {}
-        if valueFrontier empty: break
-    if rounds exhausted with a non-empty frontier: truncated = true
-    return BusinessOperation(definition, knownTraces, correlations, truncated)
+        if newValues not empty:
+            newTraces = lookup.tracesWith(newValues, maxTraces + 1) − knownTraces
+        overLimit = |knownTraces| + |newTraces| > maxTraces
+        if overLimit: newTraces = the (maxTraces − |knownTraces|) smallest ids of newTraces
+        if newTraces empty: return (knownTraces, correlations, truncated = overLimit)
+        knownTraces ∪= newTraces
+        found = lookup.valuesOf(newTraces, definition.keys)
+        correlations += found
+        newValues = values(found) − knownValues;  knownValues ∪= newValues;  newTraces = {}
+        if overLimit or newValues empty: return (knownTraces, correlations, truncated = overLimit)
+    return (knownTraces, correlations, truncated = true)          rounds exhausted with values left to follow
 ```
 
+**Deviation (Phase 1).** Compared with the first sketch: the starting value counts as known, so round 2 does not ask for it again; correlations accumulate over all rounds (the sketch returned only the last round's); at the trace limit the walk keeps the smallest new ids and still loads their values, so the cut is deterministic and every returned trace has its linking values.
+
 - `tracesWith` → 04 §8.6 query 1; `valuesOf` → query 2.
-- The IdP example converges in three rounds: `as-777` → {T1, T2}; T2 also has `code-abc` → {T3}; T3 adds no new values.
+- The IdP example from `as-777` takes two rounds: `as-777` → {T1, T2}, whose values add the code; the code → {T3}, which adds no new value.
 - Arrival order does not matter: whichever of T2 and T3 arrived first, the walk at query time sees both.
 - `primaryValues` = the distinct values of the definition's first key; normally one.
 

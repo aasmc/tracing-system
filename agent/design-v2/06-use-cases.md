@@ -194,8 +194,8 @@ tcs:
 
 1. Each of the following steps runs in its own transaction that first takes `pg_try_advisory_xact_lock`; an instance that does not get the lock skips the step.
 2. `tc.ensure_partitions(09:40, 11:17, 10 min)` creates partitions up to `[11:10, 11:20)` for `span` and `trace_attribute` (those that do not exist yet).
-3. `tc.drop_partitions_ending_before(09:46, 2 s)` drops `span_p20261128t093000` and `trace_attribute_p20261128t093000` and commits at once, releasing the parents.
-4. Only after a successful drop: `tc.delete_resources_last_seen_before(09:36)` removes resources of services that stopped sending, and
+3. `tc.drop_partitions_ending_before(09:40, 2 s)` drops `span_p20261128t093000` and `trace_attribute_p20261128t093000` and commits at once, releasing the parents.
+4. Only after a successful drop: `tc.delete_resources_last_seen_before(09:30)` removes resources of services that stopped sending, and
 5. `tc.analyze_data_tables()` refreshes planner statistics of the parents and partitions (same transaction as step 4).
 6. `tcs.partitions.ahead` reports 30 min.
 
@@ -405,9 +405,8 @@ GET /api/v2/business-operations/idp.login?key=idp.auth_session_id&value=as-777
 
 1. The API validates that `idp.login` exists and that `idp.auth_session_id` is one of its keys.
 2. **Round 1.** Traces with `idp.auth_session_id=as-777` → {T1, T2}. Values of the definition's keys on T1, T2 → `as-777` (known), `oauth.authorization_code=c0de…` (new).
-3. **Round 2.** Traces with `oauth.authorization_code=c0de…` → {T2, T3}; T3 is new. Values on T3 → `c0de…` (known).
-4. **Round 3.** No new values: the walk ends.
-5. Summaries of T1, T2, T3 are loaded and ordered by start.
+3. **Round 2.** Traces with `oauth.authorization_code=c0de…` → {T2, T3}; T3 is new. Values on T3 → `c0de…` (known): no new values, the walk ends.
+4. Summaries of T1, T2, T3 are loaded and ordered by start.
 
 ```json
 {

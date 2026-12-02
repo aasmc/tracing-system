@@ -438,10 +438,10 @@ ON CONFLICT DO NOTHING;
 ```text
 now = 10:47
 expiry boundary       = date_bin(10m, now − 1h)          = 09:40   records with received_at < 09:40 are skipped
-drop boundary         = now − 1h − 1m                     = 09:46   partitions ending ≤ 09:46 are dropped
+drop boundary         = min(now − 1h − 1m, expiry boundary) = 09:40   partitions ending ≤ 09:40 are dropped
                                                                      → [09:30, 09:40) dropped; [09:40, 09:50) kept
 created up to         = now + 30m                         = 11:17   → partitions up to [11:10, 11:20)
-resource delete bound = drop boundary − refresh interval = 09:36
+resource delete bound = drop boundary − refresh interval = 09:30
 ```
 
 So a span lives at least 60 min and at most 70 min (+ grace). Because the expiry boundary lies at or after the end of every droppable partition (09:40 ≥ 09:40), the ingester never inserts into a partition the maintainer is about to drop (05 §3.5).
