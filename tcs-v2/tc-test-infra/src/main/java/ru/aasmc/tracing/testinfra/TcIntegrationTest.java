@@ -11,10 +11,10 @@ import org.springframework.core.annotation.AliasFor;
 import org.springframework.test.context.ActiveProfiles;
 
 /**
- * The only way to write a TCS integration test: the full Spring Boot context of the module, the
- * JVM-wide containers, WireMock and the mutable clock, profile {@code it}.
+ * Единственный способ написать интеграционный тест TCS: полный Spring Boot контекст модуля, контейнеры на всю JVM,
+ * WireMock и управляемые часы, профиль {@code it}.
  *
- * <p>Each module defines its own variant that adds module-specific imports, e.g.
+ * <p>Каждый модуль определяет свой вариант, добавляющий импорты, специфичные для модуля, например
  *
  * <pre>{@code
  * @TcIntegrationTest
@@ -22,7 +22,8 @@ import org.springframework.test.context.ActiveProfiles;
  * public @interface IngesterIT {}
  * }</pre>
  *
- * All test classes of a module use that one variant, so Spring's context cache starts the context once per JVM.
+ * Все тестовые классы модуля используют один этот вариант, поэтому кэш контекстов Spring запускает контекст один
+ * раз на JVM.
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
@@ -32,11 +33,11 @@ import org.springframework.test.context.ActiveProfiles;
 @ActiveProfiles("it")
 public @interface TcIntegrationTest {
 
-    /** {@code RANDOM_PORT} for the web module {@code tc-query-api}. */
+    /** {@code RANDOM_PORT} для веб-модуля {@code tc-query-api}. */
     @AliasFor(annotation = SpringBootTest.class, attribute = "webEnvironment")
     SpringBootTest.WebEnvironment webEnvironment() default SpringBootTest.WebEnvironment.MOCK;
 
-    /** Extra properties; prefer the module's {@code application-it.yaml}. */
+    /** Дополнительные свойства; предпочитайте {@code application-it.yaml} модуля. */
     @AliasFor(annotation = SpringBootTest.class, attribute = "properties")
     String[] properties() default {};
 }

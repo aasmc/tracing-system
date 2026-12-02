@@ -12,17 +12,20 @@ import ru.aasmc.tracing.collector.domain.ViolationCode;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 
 /**
- * Finds the traces of a business operation by following shared correlation values, breadth first. Each round looks up
- * the traces having the values found last, then the values on those traces, until a round finds nothing new.
+ * Находит трейсы бизнес-операции, обходя общие значения корреляции в ширину. Каждый раунд ищет трейсы, имеющие
+ * значения, найденные в предыдущем раунде, затем значения на этих трейсах, пока очередной раунд не перестанет
+ * находить что-то новое.
  *
- * <p>Only the definition's keys are followed, so two definitions never mix even when they share a key. Each round asks
- * the lookup only about values and traces it has not seen, so cycles end. Starting from a trace first reads that
- * trace's values, which is not counted as a round, so the same operation needs the same rounds from any start.
+ * <p>Следуются только ключи определения, поэтому два определения никогда не смешиваются, даже если разделяют ключ.
+ * Каждый раунд спрашивает у поиска только о значениях и трейсах, которые ещё не видел, поэтому циклы завершаются.
+ * Старт от трейса сначала читает значения этого трейса, что не считается раундом, поэтому одна и та же операция
+ * требует одинакового числа раундов от любой точки старта.
  *
- * <p>The search stops early, with {@code truncated} set, when it would exceed {@link WalkLimits#maxTraces()} traces
- * (it then keeps the new traces with the smallest ids) or when {@link WalkLimits#maxRounds()} rounds still left new
- * values to follow. As the lookup returns the smallest matching ids too, the result never depends on the order in
- * which traces were stored or rows are returned.
+ * <p>Поиск останавливается досрочно, с выставленным {@code truncated}, когда он превысил бы
+ * {@link WalkLimits#maxTraces()} трейсов (тогда оставляются новые трейсы с наименьшими идентификаторами) или когда
+ * после {@link WalkLimits#maxRounds()} раундов ещё остались новые значения для обхода. Так как поиск возвращает тоже
+ * наименьшие подходящие идентификаторы, результат никогда не зависит от порядка сохранения трейсов или возврата
+ * строк.
  */
 public final class OperationLinker {
 
@@ -35,11 +38,11 @@ public final class OperationLinker {
     }
 
     /**
-     * The operation of {@code definition} that {@code start} belongs to. A start without any value of the definition's
-     * keys on a stored trace gives an {@linkplain BusinessOperation#isEmpty() empty} operation.
+     * Операция {@code definition}, которой принадлежит {@code start}. Старт, для которого на сохранённых трейсах нет
+     * ни одного значения ключей определения, даёт {@linkplain BusinessOperation#isEmpty() пустую} операцию.
      *
-     * @throws ru.aasmc.tracing.collector.domain.DomainViolationException {@code KEY_NOT_IN_DEFINITION} if a starting
-     *     value's key is not one of the definition's keys
+     * @throws ru.aasmc.tracing.collector.domain.DomainViolationException {@code KEY_NOT_IN_DEFINITION}, если ключ
+     *     стартового значения не входит в ключи определения
      */
     public BusinessOperation link(BusinessOperationDefinition definition, WalkStart start) {
         Objects.requireNonNull(definition, "definition");
@@ -83,7 +86,7 @@ public final class OperationLinker {
         return new BusinessOperation(definition, new TreeSet<>(knownTraces), correlations, !newValues.isEmpty());
     }
 
-    /** Adds {@code found} to {@code correlations} and returns its values that were not known yet, now known. */
+    /** Добавляет {@code found} в {@code correlations} и возвращает значения, которые ещё не были известны, теперь известными. */
     private static Set<KeyValue> remember(
             List<Correlation> found, Set<KeyValue> knownValues, List<Correlation> correlations) {
         correlations.addAll(found);
@@ -96,7 +99,7 @@ public final class OperationLinker {
         return newValues;
     }
 
-    /** The {@code count} smallest of {@code traces}. */
+    /** {@code count} наименьших из {@code traces}. */
     private static Set<TraceId> smallest(Set<TraceId> traces, int count) {
         return new HashSet<>(new TreeSet<>(traces).stream().limit(count).toList());
     }

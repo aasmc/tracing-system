@@ -11,9 +11,9 @@
     <artifactId>tc-domain</artifactId>
     <name>tc-domain</name>
     <description>Framework-free domain model: ids, attributes, spans, retention window, business operation linker</description>
-    <!-- No Spring, JDBC, Kafka or Jackson dependency: enforced by DomainArchitectureTest.
-         Domain tests are plain JUnit 5 (*Test, surefire): no Spring context, no containers.
-         The test model (package ru.aasmc.tracing.collector.testmodel.domain) ships in the test-jar. -->
+    <!-- Без зависимостей Spring, JDBC, Kafka или Jackson: контролируется DomainArchitectureTest.
+         Доменные тесты — обычный JUnit 5 (*Test, surefire): без контекста Spring, без контейнеров.
+         Тестовая модель (пакет ru.aasmc.tracing.collector.testmodel.domain) поставляется в test-jar. -->
 
     <dependencies>
         <dependency>

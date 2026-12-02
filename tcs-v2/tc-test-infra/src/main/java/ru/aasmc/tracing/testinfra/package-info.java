@@ -1,7 +1,7 @@
 /**
- * Shared test infrastructure of the Trace Collector System: containers, WireMock, test clock and probes.
+ * Общая тестовая инфраструктура системы сбора трейсов: контейнеры, WireMock, тестовые часы и пробы.
  *
- * <p>The package is deliberately outside {@code ru.aasmc.tracing.collector}, so component scanning of the services
- * never picks these classes up.
+ * <p>Пакет намеренно находится вне {@code ru.aasmc.tracing.collector}, чтобы сканирование компонентов сервисов
+ * никогда не подхватывало эти классы.
  */
 package ru.aasmc.tracing.testinfra;

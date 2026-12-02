@@ -8,8 +8,8 @@ import java.time.ZoneOffset;
 import java.util.Objects;
 
 /**
- * A {@link Clock} that tests set and advance. Production code reads time only from the {@code Clock}
- * bean; {@link ClockTestConfiguration} replaces it with this one. Thread-safe. Always UTC, like the system.
+ * {@link Clock}, который тесты устанавливают и продвигают. Продакшн-код читает время только из бина
+ * {@code Clock}; {@link ClockTestConfiguration} заменяет его этим. Потокобезопасен. Всегда UTC, как и система.
  */
 public final class MutableClock extends Clock {
 
@@ -19,7 +19,7 @@ public final class MutableClock extends Clock {
         this.instant = Objects.requireNonNull(initial, "initial");
     }
 
-    /** A clock frozen at the current system time. */
+    /** Часы, замороженные на текущем системном времени. */
     public static MutableClock startingNow() {
         return new MutableClock(Instant.now());
     }
@@ -33,7 +33,7 @@ public final class MutableClock extends Clock {
         return instant;
     }
 
-    /** Back to the current system time; for {@code @BeforeEach} of tests that move the clock. */
+    /** Обратно к текущему системному времени; для {@code @BeforeEach} тестов, которые двигают часы. */
     public void reset() {
         setInstant(Instant.now());
     }

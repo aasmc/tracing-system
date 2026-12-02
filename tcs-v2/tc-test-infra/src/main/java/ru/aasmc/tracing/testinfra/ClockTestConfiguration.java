@@ -5,8 +5,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 
 /**
- * Replaces the production {@code Clock} bean with a {@link MutableClock}, so tests control time. The bean is a
- * {@code java.time.Clock}, so it is injected wherever production code asks for a {@code Clock}.
+ * Заменяет продакшн-бин {@code Clock} на {@link MutableClock}, чтобы тесты управляли временем. Бин имеет тип
+ * {@code java.time.Clock}, поэтому он внедряется везде, где продакшн-код запрашивает {@code Clock}.
  */
 @TestConfiguration(proxyBeanMethods = false)
 public class ClockTestConfiguration {

@@ -8,21 +8,21 @@ import java.io.UncheckedIOException;
 import java.util.Collection;
 
 /**
- * Encodes spans as the protobuf form of an OTLP {@code ExportTraceServiceRequest}, with the OpenTelemetry SDK's own
- * encoder, so the bytes are exactly what the SDK's OTLP exporter would send.
+ * Кодирует спаны в protobuf-форму OTLP {@code ExportTraceServiceRequest} собственным кодировщиком OpenTelemetry SDK,
+ * поэтому байты в точности те, что отправил бы OTLP-экспортёр SDK.
  */
 final class OtlpTraceRequestEncoder {
 
     private OtlpTraceRequestEncoder() {}
 
-    /** The request bytes, with the spans grouped by resource and then by instrumentation scope. */
+    /** Байты запроса, со спанами, сгруппированными сначала по ресурсу, затем по области видимости инструментации. */
     static byte[] encode(Collection<SpanData> spans) {
         TraceRequestMarshaler request = TraceRequestMarshaler.create(spans);
         ByteArrayOutputStream bytes = new ByteArrayOutputStream(request.getBinarySerializedSize());
         try {
             request.writeBinaryTo(bytes);
         } catch (IOException exception) {
-            // writing to memory does not fail; the exception only comes from the method signature
+            // запись в память не может завершиться ошибкой; исключение приходит только из сигнатуры метода
             throw new UncheckedIOException(exception);
         }
         return bytes.toByteArray();

@@ -21,7 +21,8 @@ import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 
 /**
- * Test-side Kafka client: sends raw bytes with headers and reads a topic from the beginning. It never creates topics; use {@link KafkaTopicsFixture}.
+ * Тестовый клиент Kafka: отправляет сырые байты с заголовками и читает топик с начала. Никогда не создаёт топики;
+ * используйте {@link KafkaTopicsFixture}.
  */
 public final class KafkaProbe {
 
@@ -37,7 +38,7 @@ public final class KafkaProbe {
         return new KafkaProbe(TcContainers.kafka().getBootstrapServers());
     }
 
-    /** Sends one record and waits for the acknowledgement. {@code key} may be {@code null}. */
+    /** Отправляет одну запись и ждёт подтверждения. {@code key} может быть {@code null}. */
     public RecordMetadata send(String topic, byte[] key, byte[] value, List<Header> headers) {
         try (KafkaProducer<byte[], byte[]> producer = producer(Map.of())) {
             return producer.send(new ProducerRecord<>(topic, null, key, value, headers))
@@ -50,7 +51,7 @@ public final class KafkaProbe {
         }
     }
 
-    /** A producer with test defaults ({@code acks=all}); {@code overrides} win. Caller closes it. */
+    /** Продюсер с тестовыми настройками по умолчанию ({@code acks=all}); {@code overrides} побеждают. Закрывает вызывающий. */
     public KafkaProducer<byte[], byte[]> producer(Map<String, Object> overrides) {
         Map<String, Object> props = new HashMap<>();
         props.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
@@ -62,8 +63,8 @@ public final class KafkaProbe {
     }
 
     /**
-     * Reads {@code topic} from the beginning with a throw-away group until {@code expected} records were read or
-     * {@code timeout} elapsed, and returns what was read. The group does not commit offsets.
+     * Читает {@code topic} с начала одноразовой группой, пока не прочитает {@code expected} записей или не истечёт
+     * {@code timeout}, и возвращает прочитанное. Группа не фиксирует смещения.
      */
     public List<ConsumerRecord<byte[], byte[]>> readFromBeginning(String topic, int expected, Duration timeout) {
         Map<String, Object> props = Map.of(

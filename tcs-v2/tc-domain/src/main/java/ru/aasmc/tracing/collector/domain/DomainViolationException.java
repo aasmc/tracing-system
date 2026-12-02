@@ -3,9 +3,9 @@ package ru.aasmc.tracing.collector.domain;
 import java.io.Serial;
 
 /**
- * Thrown when a domain object would be created in an invalid state. It extends {@link IllegalArgumentException}
- * because every such case is an invalid argument. A missing ({@code null}) argument is a programming error instead and
- * throws {@link NullPointerException}.
+ * Выбрасывается, когда доменный объект был бы создан в недопустимом состоянии. Наследует
+ * {@link IllegalArgumentException}, потому что каждый такой случай — это недопустимый аргумент. Отсутствующий
+ * ({@code null}) аргумент — это ошибка программирования, которая выбрасывает {@link NullPointerException}.
  */
 public final class DomainViolationException extends IllegalArgumentException {
 
@@ -19,7 +19,7 @@ public final class DomainViolationException extends IllegalArgumentException {
         this.code = code;
     }
 
-    /** Throws a violation with {@code code} and {@code message} unless {@code condition} holds. */
+    /** Выбрасывает нарушение с {@code code} и {@code message}, если условие {@code condition} не выполняется. */
     public static void require(boolean condition, ViolationCode code, String message) {
         if (!condition) {
             throw new DomainViolationException(code, message);

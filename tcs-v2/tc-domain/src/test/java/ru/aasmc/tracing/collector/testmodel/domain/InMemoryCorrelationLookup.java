@@ -15,8 +15,8 @@ import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 
 /**
- * A {@link CorrelationLookup} over a list of rows that records the arguments of every call and rejects arguments the
- * port does not allow.
+ * {@link CorrelationLookup} поверх списка строк, запоминающий аргументы каждого вызова и отклоняющий аргументы,
+ * которые порт не допускает.
  */
 public final class InMemoryCorrelationLookup implements CorrelationLookup {
 
@@ -24,12 +24,12 @@ public final class InMemoryCorrelationLookup implements CorrelationLookup {
     private final List<Set<KeyValue>> tracesWithCalls = new ArrayList<>();
     private final List<Set<TraceId>> valuesOfCalls = new ArrayList<>();
 
-    /** Answers in the order of {@code rows}. */
+    /** Отвечает в порядке {@code rows}. */
     public InMemoryCorrelationLookup(List<Correlation> rows) {
         this.rows = List.copyOf(rows);
     }
 
-    /** Answers in an order of {@code rows} chosen by {@code seed}. */
+    /** Отвечает в порядке {@code rows}, выбранном сидом {@code seed}. */
     public static InMemoryCorrelationLookup shuffled(List<Correlation> rows, long seed) {
         List<Correlation> copy = new ArrayList<>(rows);
         Collections.shuffle(copy, new Random(seed));
@@ -67,12 +67,12 @@ public final class InMemoryCorrelationLookup implements CorrelationLookup {
         }
     }
 
-    /** The values of each {@link #tracesWith} call, in call order. */
+    /** Значения каждого вызова {@link #tracesWith}, в порядке вызовов. */
     public List<Set<KeyValue>> tracesWithCalls() {
         return tracesWithCalls;
     }
 
-    /** The traces of each {@link #valuesOf} call, in call order. */
+    /** Трейсы каждого вызова {@link #valuesOf}, в порядке вызовов. */
     public List<Set<TraceId>> valuesOfCalls() {
         return valuesOfCalls;
     }

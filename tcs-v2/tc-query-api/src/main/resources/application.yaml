@@ -1,3 +1,7 @@
 spring:
   application:
     name: tc-query-api
+  datasource:
+    hikari:
+      # каждое соединение TCS работает в UTC; опция JDBC URL не побеждает зону JVM по умолчанию
+      connection-init-sql: SET TIME ZONE 'UTC'

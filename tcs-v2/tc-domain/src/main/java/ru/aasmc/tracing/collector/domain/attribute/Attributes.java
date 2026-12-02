@@ -7,10 +7,10 @@ import java.util.Optional;
 import java.util.SequencedMap;
 
 /**
- * Attributes by key, in the producer's order, which is kept for display. An immutable copy without {@code null} keys
- * or values.
+ * Атрибуты по ключам, в порядке производителя, который сохраняется для отображения. Неизменяемая копия без ключей
+ * или значений {@code null}.
  *
- * @param values the attributes
+ * @param values атрибуты
  */
 public record Attributes(SequencedMap<String, AttributeValue> values) {
 

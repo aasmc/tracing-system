@@ -1,2 +1,2 @@
-/** Framework-free domain model of the Trace Collector System. */
+/** Доменная модель системы сбора трейсов, не зависящая от фреймворков. */
 package ru.aasmc.tracing.collector.domain;

@@ -35,7 +35,7 @@ class TraceSummaryTest {
             .duration(Duration.ofMillis(5))
             .error()
             .build();
-    /** Ends after the root: an asynchronous audit write. */
+    /** Завершается позже корня: асинхронная запись аудита. */
     private static final Span AUDIT = aChildOf(ROOT, "3333333333333333")
             .name("audit")
             .start(START.plusMillis(100))

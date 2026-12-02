@@ -21,7 +21,7 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-opentelemetry</artifactId>
         </dependency>
-        <!-- TraceRequestMarshaler: the SDK's own OTLP/protobuf encoder -->
+        <!-- TraceRequestMarshaler: собственный OTLP/protobuf кодировщик SDK -->
         <dependency>
             <groupId>io.opentelemetry</groupId>
             <artifactId>opentelemetry-exporter-otlp-common</artifactId>
@@ -44,7 +44,7 @@
             <optional>true</optional>
         </dependency>
 
-        <!-- tests: plain JUnit and ApplicationContextRunner, no broker -->
+        <!-- тесты: обычный JUnit и ApplicationContextRunner, без брокера -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
@@ -55,13 +55,13 @@
             <artifactId>opentelemetry-sdk-testing</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- decodes the exported bytes, as the trace backend does -->
+        <!-- декодирует экспортированные байты, как это делает бэкенд трейсов -->
         <dependency>
             <groupId>io.opentelemetry.proto</groupId>
             <artifactId>opentelemetry-proto</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- the advisor must work with and without AspectJ; tests hide it with a FilteredClassLoader -->
+        <!-- совет должен работать с AspectJ и без него; тесты прячут его через FilteredClassLoader -->
         <dependency>
             <groupId>org.aspectj</groupId>
             <artifactId>aspectjweaver</artifactId>
@@ -72,7 +72,7 @@
     <build>
         <plugins>
             <plugin>
-                <!-- starter tests are named *Tests and need no containers -->
+                <!-- тесты стартера называются *Tests и не требуют контейнеров -->
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>

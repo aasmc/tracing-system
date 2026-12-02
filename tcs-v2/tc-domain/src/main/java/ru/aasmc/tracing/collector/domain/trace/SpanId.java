@@ -8,12 +8,14 @@ import java.util.Optional;
 import ru.aasmc.tracing.collector.domain.ViolationCode;
 
 /**
- * A 64-bit W3C span id. Its text form is 16 lowercase hex characters; in PostgreSQL it is a signed {@code bigint}, so
- * ids from {@code 8000000000000000} up are stored as negative numbers. The mapping is lossless.
+ * 64-битный W3C span id. Его текстовая форма — 16 шестнадцатеричных символов в нижнем регистре; в PostgreSQL это
+ * знаковый {@code bigint}, поэтому идентификаторы от {@code 8000000000000000} и выше хранятся как отрицательные
+ * числа. Отображение обратимо.
  *
- * <p>Never zero ({@code INVALID_SPAN_ID}). {@link #compareTo} orders ids as unsigned numbers.
+ * <p>Никогда не ноль ({@code INVALID_SPAN_ID}). {@link #compareTo} упорядочивает идентификаторы как беззнаковые
+ * числа.
  *
- * @param value the 64 bits as a signed long
+ * @param value 64 бита как знаковый long
  */
 public record SpanId(long value) implements Comparable<SpanId> {
 
@@ -25,10 +27,10 @@ public record SpanId(long value) implements Comparable<SpanId> {
     }
 
     /**
-     * The id in OTLP's binary form.
+     * Идентификатор в бинарной форме OTLP.
      *
-     * @throws ru.aasmc.tracing.collector.domain.DomainViolationException {@code INVALID_SPAN_ID} unless
-     *     {@code bytes} has exactly 8 bytes, not all zero
+     * @throws ru.aasmc.tracing.collector.domain.DomainViolationException {@code INVALID_SPAN_ID}, если
+     *     {@code bytes} не содержит ровно 8 байт либо состоит из одних нулей
      */
     public static SpanId fromBytes(byte[] bytes) {
         require(bytes.length == BYTES, ViolationCode.INVALID_SPAN_ID, "span id is not " + BYTES + " bytes");
@@ -36,8 +38,9 @@ public record SpanId(long value) implements Comparable<SpanId> {
     }
 
     /**
-     * The parent of a span in OTLP's binary form. A root span has none: OTLP sends an empty array, and some producers
-     * send 8 zero bytes; both give an empty result. Anything else is read like {@link #fromBytes}.
+     * Родитель спана в бинарной форме OTLP. У корневого спана его нет: OTLP отправляет пустой массив, а некоторые
+     * производители отправляют 8 нулевых байтов; оба случая дают пустой результат. Всё остальное читается как в
+     * {@link #fromBytes}.
      */
     public static Optional<SpanId> parentFromBytes(byte[] bytes) {
         if (bytes.length == 0
@@ -48,10 +51,10 @@ public record SpanId(long value) implements Comparable<SpanId> {
     }
 
     /**
-     * Parses 16 hex characters; upper case is accepted.
+     * Разбирает 16 шестнадцатеричных символов; верхний регистр допускается.
      *
-     * @throws ru.aasmc.tracing.collector.domain.DomainViolationException {@code INVALID_SPAN_ID} for a wrong length, a
-     *     non-hex character or all zeros
+     * @throws ru.aasmc.tracing.collector.domain.DomainViolationException {@code INVALID_SPAN_ID} при неверной длине,
+     *     не-шестнадцатеричном символе или всех нулях
      */
     public static SpanId parse(String hex) {
         require(
@@ -61,7 +64,7 @@ public record SpanId(long value) implements Comparable<SpanId> {
         return new SpanId(HexFormat.fromHexDigitsToLong(hex));
     }
 
-    /** 16 lowercase hex characters. */
+    /** 16 шестнадцатеричных символов в нижнем регистре. */
     public String toHex() {
         return HexFormat.of().toHexDigits(value);
     }
@@ -71,7 +74,7 @@ public record SpanId(long value) implements Comparable<SpanId> {
         return Long.compareUnsigned(value, other.value);
     }
 
-    /** Same as {@link #toHex()}. */
+    /** То же, что и {@link #toHex()}. */
     @Override
     public String toString() {
         return toHex();

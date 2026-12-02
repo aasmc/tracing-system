@@ -4,9 +4,9 @@
     <modelVersion>4.0.0</modelVersion>
 
     <!--
-      Trace Collector System v2 (TCS v2) reactor. Design: agent/design-v2/01..08, plan: agent/design-v2/09.
-      The v1 reactor lives in ../tcs-v1 and is frozen. The module otlp-kafka-export-tracing-starter is the client
-      library; ../otlp-kafka-export-tracing-starter is its frozen v1 version, used by nothing.
+      Реактор Trace Collector System v2 (TCS v2). Дизайн: agent/design-v2/01..08, план: agent/design-v2/09.
+      Реактор v1 живёт в ../tcs-v1 и заморожен. Модуль otlp-kafka-export-tracing-starter — клиентская
+      библиотека; ../otlp-kafka-export-tracing-starter — её замороженная версия v1, не используемая ничем.
     -->
     <parent>
         <groupId>org.springframework.boot</groupId>
@@ -23,15 +23,15 @@
     <description>Trace Collector System v2: ingests OTLP traces from Kafka, keeps them for one hour, and serves queries</description>
 
     <modules>
-        <!-- shared libraries -->
+        <!-- общие библиотеки -->
         <module>tc-domain</module>
         <module>tc-schema-changelog</module>
         <module>tc-persistence</module>
-        <!-- test infrastructure (test scope only) -->
+        <!-- тестовая инфраструктура (только тестовая область видимости) -->
         <module>tc-test-infra</module>
-        <!-- client library: the starter that services use to export their traces -->
+        <!-- клиентская библиотека: стартер, которым сервисы экспортируют свои трейсы -->
         <module>otlp-kafka-export-tracing-starter</module>
-        <!-- deployables -->
+        <!-- развёртываемые сервисы -->
         <module>tc-schema-migrator</module>
         <module>tc-ingester</module>
         <module>tc-query-api</module>
@@ -41,7 +41,7 @@
         <java.version>25</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
 
-        <!-- not managed by Spring Boot 4.1.3 (Boot manages Testcontainers 2.0.5, Liquibase 5.0.4,
+        <!-- не управляются Spring Boot 4.1.3 (Boot управляет Testcontainers 2.0.5, Liquibase 5.0.4,
              Awaitility 4.3.0, Caffeine 3.2.4, AssertJ, JUnit Jupiter 6) -->
         <opentelemetry-proto.version>1.11.1-alpha</opentelemetry-proto.version>
         <springdoc.version>3.0.3</springdoc.version>
@@ -49,14 +49,14 @@
         <wiremock.version>3.13.2</wiremock.version>
         <spotless.version>3.12.0</spotless.version>
 
-        <!-- container images used by tests -->
+        <!-- образы контейнеров, используемые тестами -->
         <tc.image.postgres>postgres:18.7</tc.image.postgres>
         <tc.image.kafka>apache/kafka:4.2.2</tc.image.kafka>
     </properties>
 
     <dependencyManagement>
         <dependencies>
-            <!-- reactor modules -->
+            <!-- модули реактора -->
             <dependency>
                 <groupId>ru.aasmc</groupId>
                 <artifactId>tc-domain</artifactId>
@@ -90,8 +90,8 @@
                 <version>${project.version}</version>
             </dependency>
 
-            <!-- third party -->
-            <!-- protobuf-java comes from Boot's protobuf-bom (4.36.2), the version this release is built with -->
+            <!-- сторонние -->
+            <!-- protobuf-java приходит из protobuf-bom Boot (4.36.2), версии, с которой собран этот релиз -->
             <dependency>
                 <groupId>io.opentelemetry.proto</groupId>
                 <artifactId>opentelemetry-proto</artifactId>
@@ -107,8 +107,8 @@
                 <artifactId>archunit-junit5</artifactId>
                 <version>${archunit.version}</version>
             </dependency>
-            <!-- standalone (shaded) WireMock: its Jetty 11 and Jackson 2 are relocated, so they cannot clash
-                 with Boot 4's Jetty 12 / Jackson 3 dependency management -->
+            <!-- standalone (shaded) WireMock: его Jetty 11 и Jackson 2 перенесены, поэтому они не могут конфликтовать
+                 с управлением зависимостями Jetty 12 / Jackson 3 в Boot 4 -->
             <dependency>
                 <groupId>org.wiremock</groupId>
                 <artifactId>wiremock-standalone</artifactId>
@@ -127,15 +127,15 @@
                         <release>${java.version}</release>
                         <parameters>true</parameters>
                         <compilerArgs>
-                            <!-- -processing/-classfile/-options are noise from annotation processors and
-                                 dependencies compiled for other targets; everything else fails the build -->
+                            <!-- -processing/-classfile/-options — шум от процессоров аннотаций и
+                                 зависимостей, собранных под другие цели; всё остальное ломает сборку -->
                             <arg>-Xlint:all,-processing,-classfile,-options,-serial</arg>
                             <arg>-Werror</arg>
                         </compilerArgs>
                     </configuration>
                 </plugin>
                 <plugin>
-                    <!-- domain tests (*Test): plain JUnit 5, no Spring context, no containers -->
+                    <!-- доменные тесты (*Test): обычный JUnit 5, без контекста Spring, без контейнеров -->
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-plugin</artifactId>
                     <configuration>
@@ -148,7 +148,7 @@
                     </configuration>
                 </plugin>
                 <plugin>
-                    <!-- integration tests (*IT): full Spring Boot context + Testcontainers + WireMock -->
+                    <!-- интеграционные тесты (*IT): полный контекст Spring Boot + Testcontainers + WireMock -->
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-failsafe-plugin</artifactId>
                     <configuration>
@@ -174,7 +174,7 @@
                     <artifactId>maven-jar-plugin</artifactId>
                     <executions>
                         <execution>
-                            <!-- test model is reused by higher layers -->
+                            <!-- тестовая модель переиспользуется верхними слоями -->
                             <id>test-jar</id>
                             <goals>
                                 <goal>test-jar</goal>
@@ -189,8 +189,8 @@
                     <groupId>org.springframework.boot</groupId>
                     <artifactId>spring-boot-maven-plugin</artifactId>
                     <configuration>
-                        <!-- keep the plain jar as the main artifact so reactor modules can depend on it;
-                             the executable jar is attached with the "exec" classifier -->
+                        <!-- оставляем обычный jar главным артефактом, чтобы модули реактора могли зависеть от него;
+                             исполняемый jar прикрепляется с классификатором "exec" -->
                         <classifier>exec</classifier>
                     </configuration>
                 </plugin>
@@ -236,7 +236,7 @@
                         </goals>
                     </execution>
                     <execution>
-                        <!-- merged unit + integration report per module -->
+                        <!-- объединённый отчёт unit + integration на модуль -->
                         <id>merge</id>
                         <phase>post-integration-test</phase>
                         <goals>

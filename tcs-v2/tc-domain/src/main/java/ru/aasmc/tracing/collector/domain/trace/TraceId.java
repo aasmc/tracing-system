@@ -8,14 +8,14 @@ import java.util.UUID;
 import ru.aasmc.tracing.collector.domain.ViolationCode;
 
 /**
- * A 128-bit W3C trace id. Its text form is 32 lowercase hex characters; in PostgreSQL it is a {@code uuid} with the
- * same 128 bits.
+ * 128-битный W3C trace id. Его текстовая форма — 32 шестнадцатеричных символа в нижнем регистре; в PostgreSQL это
+ * {@code uuid} с теми же 128 битами.
  *
- * <p>Never all zeros ({@code INVALID_TRACE_ID}). {@link #compareTo} orders ids as unsigned bytes, the order PostgreSQL
- * uses for {@code uuid}.
+ * <p>Никогда не состоит из нулей ({@code INVALID_TRACE_ID}). {@link #compareTo} упорядочивает идентификаторы как
+ * беззнаковые байты — в том же порядке, что PostgreSQL использует для {@code uuid}.
  *
- * @param high the most significant 64 bits
- * @param low the least significant 64 bits
+ * @param high старшие 64 бита
+ * @param low младшие 64 бита
  */
 public record TraceId(long high, long low) implements Comparable<TraceId> {
 
@@ -27,10 +27,10 @@ public record TraceId(long high, long low) implements Comparable<TraceId> {
     }
 
     /**
-     * The id in OTLP's binary form.
+     * Идентификатор в бинарной форме OTLP.
      *
-     * @throws ru.aasmc.tracing.collector.domain.DomainViolationException {@code INVALID_TRACE_ID} unless
-     *     {@code bytes} has exactly 16 bytes, not all zero
+     * @throws ru.aasmc.tracing.collector.domain.DomainViolationException {@code INVALID_TRACE_ID}, если
+     *     {@code bytes} не содержит ровно 16 байт либо состоит из одних нулей
      */
     public static TraceId fromBytes(byte[] bytes) {
         require(bytes.length == BYTES, ViolationCode.INVALID_TRACE_ID, "trace id is not " + BYTES + " bytes");
@@ -39,10 +39,10 @@ public record TraceId(long high, long low) implements Comparable<TraceId> {
     }
 
     /**
-     * Parses 32 hex characters; upper case is accepted.
+     * Разбирает 32 шестнадцатеричных символа; верхний регистр допускается.
      *
-     * @throws ru.aasmc.tracing.collector.domain.DomainViolationException {@code INVALID_TRACE_ID} for a wrong length, a
-     *     non-hex character or all zeros
+     * @throws ru.aasmc.tracing.collector.domain.DomainViolationException {@code INVALID_TRACE_ID} при неверной длине,
+     *     не-шестнадцатеричном символе или всех нулях
      */
     public static TraceId parse(String hex) {
         require(
@@ -53,17 +53,17 @@ public record TraceId(long high, long low) implements Comparable<TraceId> {
                 HexFormat.fromHexDigitsToLong(hex, 0, 16), HexFormat.fromHexDigitsToLong(hex, 16, HEX_LENGTH));
     }
 
-    /** The id with the same 128 bits as {@code uuid}. */
+    /** Идентификатор с теми же 128 битами, что и у {@code uuid}. */
     public static TraceId fromUuid(UUID uuid) {
         return new TraceId(uuid.getMostSignificantBits(), uuid.getLeastSignificantBits());
     }
 
-    /** The same 128 bits as a {@link UUID}; not a versioned UUID. */
+    /** Те же 128 битов в виде {@link UUID}; это не версионированный UUID. */
     public UUID toUuid() {
         return new UUID(high, low);
     }
 
-    /** 32 lowercase hex characters. */
+    /** 32 шестнадцатеричных символа в нижнем регистре. */
     public String toHex() {
         HexFormat hex = HexFormat.of();
         return hex.toHexDigits(high) + hex.toHexDigits(low);
@@ -75,7 +75,7 @@ public record TraceId(long high, long low) implements Comparable<TraceId> {
         return byHigh != 0 ? byHigh : Long.compareUnsigned(low, other.low);
     }
 
-    /** Same as {@link #toHex()}. */
+    /** То же, что и {@link #toHex()}. */
     @Override
     public String toString() {
         return toHex();

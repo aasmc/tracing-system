@@ -16,17 +16,18 @@ import org.springframework.core.io.DefaultResourceLoader;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
- * Builds the schema exactly as production does:
+ * Строит схему в точности так, как это делает продакшн:
  *
  * <ol>
- *   <li>runs {@code testinfra/iac-bootstrap.sql} as superuser: roles and the empty schema {@code tc} (owner
- *       {@code tc_owner}), which infrastructure-as-code creates in production;
- *   <li>runs the real changelog {@value #CHANGE_LOG} from {@code tc-schema-changelog} as {@code tc_migrator}, with
- *       the same Hikari {@code connection-init-sql: SET ROLE tc_owner} and the same Liquibase settings as
- *       {@code tc-schema-migrator}'s {@code application.yaml}.
+ *   <li>выполняет {@code testinfra/iac-bootstrap.sql} под суперпользователем: роли и пустую схему {@code tc}
+ *       (владелец {@code tc_owner}), которые в продакшне создаёт инфраструктура как код;
+ *   <li>выполняет настоящий ченджлог {@value #CHANGE_LOG} из {@code tc-schema-changelog} под
+ *       {@code tc_migrator}, с тем же Hikari {@code connection-init-sql: SET ROLE tc_owner} и теми же настройками
+ *       Liquibase, что и в {@code application.yaml} модуля {@code tc-schema-migrator}.
  * </ol>
  *
- * Runs at most once per JVM. Test contexts set {@code spring.liquibase.enabled=false}, as the services do.
+ * Выполняется не более одного раза на JVM. Тестовые контексты устанавливают
+ * {@code spring.liquibase.enabled=false}, как это делают сервисы.
  */
 public final class LiquibaseMigrations {
 
@@ -48,7 +49,7 @@ public final class LiquibaseMigrations {
         applied = true;
     }
 
-    /** Password of a test role created by the bootstrap script (role name = password). */
+    /** Пароль тестовой роли, созданной загрузочным скриптом (имя роли = пароль). */
     public static String passwordOf(String role) {
         return role;
     }
@@ -58,7 +59,8 @@ public final class LiquibaseMigrations {
         try (Connection connection = DriverManager.getConnection(
                         postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
                 Statement statement = connection.createStatement()) {
-            statement.execute(sql); // PgJDBC runs a multi-statement string in one simple-query round trip
+            statement.execute(
+                    sql); // PgJDBC выполняет многооператорную строку за один обход простого протокола запросов
         } catch (SQLException e) {
             throw new IllegalStateException("Infrastructure bootstrap failed", e);
         }

@@ -7,9 +7,9 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Adds several attributes to the current span from one method. Java requires the element of a container for a
- * repeatable annotation to be named {@code value}, so repeating {@link TraceAttribute} means the same as listing the
- * attributes here.
+ * Добавляет несколько атрибутов к текущему спану из одного метода. Java требует, чтобы элемент контейнера для
+ * повторяемой аннотации назывался {@code value}, поэтому повторение {@link TraceAttribute} означает то же, что и
+ * перечисление атрибутов здесь.
  */
 @Documented
 @Target(ElementType.METHOD)

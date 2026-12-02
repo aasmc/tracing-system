@@ -3,7 +3,7 @@ package ru.aasmc.tracing.collector.testmodel.domain;
 import java.time.Instant;
 import ru.aasmc.tracing.collector.domain.trace.EpochNanos;
 
-/** Span times for tests, converted without the production {@code EpochNanos} methods (which are under test). */
+/** Времена спанов для тестов, преобразованные без производственных методов {@code EpochNanos} (которые тестируются). */
 public final class TestTime {
 
     private static final long NANOS_PER_SECOND = 1_000_000_000L;

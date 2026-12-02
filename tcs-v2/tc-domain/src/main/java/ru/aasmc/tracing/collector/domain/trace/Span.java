@@ -9,25 +9,25 @@ import ru.aasmc.tracing.collector.domain.ViolationCode;
 import ru.aasmc.tracing.collector.domain.attribute.Attributes;
 
 /**
- * One OTLP span: a timed operation of a trace. Stored once and never updated.
+ * Один OTLP-спан: хронометрируемая операция трейса. Хранится один раз и никогда не обновляется.
  *
- * <p>Rules: a span ending before it starts is rejected with {@code INVALID_TIME}, a span that is its own parent with
- * {@code INVALID_SPAN}. Events and links are immutable copies.
+ * <p>Правила: спан, завершившийся раньше своего начала, отклоняется с {@code INVALID_TIME}, спан, являющийся
+ * собственным родителем, — с {@code INVALID_SPAN}. События и связи — неизменяемые копии.
  *
- * @param traceId the trace
- * @param spanId the span
- * @param parentSpanId the parent; empty for a root span
- * @param name operation name
- * @param kind span kind
- * @param start start time
- * @param end end time, not before {@code start}
- * @param status status
- * @param flags OTLP span flags: the W3C trace flags in the lowest byte, unknown bits kept
- * @param traceState W3C {@code tracestate}; {@code ""} when there is none
- * @param attributes span attributes
- * @param events span events
- * @param links links to other spans
- * @param dropped what the producer dropped from the span
+ * @param traceId трейс
+ * @param spanId спан
+ * @param parentSpanId родительский спан; пусто для корневого спана
+ * @param name имя операции
+ * @param kind вид спана
+ * @param start время начала
+ * @param end время окончания, не раньше {@code start}
+ * @param status статус
+ * @param flags флаги OTLP-спана: W3C trace flags в младшем байте, неизвестные биты сохраняются
+ * @param traceState W3C {@code tracestate}; {@code ""}, если его нет
+ * @param attributes атрибуты спана
+ * @param events события спана
+ * @param links связи с другими спанами
+ * @param dropped что производитель отбросил из спана
  */
 public record Span(
         TraceId traceId,
@@ -66,17 +66,17 @@ public record Span(
         links = List.copyOf(links);
     }
 
-    /** {@code end − start} in nanoseconds. */
+    /** {@code end − start} в наносекундах. */
     public long durationNanos() {
         return end.value() - start.value();
     }
 
-    /** Whether the span has no parent. */
+    /** Не имеет ли спан родителя. */
     public boolean isRoot() {
         return parentSpanId.isEmpty();
     }
 
-    /** Whether the status code is {@code ERROR}. */
+    /** Является ли код статуса {@code ERROR}. */
     public boolean isError() {
         return status.isError();
     }

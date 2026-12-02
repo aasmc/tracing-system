@@ -8,26 +8,27 @@ import java.util.Objects;
 import ru.aasmc.tracing.collector.domain.ViolationCode;
 
 /**
- * How long received records are kept, and how the time-partitioned storage behind them is created and dropped.
+ * Как долго хранятся полученные записи и как создаются и удаляются опирающиеся на них секционированные по времени
+ * хранилища.
  *
- * <p>Records are placed by their received time into partitions of {@code partitionWidth}. Partition bounds are
- * multiples of the width counted from {@link #GRID_ORIGIN}. A record is kept for at least {@code window}: it is
- * accepted while its partition is not older than {@code window}, and a partition is dropped only once it ended at least
- * {@code window + dropGrace} ago and not after the {@linkplain #expiryBoundary expiry boundary}. So no accepted record
- * is ever written into a partition that may be dropped at the same time, even into a partition created with an earlier
- * width.
+ * <p>Записи по времени получения размещаются в секциях шириной {@code partitionWidth}. Границы секций — кратные
+ * ширине значения, отсчитываемые от {@link #GRID_ORIGIN}. Запись хранится как минимум {@code window}: она
+ * принимается, пока её секция не старше {@code window}, а секция удаляется, только когда она завершилась не менее
+ * чем {@code window + dropGrace} назад и не позднее {@linkplain #expiryBoundary границы истечения}. Поэтому ни одна
+ * принятая запись никогда не попадает в секцию, которая может быть удалена одновременно с записью, даже в секцию,
+ * созданную с прежней шириной.
  *
- * <p>Rules ({@code INVALID_RETENTION_WINDOW}): all durations positive except {@code dropGrace}, which may be zero;
- * {@code partitionWidth} a whole number of microseconds, the resolution of the database's timestamps;
- * {@code window ≥ partitionWidth}; {@code futureTolerance < partitionsAhead}, so a record accepted as not too far in
- * the future always has a partition.
+ * <p>Правила ({@code INVALID_RETENTION_WINDOW}): все длительности положительные, кроме {@code dropGrace}, которая
+ * может быть нулевой; {@code partitionWidth} — целое число микросекунд, разрешение меток времени базы данных;
+ * {@code window ≥ partitionWidth}; {@code futureTolerance < partitionsAhead}, чтобы запись, принятая как не слишком
+ * далёкая в будущем, всегда имела секцию.
  *
- * @param window how long records are kept, counted from their received time
- * @param partitionWidth the time span of one partition
- * @param partitionsAhead how far partitions are created ahead of now
- * @param dropGrace how much longer than {@code window} a partition is kept before it is dropped
- * @param futureTolerance how far in the future a received time may be; a producer clock running ahead by more than
- *     this is not accepted
+ * @param window как долго хранятся записи, отсчёт от времени их получения
+ * @param partitionWidth временной диапазон одной секции
+ * @param partitionsAhead насколько далеко вперёд от текущего момента создаются секции
+ * @param dropGrace насколько дольше {@code window} секция хранится до удаления
+ * @param futureTolerance насколько далеко в будущем может лежать время получения; часы производителя,
+ *     опережающие больше чем на это значение, не принимаются
  */
 public record RetentionWindow(
         Duration window,
@@ -36,7 +37,7 @@ public record RetentionWindow(
         Duration dropGrace,
         Duration futureTolerance) {
 
-    /** The instant partition bounds are counted from; the database aligns its partitions to the same origin. */
+    /** Момент времени, от которого отсчитываются границы секций; база данных выравнивает свои секции по тому же началу. */
     public static final Instant GRID_ORIGIN = Instant.parse("2000-01-01T00:00:00Z");
 
     public RetentionWindow {
@@ -68,20 +69,20 @@ public record RetentionWindow(
     }
 
     /**
-     * Start of the partition that contains {@code now − window}. Records received before it are not accepted.
+     * Начало секции, содержащей {@code now − window}. Записи, полученные раньше этого момента, не принимаются.
      *
-     * <p>Partition bounds are the points {@code GRID_ORIGIN + k · partitionWidth} (the same grid the database's
-     * {@code date_bin} aligns partitions to), so the computation counts widths from {@link #GRID_ORIGIN}: the number of
-     * whole widths between the origin and {@code now − window} is the index of the partition containing it, and the
-     * bound is that index converted back to an instant.
+     * <p>Границы секций — точки {@code GRID_ORIGIN + k · partitionWidth} (та же сетка, по которой {@code date_bin}
+     * базы данных выравнивает секции), поэтому вычисление отсчитывает ширины от {@link #GRID_ORIGIN}: число целых
+     * ширин между началом сетки и {@code now − window} — это индекс содержащей её секции, а граница — этот индекс,
+     * переведённый обратно в момент времени.
      *
-     * <p>{@code Duration.dividedBy} truncates towards zero, which equals floor only for non-negative values. For an
-     * instant before the grid origin the quotient is negative, and truncation would round it up to the next bound
-     * instead of down. So when the duration is negative and the division was not exact (multiplying the quotient back
-     * does not give the duration), the index is decremented by one.
+     * <p>{@code Duration.dividedBy} усекает к нулю, что равно округлению вниз только для неотрицательных значений.
+     * Для момента раньше начала сетки частное отрицательно, и усечение округлило бы его к следующей границе вверх
+     * вместо округления вниз. Поэтому, когда длительность отрицательна и деление не было точным (умножение частного
+     * обратно не даёт исходную длительность), индекс уменьшается на один.
      *
-     * <p>Example: origin 2000-01-01, window 1 h, width 10 min, {@code now} = 2026-11-28T10:47Z. Then
-     * {@code now − window} = 09:47, which lies in the partition [09:40, 09:50), and the result is 09:40.
+     * <p>Пример: начало сетки 2000-01-01, window 1 ч, ширина 10 мин, {@code now} = 2026-11-28T10:47Z. Тогда
+     * {@code now − window} = 09:47, что лежит в секции [09:40, 09:50), и результат — 09:40.
      */
     public Instant expiryBoundary(Instant now) {
         Duration sinceOrigin = Duration.between(GRID_ORIGIN, now.minus(window));
@@ -92,21 +93,21 @@ public record RetentionWindow(
         return GRID_ORIGIN.plus(partitionWidth.multipliedBy(widths));
     }
 
-    /** Whether a record received at {@code receivedAt} is too old to be accepted. */
+    /** Является ли запись, полученная в момент {@code receivedAt}, слишком старой для принятия. */
     public boolean isExpired(Instant receivedAt, Instant now) {
         return receivedAt.isBefore(expiryBoundary(now));
     }
 
-    /** Whether {@code receivedAt} lies more than {@code futureTolerance} after {@code now}. */
+    /** Лежит ли {@code receivedAt} более чем на {@code futureTolerance} позже {@code now}. */
     public boolean isTooFarInFuture(Instant receivedAt, Instant now) {
         return receivedAt.isAfter(now.plus(futureTolerance));
     }
 
     /**
-     * Partitions ending at or before this instant may be dropped: {@code now − window − dropGrace}, or the
-     * {@linkplain #expiryBoundary expiry boundary} if that is earlier. The cap matters for partitions created with an
-     * earlier width: their ends need not fall on the current width's grid, so {@code now − window − dropGrace} alone
-     * could allow dropping a partition that still accepts records.
+     * Секции, завершившиеся не позднее этого момента, могут быть удалены: {@code now − window − dropGrace} или
+     * {@linkplain #expiryBoundary граница истечения}, если она раньше. Ограничение важно для секций, созданных с
+     * прежней шириной: их концы не обязаны попадать на сетку текущей ширины, поэтому одного
+     * {@code now − window − dropGrace} могло бы быть достаточно для удаления секции, которая ещё принимает записи.
      */
     public Instant dropBoundary(Instant now) {
         Instant windowAndGraceAgo = now.minus(window).minus(dropGrace);
@@ -114,7 +115,7 @@ public record RetentionWindow(
         return windowAndGraceAgo.isBefore(expiryBoundary) ? windowAndGraceAgo : expiryBoundary;
     }
 
-    /** Partitions must exist up to this instant: {@code now + partitionsAhead}. */
+    /** Секции должны существовать до этого момента: {@code now + partitionsAhead}. */
     public Instant coverUntil(Instant now) {
         return now.plus(partitionsAhead);
     }

@@ -4,12 +4,12 @@ import java.util.Objects;
 import ru.aasmc.tracing.collector.domain.attribute.Attributes;
 
 /**
- * Something that happened during a span, e.g. an exception.
+ * То, что произошло во время спана, например исключение.
  *
- * @param name event name
- * @param time when it happened
- * @param attributes event attributes
- * @param droppedAttributes attributes the producer dropped from the event
+ * @param name имя события
+ * @param time когда оно произошло
+ * @param attributes атрибуты события
+ * @param droppedAttributes атрибуты, отброшенные производителем из события
  */
 public record SpanEvent(String name, EpochNanos time, Attributes attributes, long droppedAttributes) {
 

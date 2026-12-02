@@ -5,8 +5,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.test.context.DynamicPropertyRegistrar;
 
 /**
- * Points the application at the WireMock-backed OIDC issuer (not named {@code WireMockConfiguration} to avoid a
- * clash with WireMock's own class). Exposes {@link TestJwtIssuer} as a bean so tests can inject it.
+ * Направляет приложение на OIDC-издателя на базе WireMock (класс назван не {@code WireMockConfiguration}, чтобы
+ * избежать конфликта с собственным классом WireMock). Предоставляет {@link TestJwtIssuer} как бин, чтобы тесты
+ * могли внедрять его.
  */
 @TestConfiguration(proxyBeanMethods = false)
 public class TcWireMockConfiguration {

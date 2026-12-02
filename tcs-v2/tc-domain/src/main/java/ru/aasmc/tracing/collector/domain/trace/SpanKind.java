@@ -1,6 +1,6 @@
 package ru.aasmc.tracing.collector.domain.trace;
 
-/** OpenTelemetry span kind with its OTLP numeric code, which is also the stored value. */
+/** Вид спана OpenTelemetry с его числовым кодом OTLP, который также является хранимым значением. */
 public enum SpanKind {
     UNSPECIFIED(0),
     INTERNAL(1),
@@ -19,7 +19,7 @@ public enum SpanKind {
         return code;
     }
 
-    /** The kind with {@code code}; a code this version does not know is {@link #UNSPECIFIED}. */
+    /** Вид с кодом {@code code}; неизвестный этой версии код даёт {@link #UNSPECIFIED}. */
     public static SpanKind fromCode(int code) {
         for (SpanKind candidate : values()) {
             if (candidate.code == code) {

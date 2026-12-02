@@ -5,8 +5,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Annotated beans that mirror the Identity Provider login services, one per way of declaring attributes. The types
- * are public so CGLIB can subclass them when the context uses a class loader of its own.
+ * Аннотированные бины, повторяющие сервисы входа провайдера идентификации, по одному на каждый способ объявления
+ * атрибутов. Типы публичные, чтобы CGLIB мог наследовать их, когда контекст использует собственный загрузчик классов.
  */
 public final class IdpServiceFixture {
 
@@ -21,7 +21,7 @@ public final class IdpServiceFixture {
 
     public record SecondFactorResult(String userId, Factor factor, String authorizationCode) {}
 
-    /** Value types the interceptor maps to typed span attributes. */
+    /** Типы значений, которые перехватчик отображает в типизированные атрибуты спана. */
     public record TypedValues(
             String text,
             Factor factor,
@@ -32,7 +32,7 @@ public final class IdpServiceFixture {
             double fraction,
             List<String> other) {}
 
-    /** The single-annotation form. */
+    /** Форма с одной аннотацией. */
     public static class FirstFactorService {
 
         @TraceAttribute(key = "user_id", value = "#result.userId")
@@ -41,7 +41,7 @@ public final class IdpServiceFixture {
         }
     }
 
-    /** The container form. */
+    /** Форма контейнера. */
     public static class SecondFactorService {
 
         @TraceAttributes({
@@ -56,7 +56,7 @@ public final class IdpServiceFixture {
         }
     }
 
-    /** The repeated form, equivalent to {@link SecondFactorService}. */
+    /** Повторяемая форма, эквивалентная {@link SecondFactorService}. */
     public static class RepeatedSecondFactorService {
 
         @TraceAttribute(key = "user_id", value = "userId")
@@ -69,10 +69,10 @@ public final class IdpServiceFixture {
         }
     }
 
-    /** Every way an expression can refer to arguments, the result, and the outcome of the method. */
+    /** Каждый способ, которым выражение может ссылаться на аргументы, результат и исход метода. */
     public static class TokenService {
 
-        /** How often {@link #withUnparsableExpression()} ran. */
+        /** Как часто выполнялся {@link #withUnparsableExpression()}. */
         int unparsableCalls;
 
         @TraceAttributes({
@@ -136,7 +136,7 @@ public final class IdpServiceFixture {
         }
     }
 
-    /** Annotations declared on the interface only. */
+    /** Аннотации объявлены только на интерфейсе. */
     public interface SessionLookup {
 
         @TraceAttribute(key = "idp.auth_session_id", value = "#sessionId")

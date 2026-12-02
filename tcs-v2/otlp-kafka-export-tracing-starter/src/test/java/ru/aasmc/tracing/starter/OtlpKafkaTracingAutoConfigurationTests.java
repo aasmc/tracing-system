@@ -23,7 +23,7 @@ import org.springframework.context.annotation.Configuration;
 
 class OtlpKafkaTracingAutoConfigurationTests {
 
-    /** No broker listens here; nothing in these tests sends a record to it. */
+    /** Здесь нет брокера; ничто в этих тестах не отправляет ему записи. */
     private static final String UNREACHABLE_BROKER = "localhost:29092";
 
     private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
@@ -111,7 +111,7 @@ class OtlpKafkaTracingAutoConfigurationTests {
                         OpenTelemetrySdkAutoConfiguration.class,
                         OpenTelemetryTracingAutoConfiguration.class,
                         OtlpKafkaTracingAutoConfiguration.class))
-                // the environment listener's default; Spring Boot itself samples 10 %
+                // значение по умолчанию из слушателя окружения; сам Spring Boot сэмплирует 10 %
                 .withPropertyValues("management.tracing.sampling.probability=1.0")
                 .withBean(
                         KafkaSpanExporter.class,

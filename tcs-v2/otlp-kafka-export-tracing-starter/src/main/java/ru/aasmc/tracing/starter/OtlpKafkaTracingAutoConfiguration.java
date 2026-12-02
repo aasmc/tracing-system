@@ -23,14 +23,15 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.util.function.SingletonSupplier;
 
 /**
- * Registers {@link KafkaSpanExporter} as a span exporter, which Spring Boot's batch span processor then feeds, and
- * applies {@link TraceAttribute} annotations. Every bean backs off when the application defines its own.
+ * Регистрирует {@link KafkaSpanExporter} как экспортёр спанов, который затем обслуживает пакетный процессор спанов
+ * Spring Boot, и применяет аннотации {@link TraceAttribute}. Каждый бин уступает место бину, определённому
+ * приложением.
  */
 @AutoConfiguration
 @EnableConfigurationProperties(OtlpKafkaTracingProperties.class)
 public class OtlpKafkaTracingAutoConfiguration {
 
-    /** Micrometer Tracing copies these baggage entries onto every span, so their keys are searchable too. */
+    /** Micrometer Tracing копирует эти записи baggage на каждый спан, поэтому их ключи тоже искомые. */
     private static final String BAGGAGE_TAG_FIELDS_PROPERTY = "management.tracing.baggage.tag-fields";
 
     @Bean
@@ -45,8 +46,9 @@ public class OtlpKafkaTracingAutoConfiguration {
     }
 
     /**
-     * The producer is deliberately not a bean: as a bean, Spring would stop it with the other lifecycle beans, before
-     * the tracer provider has exported its last spans. The exporter closes it on shutdown instead.
+     * Продюсер намеренно не является бином: будучи бином, Spring остановил бы его вместе с другими бинами жизненного
+     * цикла, до того как провайдер трейсера экспортирует свои последние спаны. Вместо этого экспортёр закрывает его
+     * при завершении работы.
      */
     @Bean
     @ConditionalOnMissingBean
@@ -60,10 +62,11 @@ public class OtlpKafkaTracingAutoConfiguration {
     }
 
     /**
-     * Matches methods annotated with {@link TraceAttribute} or {@link TraceAttributes}, also when the annotation is
-     * declared on an interface or superclass method. Infrastructure role, so the advisor is applied by whichever
-     * auto-proxy creator Spring Boot registers, including the one used when AspectJ is not on the classpath. Static,
-     * because advisors are created before ordinary beans; the key registry is therefore looked up on first use.
+     * Совпадает с методами, аннотированными {@link TraceAttribute} или {@link TraceAttributes}, в том числе когда
+     * аннотация объявлена на методе интерфейса или суперкласса. Инфраструктурная роль, поэтому совет применяется тем
+     * создателем авто-прокси, который регистрирует Spring Boot, включая используемый, когда AspectJ нет в classpath.
+     * Статический, потому что советы создаются раньше обычных бинов; поэтому реестр ключей запрашивается при первом
+     * использовании.
      */
     @Bean
     @ConditionalOnMissingBean(name = "traceAttributeAdvisor")

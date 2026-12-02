@@ -10,9 +10,9 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.mock.MockProducerFactory;
 
 /**
- * A {@link KafkaTemplate} over a {@link MockProducer}: records every sent record without a broker. Sends stay pending
- * until {@link #acknowledgeAll()} or {@link #failNext(RuntimeException)}, so tests control when exports complete;
- * flushes and producer resets are counted.
+ * {@link KafkaTemplate} поверх {@link MockProducer}: записывает каждую отправленную запись без брокера. Отправки
+ * остаются ожидающими до {@link #acknowledgeAll()} или {@link #failNext(RuntimeException)}, поэтому тесты
+ * контролируют, когда завершаются экспорты; сбросы и перезапуски продюсера подсчитываются.
  */
 final class RecordingKafkaTemplate extends KafkaTemplate<String, byte[]> {
 
@@ -32,14 +32,14 @@ final class RecordingKafkaTemplate extends KafkaTemplate<String, byte[]> {
         return new RecordingKafkaTemplate(producer, new ResetCountingProducerFactory(producer));
     }
 
-    /** The records sent so far, in send order. */
+    /** Записи, отправленные к этому моменту, в порядке отправки. */
     List<ProducerRecord<String, byte[]>> sent() {
         return producer.history();
     }
 
     void acknowledgeAll() {
         while (producer.completeNext()) {
-            // complete every pending send
+            // завершить каждую ожидающую отправку
         }
     }
 
@@ -51,7 +51,7 @@ final class RecordingKafkaTemplate extends KafkaTemplate<String, byte[]> {
         return flushes.get();
     }
 
-    /** How often the producer was closed through {@code ProducerFactory.reset()}. */
+    /** Как часто продюсер закрывался через {@code ProducerFactory.reset()}. */
     int producerResets() {
         return producerFactory.resets.get();
     }

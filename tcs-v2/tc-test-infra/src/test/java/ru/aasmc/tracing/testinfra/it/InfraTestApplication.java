@@ -6,8 +6,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Minimal application for the tests of the test infrastructure itself. It has JDBC, Kafka and
- * Web MVC on the classpath, like the services, and one endpoint that reads the {@code Clock} bean.
+ * Минимальное приложение для тестов самой тестовой инфраструктуры. В его classpath есть JDBC, Kafka и
+ * Web MVC, как у сервисов, и одна точка, читающая бин {@code Clock}.
  */
 @SpringBootApplication
 public class InfraTestApplication {

@@ -3,7 +3,7 @@ package ru.aasmc.tracing.collector.ingest;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
-/** Entry point of {@code tc-ingester} (consumes otlp-traces and writes traces to PostgreSQL). */
+/** Точка входа {@code tc-ingester} (читает otlp-traces и записывает трейсы в PostgreSQL). */
 @SpringBootApplication
 public class IngesterApplication {
 

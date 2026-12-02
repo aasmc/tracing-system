@@ -28,7 +28,7 @@ mvn verify -pl tc-test-infra -Dit.test=WireMockIT      # single integration test
 
 TCS testing rules (09 §0.3): `tc-domain` tests are plain JUnit (`*Test`, no Spring); every other test is a full-context `@SpringBootTest` named `*IT`, using the module's variant of `@TcIntegrationTest` from `tc-test-infra` (`ru.aasmc.tracing.testinfra`); no `@MockitoBean`; PostgreSQL/Kafka only via Testcontainers, external HTTP only via WireMock. Compiler runs with `-Werror`.
 
-Code rules: write only what a current test or caller needs (KISS, DRY, YAGNI). Javadoc must be self-contained — never cite ADRs, design-doc sections, use cases or plan items; keep test ids out of `@DisplayName`.
+Code rules: write only what a current test or caller needs (KISS, DRY, YAGNI). Javadoc must be self-contained — never cite ADRs, design-doc sections, use cases or plan items; keep test ids out of `@DisplayName`. Comments and Javadoc are written in Russian (identifiers, logs and exception messages stay English). JDBC: `NamedParameterJdbcTemplate` with named parameters only — no raw `JdbcTemplate`, no `?` placeholders, no bare `jdbc.execute(...)`. Full list: `agent/orchestration/CONVENTIONS.md`.
 
 Only `opentelemetry-demo` has a Maven wrapper; the starter is built with a system `mvn` (or `../opentelemetry-demo/mvnw -f pom.xml`).
 

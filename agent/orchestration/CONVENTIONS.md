@@ -1,0 +1,38 @@
+# Java/Spring Conventions — binding for every worker
+
+Violations of this file are review findings. It complements `CLAUDE.md` (KISS/DRY/YAGNI, Javadoc rules).
+
+## Optional and null
+
+- `Optional` is a **return type only**. Never a method parameter, never a field, never a collection element, never inside a record component.
+- "Optional parameter" = method overloads, or a parameter object with a documented absent state. `null` parameters only with a `@Nullable` annotation and a Javadoc contract stating what `null` means.
+- No `Optional.get()` without a guard; use `orElseThrow` with a meaningful exception.
+
+## API design
+
+- Public API types are immutable: records with compact-constructor validation; collections defensively copied (`List.copyOf`).
+- No boolean flag parameters that switch behaviour — overloads or a parameter object.
+- Narrow signatures: a method takes what it needs, not a grab-bag context object.
+- Exceptions: unchecked only; typed exceptions at module boundaries; never swallow, never `catch (Exception)` without rethrow or documented handling.
+
+## Spring
+
+- Constructor injection only (single constructor: no annotation needed). No field/setter injection.
+- Configuration via `@ConfigurationProperties` (records where possible), never `@Value` scattered in code.
+- Beans defined in configuration classes, not by component-scanning framework wiring into domain code.
+
+## Persistence
+
+- SQL lives only in the persistence adapters and the changelog/partition functions.
+- **`NamedParameterJdbcTemplate` only.** Raw `JdbcTemplate` / `JdbcOperations` is forbidden in production code.
+- **Named parameters only** (`:name`) — no `?` placeholders in SQL, and no bare `jdbc.execute(...)`: every statement goes through the named-parameter template with a parameter source.
+- All timestamps UTC end to end; no reliance on JVM default time zone.
+- Batch writes are idempotent; every constraint violation a caller can hit is mapped to a typed exception, documented in Javadoc.
+
+## Language
+
+- All code comments and Javadoc are written in **Russian**. Identifiers, log messages and exception messages stay in English. Design/orchestration documents stay in English.
+
+## Mechanically enforced
+
+ArchUnit rules back the checkable subset (e.g. no `Optional` in parameters/fields of public API). If you add a rule to this file that ArchUnit can express, add the rule to the module's architecture test.

@@ -4,19 +4,19 @@ Last updated: 2026-12-02 (orchestrator session 1)
 
 ## Position
 
-- **Current phase:** Phase 2 — Data (not started).
-- **Previous phases:** 0, S, 1 — done per plan checkboxes; §10.1–§10.3 results recorded.
-- **Next task packet:** 2a-1/2a-2/2a-3 — Phase 2 step a (changelogs + repository interfaces + row records).
+- **Current phase:** Phase 2 — Data: ACCEPTED by work-acceptance-reviewer (2026-12-02). Plan §4 checkboxes ticked, §10.4 written.
+- **Pending before commit:** translation sweep of pre-Phase-2 modules to Russian comments (agent-6 running).
+- **Next task packet after commit:** Phase 3 — Application (3a-1 ingester services API, 3a-2 query services API).
 
 ## Baseline verification (2026-12-02)
 
-- Git: Phases 0 and S committed (`87a2dfa`, `922392b`). Phase 1 code and design-doc updates uncommitted.
-- `mvn verify` in `tcs-v2`: _pending — running_.
-- On green: commit Phase 1 as `TCS v2 Phase 1: domain model …`, then start Phase 2.
+- `mvn verify` in `tcs-v2`: green (all 9 modules, 36 s).
+- Committed: `3980a2d` Phase 1 (domain model), `3b483bf` orchestration system. Tree clean.
 
 ## Deviations log
 
-- (none yet)
+- 2c → 04 §5.2: link JSON has no `flags` member (domain `SpanLink` has no flags); empty OTLP value stored as JSON `null`. To be written into the doc in step d.
+- Convention fix (2026-12-02): `Optional<SearchCursor>` parameter replaced by overloads; field injection removed from new test classes; `@Nullable` on optional `schemaUrl`. `CONVENTIONS.md` created and made binding for all briefs.
 
 ## Blockers
 
@@ -26,4 +26,4 @@ Last updated: 2026-12-02 (orchestrator session 1)
 
 | Agent | Type | Layer/task | Status |
 |---|---|---|---|
-| — | — | — | — |
+| agent-0 | coder | Phase 2 implementer (steps a–e) | 2a done; signature decisions recorded in `reports/2a.md` (coveredUntil → Optional, SearchCursor/TraceMatch/SpanMatch nested records, criteria reuse domain KeyValue) |

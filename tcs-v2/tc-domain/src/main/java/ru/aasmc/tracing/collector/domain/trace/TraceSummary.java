@@ -12,21 +12,21 @@ import java.util.TreeSet;
 import ru.aasmc.tracing.collector.domain.ViolationCode;
 
 /**
- * Overview of a trace: its root, time bounds, counters and services.
+ * Обзор трейса: его корень, временные границы, счётчики и сервисы.
  *
- * <p>The root is the earliest-starting span without a parent; between spans starting at the same time, the one with
- * the smaller span id. A trace can lack such a span, because its root has not arrived yet or has already expired; then
- * the earliest span by the same order stands in for the root and {@code rootSpanFound} is {@code false}.
+ * <p>Корень — это начавшийся раньше всех спан без родителя; среди спанов, начавшихся одновременно, — тот, у кого
+ * меньше span id. Трейс может не иметь такого спана, потому что его корень ещё не пришёл или уже истёк; тогда корень
+ * заменяет самый ранний спан по тому же порядку, а {@code rootSpanFound} равно {@code false}.
  *
- * @param traceId the trace
- * @param rootServiceName service of the root
- * @param rootSpanName name of the root
- * @param rootSpanFound whether the root is a span without a parent
- * @param start earliest span start
- * @param end latest span end
- * @param spanCount number of spans
- * @param errorCount number of spans with status {@code ERROR}
- * @param serviceNames services of all spans, sorted, immutable
+ * @param traceId трейс
+ * @param rootServiceName сервис корня
+ * @param rootSpanName имя корня
+ * @param rootSpanFound является ли корень спаном без родителя
+ * @param start самое раннее начало спана
+ * @param end самое позднее окончание спана
+ * @param spanCount число спанов
+ * @param errorCount число спанов со статусом {@code ERROR}
+ * @param serviceNames сервисы всех спанов, отсортированные, неизменяемые
  */
 public record TraceSummary(
         TraceId traceId,
@@ -53,10 +53,10 @@ public record TraceSummary(
     }
 
     /**
-     * The summary of the given spans, which may be any subset of one trace, in any order.
+     * Обзор переданных спанов, которые могут быть любым подмножеством одного трейса в любом порядке.
      *
-     * @throws ru.aasmc.tracing.collector.domain.DomainViolationException {@code INVALID_TRACE_SUMMARY} if
-     *     {@code spans} is empty or mixes traces
+     * @throws ru.aasmc.tracing.collector.domain.DomainViolationException {@code INVALID_TRACE_SUMMARY}, если
+     *     {@code spans} пуст или смешивает трейсы
      */
     public static TraceSummary of(List<SpanWithService> spans) {
         require(!spans.isEmpty(), ViolationCode.INVALID_TRACE_SUMMARY, "no spans");

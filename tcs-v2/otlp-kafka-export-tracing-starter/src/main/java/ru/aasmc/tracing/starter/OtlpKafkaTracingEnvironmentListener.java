@@ -7,9 +7,9 @@ import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.MapPropertySource;
 
 /**
- * While the starter exports ({@code tcs.tracing.enabled}, default {@code true}), turns Spring Boot's own OTLP trace
- * export off and samples every trace by default (Boot's default is 10 %). The settings are added with the lowest
- * precedence, so explicit application properties win.
+ * Пока стартер экспортирует ({@code tcs.tracing.enabled}, по умолчанию {@code true}), отключает собственный
+ * OTLP-экспорт трейсов Spring Boot и по умолчанию сэмплирует каждый трейс (по умолчанию Boot — 10 %). Настройки
+ * добавляются с наименьшим приоритетом, поэтому явные свойства приложения побеждают.
  */
 public class OtlpKafkaTracingEnvironmentListener implements ApplicationListener<ApplicationEnvironmentPreparedEvent> {
 

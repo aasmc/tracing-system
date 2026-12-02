@@ -21,7 +21,7 @@ import io.opentelemetry.sdk.trace.data.SpanData;
 import io.opentelemetry.sdk.trace.data.StatusData;
 import java.util.List;
 
-/** Finished spans for encoder and exporter tests, built without a tracer. */
+/** Завершённые спаны для тестов кодировщика и экспортёра, построенные без трейсера. */
 final class SpanDataFixtures {
 
     static final String TRACE_FIRST_FACTOR = "4bf92f3577b34da6a3ce929d0e0e4736";
@@ -46,7 +46,7 @@ final class SpanDataFixtures {
             .build();
     static final InstrumentationScopeInfo JDBC_SCOPE = InstrumentationScopeInfo.create("io.opentelemetry.jdbc");
 
-    /** One attribute of each of the eight OTLP attribute types, with edge values. */
+    /** По одному атрибуту каждого из восьми типов атрибутов OTLP, с граничными значениями. */
     static final Attributes EVERY_ATTRIBUTE_TYPE = Attributes.builder()
             .put("user_id", "u-42")
             .put("cache.hit", true)
@@ -61,8 +61,8 @@ final class SpanDataFixtures {
     private SpanDataFixtures() {}
 
     /**
-     * A root span with every field set: attributes of every type, an event, a link, dropped counts, an error status
-     * and a trace state.
+     * Корневой спан с установленными всеми полями: атрибуты каждого типа, событие, связь, счётчики отброшенных,
+     * статус ошибки и trace state.
      */
     static SpanData rootSpanWithEveryField() {
         return TestSpanData.builder()
@@ -92,7 +92,7 @@ final class SpanDataFixtures {
                 .build();
     }
 
-    /** A minimal finished span of {@code traceId} with the given parent, resource, scope and attributes. */
+    /** Минимальный завершённый спан трейса {@code traceId} с заданными родителем, ресурсом, областью видимости и атрибутами. */
     static SpanData span(
             String traceId,
             String spanId,
@@ -120,7 +120,7 @@ final class SpanDataFixtures {
                 .build();
     }
 
-    /** A minimal finished span with only the given attributes. */
+    /** Минимальный завершённый спан только с заданными атрибутами. */
     static SpanData span(String traceId, String spanId, Attributes attributes) {
         return span(traceId, spanId, null, GATEWAY, WEB_SCOPE, attributes);
     }

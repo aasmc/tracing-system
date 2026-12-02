@@ -275,6 +275,8 @@ $$;
 
 **Deviation (Phase 0 spike 0-16).** `tc.analyze_data_tables()` is new. Without it the statistics refresh of §7.4 silently does nothing when run as `tc_ingester`.
 
+All interval arguments of the partition functions must be fixed numbers of seconds (the Java adapters pass `make_interval(secs => …)`); calendar intervals (months, or days across a DST change in a non-UTC session) would misalign the partition grid.
+
 ### 4.3 `900-grants.sql`
 
 ```sql
@@ -333,8 +335,10 @@ Attribute maps (`span.attributes`, `resource.attributes`, `scope_attributes`, ev
 | `bytes_value` | `{"$bytes": "<base64>"}` |
 
 `events`: `[{"time": "<ISO-8601 with nanos>", "name": "…", "attributes": {…}, "dropped": n}]`.
-`links`: `[{"traceId": "<hex>", "spanId": "<hex>", "traceState": "…", "flags": n, "attributes": {…}, "dropped": n}]`.
+`links`: `[{"traceId": "<hex>", "spanId": "<hex>", "traceState": "…", "attributes": {…}, "dropped": n}]`.
 `dropped_counts`: `{"attributes": n, "events": n, "links": n}`, only when one is non-zero.
+
+**Deviation (Phase 2).** Link objects carry no `flags` member: the domain model keeps no link flags, so there is nothing to store. An `AnyValue` with no field set (`EmptyValue` in 05 §3.3) is stored as JSON `null`; the table above has no row for it. Both forms are pinned by the encodings tests of `tc-persistence`.
 
 The query API maps these back to typed `AttributeView`s (03 §4.4); `int` vs `double` is distinguished by the presence of a fraction or exponent.
 
@@ -488,7 +492,7 @@ SELECT received_at, start_time, span_id, duration_ns, parent_span_id, resource_h
        scope_attributes, attributes, events, links
 FROM tc.span
 WHERE trace_id = :trace_id
-ORDER BY start_time, span_id
+ORDER BY start_time, (span_id < 0), span_id
 LIMIT :max_spans_plus_one;
 
 SELECT resource_hash, schema_url, attributes FROM tc.resource WHERE resource_hash = ANY(:hashes);
@@ -541,14 +545,16 @@ SELECT trace_id,
        max(start_time + make_interval(secs => duration_ns / 1e9))       AS end_time,
        array_agg(DISTINCT service_name ORDER BY service_name)           AS service_names,
        bool_or(parent_span_id IS NULL)                                  AS root_span_found,
-       (array_agg(service_name ORDER BY parent_span_id IS NOT NULL, start_time))[1] AS root_service_name,
-       (array_agg(name         ORDER BY parent_span_id IS NOT NULL, start_time))[1] AS root_span_name
+       (array_agg(service_name ORDER BY parent_span_id IS NOT NULL, start_time, (span_id < 0), span_id))[1] AS root_service_name,
+       (array_agg(name         ORDER BY parent_span_id IS NOT NULL, start_time, (span_id < 0), span_id))[1] AS root_span_name
 FROM tc.span
 WHERE trace_id = ANY(:trace_ids)
 GROUP BY trace_id;
 ```
 
 `parent_span_id IS NOT NULL` sorts `false` first, so the earliest parentless span is the root; for a partial trace the earliest span is used.
+
+**Deviation (Phase 2).** Ties on `start_time` fall back to the span id in **unsigned** order — `(span_id < 0), span_id` expresses it for the signed `bigint` — the same order as `SpanId.compareTo` in the domain (05 §4.1), so SQL and domain summaries agree. The trace-by-id query (§8.1) orders the same way.
 
 ### 8.5 Searchable keys seen in the window (skip scan)
 

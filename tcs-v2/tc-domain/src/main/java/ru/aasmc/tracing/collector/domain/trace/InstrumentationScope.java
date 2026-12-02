@@ -4,11 +4,11 @@ import java.util.Objects;
 import ru.aasmc.tracing.collector.domain.attribute.Attributes;
 
 /**
- * The instrumentation library that produced a group of spans.
+ * Библиотека инструментации, породившая группу спанов.
  *
- * @param name library name; {@code ""} when there is none
- * @param version library version; {@code ""} when there is none
- * @param attributes scope attributes
+ * @param name имя библиотеки; {@code ""}, если его нет
+ * @param version версия библиотеки; {@code ""}, если её нет
+ * @param attributes атрибуты области видимости
  */
 public record InstrumentationScope(String name, String version, Attributes attributes) {
 

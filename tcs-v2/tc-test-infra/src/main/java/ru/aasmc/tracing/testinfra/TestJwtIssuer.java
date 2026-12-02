@@ -24,11 +24,11 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * A fake OIDC issuer on {@link TcWireMock}. Publishes the discovery document and the JWKS, and mints
- * RS256 JWTs. The query API requires the scope {@value #SCOPE_READ}.
+ * Поддельный OIDC-издатель на {@link TcWireMock}. Публикует документ discovery и JWKS и выпускает JWT RS256.
+ * Query API требует scope {@value #SCOPE_READ}.
  *
- * <p>Tokens are timestamped with the system time, not the test clock, because Spring Security validates
- * {@code exp}/{@code nbf} against its own clock.
+ * <p>Токены подписываются системным временем, а не тестовыми часами, потому что Spring Security проверяет
+ * {@code exp}/{@code nbf} по собственным часам.
  */
 public final class TestJwtIssuer {
 
@@ -48,7 +48,7 @@ public final class TestJwtIssuer {
         publish(server);
     }
 
-    /** The JVM-wide issuer; stubs are (re)published on first access. */
+    /** Издатель на всю JVM; стабы (пере)публикуются при первом обращении. */
     public static TestJwtIssuer instance() {
         return Holder.INSTANCE;
     }
@@ -61,12 +61,12 @@ public final class TestJwtIssuer {
         return TcWireMock.baseUrl() + JWKS_PATH;
     }
 
-    /** Starts a token for {@code subject}, valid for 5 minutes, issued by this issuer, with no scope but {@code openid}. */
+    /** Начинает токен для {@code subject}, действительный 5 минут, выпущенный этим издателем, без scope, кроме {@code openid}. */
     public TokenBuilder token(String subject) {
         return new TokenBuilder(subject);
     }
 
-    /** A token with the {@value #SCOPE_READ} scope. */
+    /** Токен со scope {@value #SCOPE_READ}. */
     public String reader() {
         return token("reader").scopes(SCOPE_READ).mint();
     }
@@ -96,7 +96,7 @@ public final class TestJwtIssuer {
         }
     }
 
-    /** Fluent JWT builder; every method returns this builder. */
+    /** Плавный построитель JWT; каждый метод возвращает этот построитель. */
     public final class TokenBuilder {
 
         private final String subject;
@@ -120,20 +120,20 @@ public final class TestJwtIssuer {
             return this;
         }
 
-        /** Issued 1 hour ago, expired 55 minutes ago. */
+        /** Выпущен 1 час назад, истёк 55 минут назад. */
         public TokenBuilder expired() {
             this.issuedAt = Instant.now().minus(Duration.ofHours(1));
             this.lifetime = Duration.ofMinutes(5);
             return this;
         }
 
-        /** Signed with the published key but carrying another {@code iss}. */
+        /** Подписан опубликованным ключом, но несёт другой {@code iss}. */
         public TokenBuilder wrongIssuer() {
             this.tokenIssuer = "https://other-idp.example/realms/other";
             return this;
         }
 
-        /** Signed with a key that is not in the JWKS. */
+        /** Подписан ключом, которого нет в JWKS. */
         public TokenBuilder unknownKey() {
             this.key = unknownKey;
             return this;

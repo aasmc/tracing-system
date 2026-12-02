@@ -197,15 +197,15 @@ Results and deviations are in §10.1. The spike was a throw-away Maven project o
 
 ### 4.1 Step a — API
 
-- [ ] **2a-1** Changelogs `001-data-tables.sql`, `002-partition-functions.sql`, `900-grants.sql` (04 §4) — written after their tests are red.
-- [ ] **2a-2** Repository interfaces in `tc-persistence`: `SpanBatchWriter` (`write(IngestBatch)`), `PartitionRepository` (`tryLock`, `ensure`, `dropEndingBefore`, `deleteResourcesLastSeenBefore`, `analyzeTables`, `coveredUntil`), `TraceReader` (`spans`, `resources`, `tracesContainingSpan`), `AttributeSearchRepository` (`matchingTraces`), `TraceSummaryRepository` (`summaries`), `AttributeKeyRepository` (`keysSeen`), `TraceAttributeLinks implements CorrelationLookup`.
-- [ ] **2a-3** Row records: `ResourceRow`, `SpanRow`, `AttributeRow`, `IngestBatch`.
+- [x] **2a-1** Changelogs `001-data-tables.sql`, `002-partition-functions.sql`, `900-grants.sql` (04 §4) — written after their tests are red.
+- [x] **2a-2** Repository interfaces in `tc-persistence`: `SpanBatchWriter` (`write(IngestBatch)`), `PartitionRepository` (`tryLock`, `ensure`, `dropEndingBefore`, `deleteResourcesLastSeenBefore`, `analyzeTables`, `coveredUntil`), `TraceReader` (`spans`, `resources`, `tracesContainingSpan`), `AttributeSearchRepository` (`matchingTraces`), `TraceSummaryRepository` (`summaries`), `AttributeKeyRepository` (`keysSeen`), `TraceAttributeLinks implements CorrelationLookup`.
+- [x] **2a-3** Row records: `ResourceRow`, `SpanRow`, `AttributeRow`, `IngestBatch`.
 
 ### 4.2 Step b — Test model (`tc-persistence` test-jar, `…testmodel.db`)
 
-- [ ] **2b-1** `IngestBatchBuilder` for tests (rows from domain `Span`s with chosen `received_at`).
-- [ ] **2b-2** `JdbcProbe` additions: `spanCount(traceId)`, `attributeRows(traceId)`, `partitions(parent)`, `resource(hash)`, `explain(sql, params)`.
-- [ ] **2b-3** `TestPartitions` delegating to `PartitionRepository.ensure`.
+- [x] **2b-1** `IngestBatchBuilder` for tests (rows from domain `Span`s with chosen `received_at`).
+- [x] **2b-2** `JdbcProbe` additions: `spanCount(traceId)`, `attributeRows(traceId)`, `partitions(parent)`, `resource(hash)`, `explain(sql, params)`.
+- [x] **2b-3** `TestPartitions` delegating to `PartitionRepository.ensure`.
 
 ### 4.3 Step c — Tests (red)
 
@@ -232,11 +232,11 @@ Results and deviations are in §10.1. The spike was a throw-away Maven project o
 
 ### 4.4 Steps d, e
 
-- [ ] **2d-1** Changelogs and grants (P-01, P-02).
-- [ ] **2d-2** Partition functions and repository (P-03…P-06).
-- [ ] **2d-3** Writer (P-07…P-10).
-- [ ] **2d-4** Readers and links (P-11…P-18).
-- [ ] **2e-1** Gate: P-01…P-18 green; 04 matches the code; `tc-schema-migrator` creates the first partitions after migration (P-01 extension).
+- [x] **2d-1** Changelogs and grants (P-01, P-02).
+- [x] **2d-2** Partition functions and repository (P-03…P-06).
+- [x] **2d-3** Writer (P-07…P-10).
+- [x] **2d-4** Readers and links (P-11…P-18).
+- [x] **2e-1** Gate: P-01…P-18 green; 04 matches the code; `tc-schema-migrator` creates the first partitions after migration (P-01 extension).
 
 ---
 
@@ -426,3 +426,24 @@ Results and deviations are in §10.1. The spike was a throw-away Maven project o
 7. **Maintainer configuration.** 03 §3.10 no longer calls `dropLockTimeout`/`resourceRefreshInterval` on `RetentionWindow`; a note states they come from the maintainer's `tcs.retention.*` configuration.
 8. **`Span` null checks.** All components are now `requireNonNull`-checked in the compact constructor.
 9. **`BytesValue.equals`.** Reads the field directly instead of the cloning accessor.
+
+### 10.4 Phase 2 (2026-12-02)
+
+**As built.**
+
+- **Changelogs.** `001-data-tables.sql`, `002-partition-functions.sql`, `900-grants.sql` per 04 §4 (create+attach ensure, `set_config` lock timeout, `tc.analyze_data_tables()`, column-level `UPDATE (last_seen_at)` grant, `runOnChange` grants). The migrator creates the first partitions after migrating (`tcs.retention.*` settings, an `ApplicationRunner` calling `tc.ensure_partitions`).
+- **Adapters.** `JdbcPartitionRepository`, `JdbcSpanBatchWriter` (one `INSERT … SELECT FROM unnest(…)` per table, `ON CONFLICT DO NOTHING`, monotonic `last_seen_at` upsert, timestamps in arrays as explicit UTC text — PgJDBC renders `Timestamp` arrays in the JVM zone, caught by P-10), `JdbcTraceReader`, `JdbcAttributeSearchRepository` (two overloads, keyset cursor), `JdbcTraceSummaryRepository` (04 §8.4 + unsigned span-id tiebreak), `JdbcAttributeKeyRepository` (recursive skip scan), `JdbcTraceAttributeLinks` (ordered by id). All SQL through `NamedParameterJdbcTemplate` with named parameters (user rule; ArchUnit-enforced).
+- **Tests.** 30 ITs (P-01…P-18) + 2 ArchUnit tests in tc-persistence, `MigrationsIT`/`RolesAndGrantsIT` in tc-schema-migrator; test model (`IngestBatchBuilder`, `OtlpJson`, `TestPartitions`) in the tc-persistence test-jar, `JdbcProbe` additions in tc-test-infra. ITs exercise the grant model via `SET ROLE` (`tc_ingester` for writes, `tc_query` for reads).
+- **Coverage.** tc-persistence line 100 %, branch 96.9 %, enforced by `jacoco:check` (0.85/0.75) at verify.
+- **Doc deviations (written into 04 with "Deviation (Phase 2)" notes).** §5.2: link JSON has no `flags`; an empty OTLP value is stored as JSON `null`. §8.4 (+§8.1): root tiebreak `(span_id < 0), span_id` — unsigned order matching `SpanId.compareTo`. §4.2: seconds-only interval contract of the partition functions.
+
+**Review addendum (subagent review + acceptance, fixed before hand-over).**
+
+1. **Signed/unsigned span-id order.** SQL `ORDER BY span_id` is signed, `SpanId.compareTo` unsigned — root selection and span ordering could diverge from `TraceSummary.of`. Fixed with `(span_id < 0), span_id` everywhere; new P-15 tiebreak test; 04 updated.
+2. **Tests ran as superuser.** The grant model was never exercised end-to-end. ITs now run under `SET ROLE tc_ingester`/`tc_query` (`RoleSwitchingDataSource`).
+3. **Unguarded advisory lock.** `tryLock()` outside a transaction silently locked nothing; now throws `IllegalStateException` (test added).
+4. **P-14 pinned a hand-copied query.** Now EXPLAINs the repository's own SQL (named parameters expanded to `$n`) with real binds under `force_generic_plan`, asserting execution-time pruning and the uk-counterpart index.
+5. **Convention fix.** `Optional<SearchCursor>` parameter replaced by overloads; field injection removed from tests; `jacoco:check` wired; `coveredUntil()` = min over per-parent max; duplicate criteria deduped; container-reuse re-entrancy of fixtures.
+6. **Language/JDBC rules (user).** All comments/Javadoc in Russian; `NamedParameterJdbcTemplate` with named parameters only — both added to `agent/orchestration/CONVENTIONS.md` and CLAUDE.md, applied to the whole reactor.
+
+**Deferred.** T12 ArchUnit rule "DDL only in changelogs and the partition functions" (substance holds; the only DDL in Java is a test fixture). SQLSTATE 57014 (statement timeout) is exercised in Phase 5 (`QueryTimeoutIT`), P0001 (non-positive width) has no caller.

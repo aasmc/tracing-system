@@ -5,10 +5,10 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * The attribute keys whose values are indexed for one record. Attributes with other keys are stored with their span
- * but cannot be searched for.
+ * Ключи атрибутов, значения которых индексируются для одной записи. Атрибуты с другими ключами хранятся вместе со
+ * своим спаном, но не могут быть найдены поиском.
  *
- * @param keys the keys, an immutable copy
+ * @param keys ключи, неизменяемая копия
  */
 public record SearchableKeys(Set<String> keys) {
 
@@ -17,8 +17,8 @@ public record SearchableKeys(Set<String> keys) {
     }
 
     /**
-     * The keys the record's producer declared searchable together with the keys configured as searchable for every
-     * record.
+     * Ключи, объявленные искомыми производителем записи, вместе с ключами, настроенными как искомые для каждой
+     * записи.
      */
     public static SearchableKeys of(Collection<String> declaredByProducer, Collection<String> configured) {
         Set<String> keys = new HashSet<>(declaredByProducer);

@@ -7,7 +7,7 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import ru.aasmc.tracing.testinfra.TcIntegrationTest;
 
-/** The module variant of {@link TcIntegrationTest}: every test class of {@code tc-query-api} uses it. */
+/** Вариант {@link TcIntegrationTest} для этого модуля: каждый тестовый класс {@code tc-query-api} использует его. */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
 @Documented

@@ -5,11 +5,11 @@ import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options
 import com.github.tomakehurst.wiremock.WireMockServer;
 
 /**
- * JVM-wide WireMock server for the only external HTTP endpoint of TCS: the OIDC issuer (discovery document
- * and JWKS, {@link TestJwtIssuer}). Nothing else is mocked.
+ * Сервер WireMock на всю JVM для единственной внешней HTTP-точки TCS: OIDC-издателя (документ discovery и JWKS,
+ * {@link TestJwtIssuer}). Больше ничто не мокается.
  *
- * <p>Uses the shaded {@code wiremock-standalone} artifact, so WireMock's Jetty and Jackson 2 cannot clash with the
- * Jetty 12 / Jackson 3 versions managed by Spring Boot 4.
+ * <p>Использует shaded-артефакт {@code wiremock-standalone}, чтобы Jetty и Jackson 2 от WireMock не конфликтовали
+ * с версиями Jetty 12 / Jackson 3, управляемыми Spring Boot 4.
  */
 public final class TcWireMock {
 

@@ -6,13 +6,13 @@ import ru.aasmc.tracing.collector.domain.trace.SpanId;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 
 /**
- * A value of a correlation key on one span.
+ * Значение ключа корреляции на одном спане.
  *
- * @param traceId the trace of the span
- * @param spanId the span carrying the value
- * @param key the correlation key
- * @param value the value
- * @param spanStart when the span started
+ * @param traceId трейс спана
+ * @param spanId спан, несущий значение
+ * @param key ключ корреляции
+ * @param value значение
+ * @param spanStart когда спан начался
  */
 public record Correlation(TraceId traceId, SpanId spanId, String key, String value, Instant spanStart) {
 

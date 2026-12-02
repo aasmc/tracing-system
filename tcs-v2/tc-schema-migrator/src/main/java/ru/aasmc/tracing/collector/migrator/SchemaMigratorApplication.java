@@ -1,13 +1,42 @@
 package ru.aasmc.tracing.collector.migrator;
 
+import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
+import org.springframework.context.annotation.Bean;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 
-/** Entry point of {@code tc-schema-migrator} (runs the Liquibase changelogs of schema tc as a Job). */
+/** Точка входа {@code tc-schema-migrator}: запускает Liquibase-чейнджлоги схемы tc как Job. */
 @SpringBootApplication
+@ConfigurationPropertiesScan
 public class SchemaMigratorApplication {
+
+    private static final Logger log = LoggerFactory.getLogger(SchemaMigratorApplication.class);
 
     public static void main(String[] args) {
         SpringApplication.run(SchemaMigratorApplication.class, args);
+    }
+
+    /**
+     * Создаёт первые партиции сразу после применения чейнджлога, чтобы первый запуск ingester'а не гонялся с
+     * пустой схемой. Идемпотентно: уже покрытые диапазоны пропускаются.
+     */
+    @Bean
+    ApplicationRunner firstPartitions(NamedParameterJdbcTemplate jdbc, RetentionSettings retention) {
+        return args -> {
+            Integer created = jdbc.queryForObject(
+                    "SELECT tc.ensure_partitions(now() - make_interval(secs => :windowSeconds),"
+                            + " now() + make_interval(secs => :aheadSeconds), make_interval(secs => :widthSeconds))",
+                    Map.of(
+                            "windowSeconds", retention.window().toMillis() / 1000.0,
+                            "aheadSeconds", retention.partitionsAhead().toMillis() / 1000.0,
+                            "widthSeconds", retention.partitionWidth().toMillis() / 1000.0),
+                    Integer.class);
+            log.info("First partitions after migration: {} created", created);
+        };
     }
 }

@@ -3,7 +3,7 @@ package ru.aasmc.tracing.collector.query;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
-/** Entry point of {@code tc-query-api} (read-only search and trace API). */
+/** Точка входа {@code tc-query-api} (API поиска и чтения трейсов, только чтение). */
 @SpringBootApplication
 public class QueryApiApplication {
 

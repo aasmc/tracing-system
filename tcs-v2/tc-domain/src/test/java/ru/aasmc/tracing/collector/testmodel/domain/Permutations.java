@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/** All orders of small lists, for checking that results do not depend on input order. */
+/** Все порядки небольших списков — для проверки, что результат не зависит от порядка входа. */
 public final class Permutations {
 
     private Permutations() {}

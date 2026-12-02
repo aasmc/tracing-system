@@ -6,9 +6,9 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * A typed attribute value: one of the OTLP {@code AnyValue} kinds, or {@link EmptyValue} when the producer set none.
- * Doubles are kept as sent, including NaN and infinities. Arrays and maps are immutable copies without {@code null}
- * elements.
+ * Типизированное значение атрибута: один из видов OTLP {@code AnyValue} или {@link EmptyValue}, если производитель
+ * ничего не установил. Double хранятся как отправленные, включая NaN и бесконечности. Массивы и карты —
+ * неизменяемые копии без элементов {@code null}.
  */
 public sealed interface AttributeValue {
 
@@ -25,7 +25,7 @@ public sealed interface AttributeValue {
 
     record DoubleValue(double value) implements AttributeValue {}
 
-    /** Elements of any kind, including nested arrays and maps. */
+    /** Элементы любого вида, включая вложенные массивы и карты. */
     record ArrayValue(List<AttributeValue> values) implements AttributeValue {
 
         public ArrayValue {
@@ -33,7 +33,7 @@ public sealed interface AttributeValue {
         }
     }
 
-    /** A nested map, in the producer's order. */
+    /** Вложенная карта, в порядке производителя. */
     record KeyValueListValue(Attributes values) implements AttributeValue {
 
         public KeyValueListValue {
@@ -41,10 +41,10 @@ public sealed interface AttributeValue {
         }
     }
 
-    /** A value without content: OTLP allows an {@code AnyValue} with none of its fields set. */
+    /** Значение без содержимого: OTLP допускает {@code AnyValue} без установленных полей. */
     record EmptyValue() implements AttributeValue {}
 
-    /** Raw bytes. Equality and hash code are by content; the array is copied in and out. */
+    /** Сырые байты. Равенство и хеш-код по содержимому; массив копируется при передаче и получении. */
     record BytesValue(byte[] value) implements AttributeValue {
 
         public BytesValue {
@@ -66,7 +66,7 @@ public sealed interface AttributeValue {
             return Arrays.hashCode(value);
         }
 
-        /** The bytes in lowercase hex, e.g. {@code BytesValue[0102ff]}. */
+        /** Байты в шестнадцатеричном виде нижнего регистра, например {@code BytesValue[0102ff]}. */
         @Override
         public String toString() {
             return "BytesValue[" + HexFormat.of().formatHex(value) + "]";

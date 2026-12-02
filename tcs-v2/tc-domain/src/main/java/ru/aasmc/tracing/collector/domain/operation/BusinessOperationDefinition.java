@@ -8,15 +8,15 @@ import java.util.Objects;
 import ru.aasmc.tracing.collector.domain.ViolationCode;
 
 /**
- * A kind of business operation, such as one user login, that spans several traces. Traces belong to the same
- * operation when they share a value of one of the definition's correlation keys.
+ * Вид бизнес-операции, например один вход пользователя, охватывающий несколько трейсов. Трейсы принадлежат одной
+ * операции, когда они разделяют значение одного из ключей корреляции определения.
  *
- * <p>Rules ({@code INVALID_OPERATION_DEFINITION}): the name is not blank; there is at least one key; keys are not
- * blank and not repeated.
+ * <p>Правила ({@code INVALID_OPERATION_DEFINITION}): имя не пустое; есть хотя бы один ключ; ключи не пустые и не
+ * повторяются.
  *
- * @param name unique name, e.g. {@code idp.login}
- * @param description text for people; {@code ""} when there is none
- * @param keys the correlation keys, an immutable copy; the first is the primary key
+ * @param name уникальное имя, например {@code idp.login}
+ * @param description текст для людей; {@code ""}, если его нет
+ * @param keys ключи корреляции, неизменяемая копия; первый — первичный ключ
  */
 public record BusinessOperationDefinition(String name, String description, List<String> keys) {
 
@@ -43,7 +43,7 @@ public record BusinessOperationDefinition(String name, String description, List<
         keys = List.copyOf(keys);
     }
 
-    /** The first key. Its values identify an operation to people, e.g. a login session id. */
+    /** Первый ключ. Его значения идентифицируют операцию для людей, например идентификатор сессии входа. */
     public String primaryKey() {
         return keys.getFirst();
     }

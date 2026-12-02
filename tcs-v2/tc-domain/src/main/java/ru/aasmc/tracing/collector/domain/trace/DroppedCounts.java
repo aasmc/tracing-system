@@ -1,12 +1,12 @@
 package ru.aasmc.tracing.collector.domain.trace;
 
 /**
- * How many attributes, events and links the producer dropped from a span because of its own limits. The counts are
- * {@code long} because OTLP sends them as unsigned 32-bit numbers.
+ * Сколько атрибутов, событий и связей производитель отбросил из спана из-за собственных лимитов. Счётчики —
+ * {@code long}, потому что OTLP передаёт их как беззнаковые 32-битные числа.
  *
- * @param attributes dropped attributes
- * @param events dropped events
- * @param links dropped links
+ * @param attributes отброшенные атрибуты
+ * @param events отброшенные события
+ * @param links отброшенные связи
  */
 public record DroppedCounts(long attributes, long events, long links) {
 

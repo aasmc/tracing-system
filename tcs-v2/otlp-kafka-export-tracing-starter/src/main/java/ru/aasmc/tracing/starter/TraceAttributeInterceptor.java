@@ -23,9 +23,9 @@ import org.springframework.expression.ParseException;
 import org.springframework.expression.spel.standard.SpelExpressionParser;
 
 /**
- * Sets the attributes of {@link TraceAttribute} and {@link TraceAttributes} on the current span after the method
- * returns, and registers the keys of searchable attributes. Expressions are parsed once per method and target class;
- * one that cannot be parsed is logged and ignored.
+ * Устанавливает атрибуты {@link TraceAttribute} и {@link TraceAttributes} на текущем спане после возврата метода и
+ * регистрирует ключи искомых атрибутов. Выражения разбираются один раз на метод и класс-цель; выражение, которое не
+ * удалось разобрать, логируется и игнорируется.
  */
 public class TraceAttributeInterceptor implements MethodInterceptor {
 
@@ -36,7 +36,7 @@ public class TraceAttributeInterceptor implements MethodInterceptor {
     private final ParameterNameDiscoverer parameterNames = new DefaultParameterNameDiscoverer();
     private final Map<AnnotatedElementKey, MethodAttributes> attributesByMethod = new ConcurrentHashMap<>();
 
-    /** {@code searchableKeys} is resolved on the first call, so the interceptor can exist before that bean does. */
+    /** {@code searchableKeys} разрешается при первом вызове, поэтому перехватчик может существовать раньше этого бина. */
     public TraceAttributeInterceptor(Supplier<SearchableAttributeKeys> searchableKeys) {
         this.searchableKeys = searchableKeys;
     }
@@ -48,7 +48,7 @@ public class TraceAttributeInterceptor implements MethodInterceptor {
         MethodAttributes attributes = attributesByMethod.computeIfAbsent(
                 new AnnotatedElementKey(invocation.getMethod(), targetClass),
                 ignored -> compile(invocation.getMethod(), targetClass));
-        // parameter names come from the implementation method: the annotations may be declared on an interface
+        // имена параметров берутся из метода реализации: аннотации могут быть объявлены на интерфейсе
         MethodBasedEvaluationContext context = new MethodBasedEvaluationContext(
                 result, attributes.method(), invocation.getArguments(), parameterNames);
         context.setVariable("result", result);
@@ -68,7 +68,8 @@ public class TraceAttributeInterceptor implements MethodInterceptor {
             try {
                 compiled.add(new CompiledAttribute(annotation, parser.parseExpression(annotation.value())));
             } catch (ParseException exception) {
-                // compiled once per method, so this is logged once and the attribute is never attempted again
+                // компилируется один раз на метод, поэтому это логируется однократно, а атрибут больше не
+                // предпринимается
                 log.warn(
                         "Ignoring trace attribute {} = {} on {}: the expression cannot be parsed",
                         annotation.key(),

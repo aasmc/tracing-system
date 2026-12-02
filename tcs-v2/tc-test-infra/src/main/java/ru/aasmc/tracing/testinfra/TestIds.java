@@ -5,8 +5,8 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Unique identifiers per test: tests are isolated by unique data instead of cleanup. Names carry a JVM-wide
- * sequence number plus a random suffix, so they are unique across tests, forks and reused containers.
+ * Уникальные идентификаторы на тест: тесты изолируются уникальными данными, а не очисткой. Имена содержат порядковый
+ * номер на всю JVM плюс случайный суффикс, поэтому уникальны между тестами, форками и переиспользуемыми контейнерами.
  */
 public final class TestIds {
 
@@ -15,13 +15,13 @@ public final class TestIds {
 
     private TestIds() {}
 
-    /** {@code prefix-<seq>-<random>}, usable as a topic, consumer group or attribute value. */
+    /** {@code prefix-<seq>-<random>}, пригодное как имя топика, группы потребителей или значение атрибута. */
     public static String name(String prefix) {
         return prefix + "-" + SEQUENCE.incrementAndGet() + "-"
                 + HEX.toHexDigits(ThreadLocalRandom.current().nextInt());
     }
 
-    /** A valid Kafka topic name ({@code [a-zA-Z0-9._-]}, at most 249 characters). */
+    /** Допустимое имя топика Kafka ({@code [a-zA-Z0-9._-]}, не более 249 символов). */
     public static String topic(String prefix) {
         return name(prefix).replaceAll("[^a-zA-Z0-9._-]", "_");
     }

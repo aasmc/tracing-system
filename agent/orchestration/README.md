@@ -45,5 +45,6 @@ A multi-agent setup that executes `agent/design-v2/09-implementation-plan.md` wi
 ## Rules every brief must carry
 
 - TDD rules T1–T13 and the Definition of Done from plan §0.3–§0.4.
+- `agent/orchestration/CONVENTIONS.md` — Java/Spring best practices; the reviewer checks every diff against it.
 - Code rules from `CLAUDE.md`: KISS/DRY/YAGNI; self-contained Javadoc (no citations of ADRs, design sections, use cases or plan items); no test ids in `@DisplayName`; compiler `-Werror`; Spotless (`mvn spotless:apply` before finishing).
 - Exact module paths and package names; the worker must not roam outside the brief's scope without reporting it.

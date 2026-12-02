@@ -9,16 +9,17 @@ import ru.aasmc.tracing.collector.domain.trace.SpanId;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 
 /**
- * User {@code u-42} logs in to the book store through the identity provider in three requests, each its own trace:
+ * Пользователь {@code u-42} входит в книжный магазин через провайдера идентификации за три запроса, каждый из
+ * которых — отдельный трейс:
  *
  * <ol>
- *   <li>T1, password: auth session {@code as-777} starts;
- *   <li>T2, second factor in the same session, which issues an authorization code (stored as its SHA-256);
- *   <li>T3, the book store exchanges the code for a token.
+ *   <li>T1, пароль: начинается сессия аутентификации {@code as-777};
+ *   <li>T2, второй фактор в той же сессии, который выдаёт авторизационный код (хранится как его SHA-256);
+ *   <li>T3, книжный магазин обменивает код на токен.
  * </ol>
  *
- * T1 and T3 share no value of {@link #IDP_LOGIN}'s keys; T2 connects them. Every trace also carries {@code user_id}
- * and some carry {@code client_id}, keys that are searchable but not part of the definition.
+ * T1 и T3 не разделяют ни одного значения ключей {@link #IDP_LOGIN}; их соединяет T2. Каждый трейс также несёт
+ * {@code user_id}, а некоторые — {@code client_id}: ключи, которые ищутся, но не входят в определение.
  */
 public final class IdpScenario {
 
@@ -49,17 +50,17 @@ public final class IdpScenario {
 
     private IdpScenario() {}
 
-    /** The searchable values of T1, T2 and T3. */
+    /** Искомые значения T1, T2 и T3. */
     public static List<Correlation> allStored() {
         return concat(List.of(t1(), t2(), t3()));
     }
 
-    /** T3 has been stored, T2 not yet: its record is still on the way. */
+    /** T3 уже сохранён, а T2 ещё нет: его запись всё ещё в пути. */
     public static List<Correlation> t3BeforeT2() {
         return concat(List.of(t1(), t3()));
     }
 
-    /** T1 has already left the retention window. */
+    /** T1 уже вышел из окна хранения. */
     public static List<Correlation> t1Expired() {
         return concat(List.of(t2(), t3()));
     }

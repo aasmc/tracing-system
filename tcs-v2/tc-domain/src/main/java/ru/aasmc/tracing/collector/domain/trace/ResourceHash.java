@@ -6,19 +6,20 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 
 /**
- * Identifies a resource by its content, so each distinct resource is stored once and spans refer to it by this value.
+ * Идентифицирует ресурс по его содержимому, чтобы каждый отличный ресурс хранился один раз, а спаны ссылались на
+ * него этим значением.
  *
- * @param value the first 8 bytes of the SHA-256 digest as a signed long
+ * @param value первые 8 байт дайджеста SHA-256 как знаковый long
  */
 public record ResourceHash(long value) {
 
     /**
-     * The hash of a resource: SHA-256 over the length of {@code encodedResource} (4 bytes, big-endian), the bytes
-     * themselves and the UTF-8 bytes of {@code schemaUrl}. The length prefix keeps the two parts apart, so moving
-     * bytes from one part to the other gives a different hash.
+     * Хеш ресурса: SHA-256 от длины {@code encodedResource} (4 байта, big-endian), самих байтов и UTF-8-байтов
+     * {@code schemaUrl}. Префикс длины разделяет две части, поэтому перенос байтов из одной части в другую даёт
+     * другой хеш.
      *
-     * @param encodedResource the resource as the producer encoded it
-     * @param schemaUrl the schema URL of the resource; {@code ""} when there is none
+     * @param encodedResource ресурс в кодировке производителя
+     * @param schemaUrl URL схемы ресурса; {@code ""}, если его нет
      */
     public static ResourceHash of(byte[] encodedResource, String schemaUrl) {
         MessageDigest sha256 = sha256();

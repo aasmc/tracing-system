@@ -23,11 +23,12 @@ import org.springframework.core.NestedExceptionUtils;
 import org.springframework.kafka.core.KafkaTemplate;
 
 /**
- * Exports each batch as one Kafka record per trace. The key is the trace id in lowercase hex, the value is an
- * OTLP/protobuf {@code ExportTraceServiceRequest}, and one {@value #SEARCHABLE_ATTRIBUTE_HEADER} header names each
- * searchable attribute key that occurs in the record's spans. A trace may therefore arrive in several records.
+ * Экспортирует каждый пакет как одну Kafka-запись на трейс. Ключ — идентификатор трейса в шестнадцатеричном виде
+ * нижнего регистра, значение — {@code ExportTraceServiceRequest} в OTLP/protobuf, а каждый заголовок
+ * {@value #SEARCHABLE_ATTRIBUTE_HEADER} называет искомый ключ атрибута, встречающийся в спанах записи. Поэтому один
+ * трейс может прийти в нескольких записях.
  *
- * <p>The exporter owns the template's producer: {@link #shutdown()} flushes and closes it.
+ * <p>Экспортёр владеет продюсером шаблона: {@link #shutdown()} сбрасывает и закрывает его.
  */
 public class KafkaSpanExporter implements SpanExporter {
 
@@ -41,8 +42,8 @@ public class KafkaSpanExporter implements SpanExporter {
     private final AtomicBoolean shutdown = new AtomicBoolean();
 
     /**
-     * Encodes an empty request once, so an OpenTelemetry SDK version whose internal encoder differs from the one this
-     * starter was built with fails at start-up rather than on every export.
+     * Кодирует пустой запрос один раз, чтобы версия OpenTelemetry SDK с внутренним кодировщиком, отличающимся от
+     * того, с которым собран этот стартер, падала при старте, а не при каждом экспорте.
      */
     public KafkaSpanExporter(
             KafkaTemplate<String, byte[]> kafkaTemplate, String topic, SearchableAttributeKeys searchableKeys) {
@@ -116,7 +117,7 @@ public class KafkaSpanExporter implements SpanExporter {
         }
     }
 
-    /** Flushes and closes the producer once; later exports fail. */
+    /** Сбрасывает и закрывает продюсер один раз; последующие экспорты завершаются неудачей. */
     @Override
     public CompletableResultCode shutdown() {
         if (!shutdown.compareAndSet(false, true)) {
@@ -127,7 +128,7 @@ public class KafkaSpanExporter implements SpanExporter {
         return flushed;
     }
 
-    /** Collects the failed traces of one batch, so an outage logs one line per batch instead of one per trace. */
+    /** Собирает неудачные трейсы одного пакета, чтобы сбой логировал одну строку на пакет, а не на трейс. */
     private final class BatchFailures {
 
         private final AtomicInteger count = new AtomicInteger();

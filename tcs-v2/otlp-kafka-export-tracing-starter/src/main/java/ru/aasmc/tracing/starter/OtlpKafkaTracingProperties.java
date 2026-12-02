@@ -7,27 +7,27 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.kafka.autoconfigure.KafkaProperties;
 
 /**
- * Settings of the starter under {@code tcs.tracing}. {@code kafka} is a complete Spring Boot Kafka configuration of its
- * own, independent of {@code spring.kafka}, so traces can go to another cluster than the application's data. Batching
- * is Spring Boot's: {@code management.opentelemetry.tracing.export.*}.
+ * Настройки стартера в {@code tcs.tracing}. {@code kafka} — это полная собственная конфигурация Kafka Spring Boot,
+ * независимая от {@code spring.kafka}, поэтому трейсы могут идти в другой кластер, нежели данные приложения.
+ * Пакетирование — настройка Spring Boot: {@code management.opentelemetry.tracing.export.*}.
  */
 @ConfigurationProperties("tcs.tracing")
 public class OtlpKafkaTracingProperties {
 
     /**
-     * Default for how long a send may wait for broker metadata. Kafka's own default (60 s) would stall the single
-     * export thread for a minute per trace while the broker is unreachable; spans queue up meanwhile and are dropped
-     * once the queue is full, as with any unreachable trace backend.
+     * Значение по умолчанию для ожидания метаданных брокера при отправке. Собственное умолчание Kafka (60 с)
+     * блокировало бы единственный поток экспорта на минуту на каждый трейс, пока брокер недоступен; тем временем
+     * спаны копятся в очереди и отбрасываются, когда очередь заполнена, как и с любым недоступным бэкендом трейсов.
      */
     private static final String MAX_BLOCK_DEFAULT_MS = "5000";
 
-    /** Whether spans are exported to Kafka; Spring Boot's own OTLP trace export is off while this is on. */
+    /** Экспортируются ли спаны в Kafka; пока это включено, собственный OTLP-экспорт трейсов Spring Boot выключен. */
     private boolean enabled = true;
 
-    /** Topic the trace records are sent to. */
+    /** Топик, в который отправляются записи трейсов. */
     private String topic = "otlp-traces";
 
-    /** Attribute keys, set by code other than {@code @TraceAttribute}, whose values the trace backend should index. */
+    /** Ключи атрибутов, установленных кодом вне {@code @TraceAttribute}, значения которых должен индексировать бэкенд трейсов. */
     private List<String> searchableAttributeKeys = new ArrayList<>();
 
     private final KafkaProperties kafka = new KafkaProperties();

@@ -17,7 +17,7 @@
     </description>
 
     <dependencies>
-        <!-- the real changelogs, applied once per JVM by LiquibaseMigrations -->
+        <!-- настоящие ченджлоги, применяемые один раз на JVM классом LiquibaseMigrations -->
         <dependency>
             <groupId>ru.aasmc</groupId>
             <artifactId>tc-schema-changelog</artifactId>
@@ -63,7 +63,7 @@
             <groupId>org.wiremock</groupId>
             <artifactId>wiremock-standalone</artifactId>
         </dependency>
-        <!-- Nimbus JOSE (RSA keys, JWT signing) for TestJwtIssuer -->
+        <!-- Nimbus JOSE (RSA-ключи, подпись JWT) для TestJwtIssuer -->
         <dependency>
             <groupId>org.springframework.security</groupId>
             <artifactId>spring-security-oauth2-jose</artifactId>
@@ -73,7 +73,7 @@
             <artifactId>awaitility</artifactId>
         </dependency>
 
-        <!-- this module's own integration tests start a small Boot application -->
+        <!-- собственные интеграционные тесты этого модуля запускают небольшое Boot-приложение -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-jdbc</artifactId>

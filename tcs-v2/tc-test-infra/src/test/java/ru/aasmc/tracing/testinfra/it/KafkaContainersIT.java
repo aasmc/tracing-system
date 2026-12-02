@@ -62,7 +62,7 @@ class KafkaContainersIT {
     @DisplayName(
             "KafkaTopicsFixture creates the standard topics idempotently; KafkaProbe round-trips a record with headers")
     void given_fixture_when_creatingTopics_then_topicsExistAndRecordsRoundTrip() {
-        KafkaTopicsFixture.tcs().createStandardTopics().createStandardTopics(); // idempotent
+        KafkaTopicsFixture.tcs().createStandardTopics().createStandardTopics(); // идемпотентно
         String topic = TestIds.topic("round-trip");
         KafkaTopicsFixture.tcs().createTopic(topic, 2);
 

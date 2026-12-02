@@ -9,15 +9,16 @@ import java.util.TreeSet;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 
 /**
- * The traces of one business operation and the correlation values that connect them.
+ * Трейсы одной бизнес-операции и значения корреляции, связывающие их.
  *
- * <p>Both collections are immutable and sorted (traces by id; correlations by trace, span start, span, key and value),
- * so two operations with the same content are equal however they were assembled.
+ * <p>Обе коллекции неизменяемы и отсортированы (трейсы по идентификатору; корреляции по трейсу, началу спана,
+ * спану, ключу и значению), поэтому две операции с одинаковым содержимым равны независимо от того, как они были
+ * собраны.
  *
- * @param definition the kind of operation
- * @param traces the traces of the operation
- * @param correlations every value of the definition's keys on these traces
- * @param truncated whether a walk limit stopped the search, so the operation may have more traces
+ * @param definition вид операции
+ * @param traces трейсы операции
+ * @param correlations каждое значение ключей определения на этих трейсах
+ * @param truncated остановил ли поиск лимит обхода, так что операция может иметь больше трейсов
  */
 public record BusinessOperation(
         BusinessOperationDefinition definition,
@@ -39,7 +40,7 @@ public record BusinessOperation(
         correlations = correlations.stream().sorted(CORRELATION_ORDER).toList();
     }
 
-    /** The distinct values of the definition's primary key; they identify the operation to people. */
+    /** Различные значения первичного ключа определения; они идентифицируют операцию для людей. */
     public SortedSet<String> primaryValues() {
         SortedSet<String> values = new TreeSet<>();
         correlations.stream()
@@ -48,14 +49,14 @@ public record BusinessOperation(
         return Collections.unmodifiableSortedSet(values);
     }
 
-    /** The correlations on one trace, in the order of {@link #correlations()}. */
+    /** Корреляции одного трейса, в порядке {@link #correlations()}. */
     public List<Correlation> correlationsOf(TraceId traceId) {
         return correlations.stream()
                 .filter(correlation -> correlation.traceId().equals(traceId))
                 .toList();
     }
 
-    /** Whether no value of the definition's keys was found; such an operation has no traces either. */
+    /** Не найдено ли ни одного значения ключей определения; такая операция не имеет и трейсов. */
     public boolean isEmpty() {
         return correlations.isEmpty();
     }

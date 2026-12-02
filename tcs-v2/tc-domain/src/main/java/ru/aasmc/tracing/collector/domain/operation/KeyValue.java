@@ -3,10 +3,10 @@ package ru.aasmc.tracing.collector.domain.operation;
 import java.util.Objects;
 
 /**
- * A value of a correlation key, in its canonical text form.
+ * Значение ключа корреляции в его канонической текстовой форме.
  *
- * @param key the correlation key
- * @param value the value
+ * @param key ключ корреляции
+ * @param value значение
  */
 public record KeyValue(String key, String value) {
 

@@ -5,23 +5,24 @@ import java.util.List;
 import java.util.Set;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 
-/** Finds correlation key values in the stored traces. */
+/** Находит значения ключей корреляции в сохранённых трейсах. */
 public interface CorrelationLookup {
 
     /**
-     * The traces having a span with any of the given values.
+     * Трейсы, имеющие спан хотя бы с одним из заданных значений.
      *
-     * @param values the values to look for, not empty
-     * @param limit the most traces returned, positive; when more traces match, the ones with the smallest ids, so the
-     *     answer is the same however the traces are stored
+     * @param values искомые значения, не пустые
+     * @param limit максимальное число возвращаемых трейсов, положительное; когда совпадает больше трейсов,
+     *     возвращаются трейсы с наименьшими идентификаторами, поэтому ответ одинаков при любом порядке хранения
+     *     трейсов
      */
     Set<TraceId> tracesWith(Collection<KeyValue> values, int limit);
 
     /**
-     * The values of the given keys on the spans of the given traces, in no particular order.
+     * Значения заданных ключей на спанах заданных трейсов, в произвольном порядке.
      *
-     * @param traces the traces, not empty
-     * @param keys the keys, not empty; values of other keys are not returned
+     * @param traces трейсы, не пустые
+     * @param keys ключи, не пустые; значения других ключей не возвращаются
      */
     List<Correlation> valuesOf(Collection<TraceId> traces, Collection<String> keys);
 }

@@ -1,0 +1,88 @@
+package ru.aasmc.tracing.collector.persistence;
+
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import java.util.Optional;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+/**
+ * JDBC-адаптер {@link PartitionRepository}: тонкие вызовы {@code SECURITY DEFINER}-функций схемы {@code tc}.
+ * Интервалы передаются фиксированным числом секунд, моменты времени — метками; каждая сессия пула работает в UTC.
+ */
+@Repository
+public class JdbcPartitionRepository implements PartitionRepository {
+
+    /** Произвольный, но фиксированный ключ advisory-блокировки обслуживания; у всех экземпляров он один и тот же. */
+    private static final long LOCK_KEY = 0x7463_7061_7274_6974L;
+
+    private static final String TRY_LOCK = "SELECT pg_try_advisory_xact_lock(:key)";
+    private static final String ENSURE =
+            "SELECT tc.ensure_partitions(:from, :until, make_interval(secs => :widthSeconds))";
+    private static final String DROP =
+            "SELECT tc.drop_partitions_ending_before(:bound, make_interval(secs => :lockTimeoutSeconds))";
+    private static final String DELETE_RESOURCES = "SELECT tc.delete_resources_last_seen_before(:bound)";
+    private static final String ANALYZE = "SELECT tc.analyze_data_tables()";
+
+    /** Момент, до которого покрыты обе таблицы: меньший из максимумов по каждой родительской таблице. */
+    private static final String COVERED_UNTIL =
+            "SELECT min(u) FROM (SELECT max(upper_bound) AS u FROM tc.data_partition GROUP BY parent_table) s";
+
+    private final NamedParameterJdbcTemplate jdbc;
+
+    public JdbcPartitionRepository(NamedParameterJdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    public boolean tryLock() {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException(
+                    "tryLock must run inside a transaction: the advisory lock is transaction-scoped and would be"
+                            + " released as soon as the statement commits");
+        }
+        return Boolean.TRUE.equals(jdbc.queryForObject(TRY_LOCK, Map.of("key", LOCK_KEY), Boolean.class));
+    }
+
+    @Override
+    public int ensure(Instant from, Instant until, Duration width) {
+        return jdbc.queryForObject(
+                ENSURE,
+                Map.of(
+                        "from", Timestamp.from(from),
+                        "until", Timestamp.from(until),
+                        "widthSeconds", seconds(width)),
+                Integer.class);
+    }
+
+    @Override
+    public int dropEndingBefore(Instant bound, Duration lockTimeout) {
+        return jdbc.queryForObject(
+                DROP,
+                Map.of("bound", Timestamp.from(bound), "lockTimeoutSeconds", seconds(lockTimeout)),
+                Integer.class);
+    }
+
+    @Override
+    public int deleteResourcesLastSeenBefore(Instant bound) {
+        return jdbc.queryForObject(DELETE_RESOURCES, Map.of("bound", Timestamp.from(bound)), Integer.class);
+    }
+
+    @Override
+    public void analyzeTables() {
+        jdbc.query(ANALYZE, Map.of(), resultSet -> {});
+    }
+
+    @Override
+    public Optional<Instant> coveredUntil() {
+        Timestamp covered = jdbc.queryForObject(COVERED_UNTIL, Map.of(), Timestamp.class);
+        return Optional.ofNullable(covered).map(Timestamp::toInstant);
+    }
+
+    private static double seconds(Duration duration) {
+        return duration.toMillis() / 1000.0;
+    }
+}

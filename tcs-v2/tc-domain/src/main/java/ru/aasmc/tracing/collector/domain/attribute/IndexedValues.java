@@ -12,29 +12,29 @@ import ru.aasmc.tracing.collector.domain.attribute.AttributeValue.KeyValueListVa
 import ru.aasmc.tracing.collector.domain.attribute.AttributeValue.StringValue;
 
 /**
- * The canonical text forms of an attribute value, as stored in the attribute index and as search input is compared
- * against.
+ * Канонические текстовые формы значения атрибута, как они хранятся в индексе атрибутов и как с ними сравнивается
+ * поисковый ввод.
  *
  * <ul>
- *   <li>a string as it is;
- *   <li>a boolean as {@code true} or {@code false};
- *   <li>an integer in decimal;
- *   <li>a double as {@link Double#toString(double)}, e.g. {@code 3.0};
- *   <li>an array as the forms of its scalar elements, in order; nested arrays and maps in it are skipped;
- *   <li>a map, bytes or an empty value: none, they are not searchable.
+ *   <li>строка — как есть;
+ *   <li>булево — как {@code true} или {@code false};
+ *   <li>целое число — в десятичной записи;
+ *   <li>double — как {@link Double#toString(double)}, например {@code 3.0};
+ *   <li>массив — как формы его скалярных элементов по порядку; вложенные массивы и карты в нём пропускаются;
+ *   <li>карта, байты или пустое значение: нет, они не ищутся.
  * </ul>
  *
- * A form longer than the given maximum length is dropped, because a value too long for the index cannot be found by
- * an exact search either way.
+ * Форма, превышающая заданную максимальную длину, отбрасывается, потому что значение, слишком длинное для индекса,
+ * всё равно не может быть найдено точным поиском.
  */
 public final class IndexedValues {
 
     private IndexedValues() {}
 
     /**
-     * @param value the attribute value
-     * @param maxLength the longest form kept, in characters (Unicode code points)
-     * @return the forms, possibly empty
+     * @param value значение атрибута
+     * @param maxLength самая длинная сохраняемая форма в символах (кодовых точках Unicode)
+     * @return формы, возможно пустой список
      */
     public static List<String> of(AttributeValue value, int maxLength) {
         List<AttributeValue> scalars =
@@ -45,7 +45,7 @@ public final class IndexedValues {
                 .toList();
     }
 
-    /** The form of a scalar; empty for an array, a map, bytes or an empty value. */
+    /** Форма скаляра; пусто для массива, карты, байтов или пустого значения. */
     private static Optional<String> scalarForm(AttributeValue value) {
         return switch (value) {
             case StringValue(String text) -> Optional.of(text);

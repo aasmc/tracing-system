@@ -4,15 +4,15 @@ import java.util.Objects;
 import ru.aasmc.tracing.collector.domain.attribute.Attributes;
 
 /**
- * A link from a span to another span, possibly in another trace (e.g. a batch job linking the requests it handles).
- * OpenTelemetry also records links to an invalid (all-zero) span context; such a link has no span to point to, so it
- * is not represented here and counts as a dropped link of its span.
+ * Связь спана с другим спаном, возможно в другом трейсе (например, пакетное задание связывает обрабатываемые им
+ * запросы). OpenTelemetry также фиксирует связи с недопустимым (состоящим из нулей) контекстом спана; у такой связи
+ * нет спана, на который можно указать, поэтому она не представлена здесь и считается отброшенной связью своего спана.
  *
- * @param traceId trace of the linked span
- * @param spanId the linked span
- * @param traceState W3C {@code tracestate} of the link; {@code ""} when there is none
- * @param attributes link attributes
- * @param droppedAttributes attributes the producer dropped from the link
+ * @param traceId трейс связанного спана
+ * @param spanId связанный спан
+ * @param traceState W3C {@code tracestate} связи; {@code ""}, если его нет
+ * @param attributes атрибуты связи
+ * @param droppedAttributes атрибуты, отброшенные производителем из связи
  */
 public record SpanLink(
         TraceId traceId, SpanId spanId, String traceState, Attributes attributes, long droppedAttributes) {

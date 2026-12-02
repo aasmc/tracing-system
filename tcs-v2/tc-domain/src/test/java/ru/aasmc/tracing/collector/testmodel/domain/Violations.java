@@ -10,7 +10,7 @@ public final class Violations {
 
     private Violations() {}
 
-    /** Asserts that {@code call} throws a {@link DomainViolationException} with {@code code}; reports anything else. */
+    /** Утверждает, что {@code call} выбрасывает {@link DomainViolationException} с {@code code}; всё остальное считается ошибкой. */
     public static void assertViolation(ViolationCode code, ThrowingCallable call) {
         try {
             call.call();

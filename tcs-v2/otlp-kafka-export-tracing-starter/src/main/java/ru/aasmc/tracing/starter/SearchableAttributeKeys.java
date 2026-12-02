@@ -5,8 +5,8 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * The attribute keys whose values the trace backend should index for search. Thread-safe: keys are added while spans
- * are being exported.
+ * Ключи атрибутов, значения которых бэкенд трейсов должен индексировать для поиска. Потокобезопасен: ключи
+ * добавляются во время экспорта спанов.
  */
 public final class SearchableAttributeKeys {
 

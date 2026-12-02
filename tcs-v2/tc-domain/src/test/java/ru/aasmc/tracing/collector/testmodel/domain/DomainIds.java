@@ -3,7 +3,7 @@ package ru.aasmc.tracing.collector.testmodel.domain;
 import ru.aasmc.tracing.collector.domain.trace.SpanId;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 
-/** Ids for tests, built from hex without the production parsers (which are under test). */
+/** Идентификаторы для тестов, собранные из hex без производственных парсеров (которые тестируются). */
 public final class DomainIds {
 
     private DomainIds() {}

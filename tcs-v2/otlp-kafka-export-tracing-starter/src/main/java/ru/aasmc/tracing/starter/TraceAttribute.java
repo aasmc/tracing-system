@@ -8,13 +8,14 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Adds an attribute to the current span after the annotated method returns normally. The value is a SpEL expression
- * whose root object is the return value; {@code #result}, the arguments by name ({@code #clientId}), by position
- * ({@code #p0}, {@code #a0}) and {@code #args} are available as variables. The annotation may also be declared on an
- * interface method; it may be repeated, or several may be grouped in {@link TraceAttributes}.
+ * Добавляет атрибут к текущему спану после нормального возврата аннотированного метода. Значение — выражение SpEL,
+ * чей корневой объект — возвращаемое значение; доступны переменные {@code #result}, аргументы по имени
+ * ({@code #clientId}), по позиции ({@code #p0}, {@code #a0}) и {@code #args}. Аннотация может быть объявлена и на
+ * методе интерфейса; её можно повторять, а несколько можно сгруппировать в {@link TraceAttributes}.
  *
- * <p>Strings, booleans, integral and floating-point numbers keep their type; any other value is set as its
- * {@code toString()}. A {@code null} value sets nothing. A failing expression is logged and never affects the method.
+ * <p>Строки, булевы значения, целые и вещественные числа сохраняют свой тип; любое другое значение устанавливается
+ * как его {@code toString()}. Значение {@code null} ничего не устанавливает. Падающее выражение логируется и никогда
+ * не влияет на метод.
  */
 @Documented
 @Target(ElementType.METHOD)
@@ -22,12 +23,12 @@ import java.lang.annotation.Target;
 @Repeatable(TraceAttributes.class)
 public @interface TraceAttribute {
 
-    /** The attribute key. */
+    /** Ключ атрибута. */
     String key();
 
-    /** The SpEL expression that computes the attribute value. */
+    /** Выражение SpEL, вычисляющее значение атрибута. */
     String value();
 
-    /** Whether the trace backend indexes this attribute so that traces can be found by its value. */
+    /** Индексирует ли бэкенд трейсов этот атрибут, чтобы трейсы можно было находить по его значению. */
     boolean searchable() default true;
 }

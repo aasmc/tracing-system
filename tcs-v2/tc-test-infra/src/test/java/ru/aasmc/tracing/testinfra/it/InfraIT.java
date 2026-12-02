@@ -9,7 +9,7 @@ import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTe
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import ru.aasmc.tracing.testinfra.TcIntegrationTest;
 
-/** The module variant of {@link TcIntegrationTest}: every test class of this module uses it, so the context starts once. */
+/** Вариант {@link TcIntegrationTest} для этого модуля: каждый тестовый класс модуля использует его, поэтому контекст стартует один раз. */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
 @Documented

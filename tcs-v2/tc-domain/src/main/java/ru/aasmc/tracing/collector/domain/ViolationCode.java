@@ -1,6 +1,6 @@
 package ru.aasmc.tracing.collector.domain;
 
-/** Kinds of broken business rules, stable enough to be shown to clients as error codes. */
+/** Виды нарушенных бизнес-правил, достаточно стабильные, чтобы показываться клиентам как коды ошибок. */
 public enum ViolationCode {
     INVALID_TRACE_ID,
     INVALID_SPAN_ID,

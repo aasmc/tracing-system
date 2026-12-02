@@ -271,7 +271,7 @@ class OperationLinkerTest {
         return new OperationLinker(new InMemoryCorrelationLookup(rows), LIMITS);
     }
 
-    /** The IdP login operation over the given traces, with the rows of the definition's keys. */
+    /** Операция входа IdP поверх заданных трейсов, со строками ключей определения. */
     private static BusinessOperation idpLogin(List<Correlation> rows, TraceId... traces) {
         List<Correlation> linking = rows.stream()
                 .filter(correlation -> IDP_LOGIN.hasKey(correlation.key()))

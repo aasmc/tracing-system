@@ -3,10 +3,10 @@ package ru.aasmc.tracing.collector.domain.trace;
 import java.util.Objects;
 
 /**
- * A span together with the name of the service that produced it.
+ * Спан вместе с именем сервиса, породившего его.
  *
- * @param serviceName service name of the span's resource
- * @param span the span
+ * @param serviceName имя сервиса ресурса спана
+ * @param span спан
  */
 public record SpanWithService(String serviceName, Span span) {
 

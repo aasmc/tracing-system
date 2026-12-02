@@ -9,7 +9,7 @@ import com.tngtech.archunit.lang.ArchRule;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** {@code tc-domain} stays framework-free. Plain JUnit: ArchUnit analyses bytecode, no context needed. */
+/** {@code tc-domain} остаётся независимым от фреймворков. Обычный JUnit: ArchUnit анализирует байткод, контекст не нужен. */
 class DomainArchitectureTest {
 
     private static final JavaClasses DOMAIN = new ClassFileImporter()

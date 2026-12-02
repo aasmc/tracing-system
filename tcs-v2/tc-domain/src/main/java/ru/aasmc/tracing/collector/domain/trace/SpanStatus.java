@@ -3,10 +3,10 @@ package ru.aasmc.tracing.collector.domain.trace;
 import java.util.Objects;
 
 /**
- * Status of a span.
+ * Статус спана.
  *
- * @param code the status code
- * @param message description, usually only for errors; {@code ""} when there is none
+ * @param code код статуса
+ * @param message описание, обычно только для ошибок; {@code ""}, если его нет
  */
 public record SpanStatus(StatusCode code, String message) {
 

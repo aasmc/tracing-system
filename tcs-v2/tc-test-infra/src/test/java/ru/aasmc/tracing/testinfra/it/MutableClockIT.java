@@ -12,7 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.client.RestTestClient;
 import ru.aasmc.tracing.testinfra.MutableClock;
 
-/** The test clock drives production code; full-context web tests call it with {@link RestTestClient}. */
+/** Тестовые часы управляют продакшн-кодом; тесты полного контекста с вебом вызывают его через {@link RestTestClient}. */
 @InfraIT
 class MutableClockIT {
 

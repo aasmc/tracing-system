@@ -7,9 +7,10 @@ import java.time.temporal.ChronoUnit;
 import ru.aasmc.tracing.collector.domain.ViolationCode;
 
 /**
- * A point in time as OTLP sends it: nanoseconds since the Unix epoch. Never negative ({@code INVALID_TIME}).
+ * Момент времени, как его отправляет OTLP: наносекунды с начала эпохи Unix. Никогда не отрицательный
+ * ({@code INVALID_TIME}).
  *
- * @param value nanoseconds since 1970-01-01T00:00:00Z
+ * @param value наносекунды с 1970-01-01T00:00:00Z
  */
 public record EpochNanos(long value) {
 
@@ -19,14 +20,14 @@ public record EpochNanos(long value) {
         require(value >= 0, ViolationCode.INVALID_TIME, "time before the epoch: " + value);
     }
 
-    /** The exact instant. */
+    /** Точный момент времени. */
     public Instant toInstant() {
         return Instant.ofEpochSecond(value / NANOS_PER_SECOND, value % NANOS_PER_SECOND);
     }
 
     /**
-     * The instant cut down (not rounded) to whole microseconds. PostgreSQL {@code timestamptz} keeps microseconds and
-     * would round the nanoseconds, so values are cut before they are stored.
+     * Момент времени, усечённый (не округлённый) до целых микросекунд. PostgreSQL {@code timestamptz} хранит
+     * микросекунды и округлял бы наносекунды, поэтому значения усекаются до сохранения.
      */
     public Instant toMicrosInstant() {
         return toInstant().truncatedTo(ChronoUnit.MICROS);

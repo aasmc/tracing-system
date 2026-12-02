@@ -5,7 +5,7 @@ import java.util.SequencedMap;
 import ru.aasmc.tracing.collector.domain.attribute.AttributeValue;
 import ru.aasmc.tracing.collector.domain.attribute.Attributes;
 
-/** Builds {@link Attributes} in insertion order. */
+/** Собирает {@link Attributes} в порядке вставки. */
 public final class AttributesBuilder {
 
     private final SequencedMap<String, AttributeValue> values = new LinkedHashMap<>();

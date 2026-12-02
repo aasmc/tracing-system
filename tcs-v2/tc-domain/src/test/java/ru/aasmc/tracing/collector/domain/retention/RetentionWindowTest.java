@@ -106,7 +106,7 @@ class RetentionWindowTest {
                     .as("width %s, window %s, grace %s, now %s", width, window, grace, now)
                     .isBeforeOrEqualTo(expiryBoundary);
             assertThat(expiryBoundary).isEqualTo(gridFloor(now.minus(window), width));
-            // partitions created with an earlier width end at that width's grid points, off the current grid
+            // секции, созданные с прежней шириной, завершаются в точках сетки той ширины, вне текущей сетки
             for (Duration earlierWidth : widths) {
                 assertThat(gridFloor(dropBoundary, earlierWidth))
                         .as(
@@ -180,7 +180,7 @@ class RetentionWindowTest {
                 .isInstanceOf(NullPointerException.class);
     }
 
-    /** The latest multiple of {@code width} after the grid origin that is not after {@code instant}. */
+    /** Последнее кратное {@code width} после начала сетки, не превышающее {@code instant}. */
     private static Instant gridFloor(Instant instant, Duration width) {
         long seconds = Duration.between(RetentionWindow.GRID_ORIGIN, instant).toSeconds();
         long widthSeconds = width.toSeconds();

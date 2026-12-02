@@ -5,13 +5,13 @@ import static ru.aasmc.tracing.collector.domain.DomainViolationException.require
 import ru.aasmc.tracing.collector.domain.ViolationCode;
 
 /**
- * Bounds on the search for the traces of one business operation. A value shared by very many traces (a "hub", e.g. a
- * client id configured as a correlation key by mistake) would otherwise pull in thousands of traces. Both limits are
- * positive, and {@code maxTraces} is below {@link Integer#MAX_VALUE} because one trace more than it is looked up to
- * notice that the limit was reached ({@code INVALID_WALK_LIMITS}).
+ * Границы поиска трейсов одной бизнес-операции. Значение, разделяемое очень многими трейсами («хаб», например
+ * идентификатор клиента, по ошибке настроенный как ключ корреляции), иначе подтянул бы тысячи трейсов. Оба лимита
+ * положительные, а {@code maxTraces} меньше {@link Integer#MAX_VALUE}, потому что ради обнаружения достижения
+ * лимита запрашивается на один трейс больше ({@code INVALID_WALK_LIMITS}).
  *
- * @param maxTraces the most traces an operation holds
- * @param maxRounds the most search rounds; each round follows the values found in the previous one
+ * @param maxTraces максимум трейсов в операции
+ * @param maxRounds максимум раундов поиска; каждый раунд следует значениям, найденным в предыдущем
  */
 public record WalkLimits(int maxTraces, int maxRounds) {
 
