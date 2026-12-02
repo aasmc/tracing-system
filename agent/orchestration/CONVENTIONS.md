@@ -33,6 +33,10 @@ Violations of this file are review findings. It complements `CLAUDE.md` (KISS/DR
 
 - All code comments and Javadoc are written in **Russian**. Identifiers, log messages and exception messages stay in English. Design/orchestration documents stay in English.
 
+## Schema decisions
+
+- Every non-obvious schema decision is documented with a comment in the changelog next to the DDL it concerns — e.g. why a table has no primary key, why a column is nullable, why an index includes specific columns. A reader of the changelog alone must understand the decision without the design docs.
+
 ## Mechanically enforced
 
 ArchUnit rules back the checkable subset (e.g. no `Optional` in parameters/fields of public API). If you add a rule to this file that ArchUnit can express, add the rule to the module's architecture test.
