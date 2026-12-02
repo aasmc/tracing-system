@@ -17,6 +17,16 @@ import ru.aasmc.tracing.collector.domain.trace.TraceSummary;
  * JDBC-адаптер {@link TraceSummaryRepository}: один группирующий запрос по спанам всех запрошенных трейсов,
  * повторяющий правила сводки домена (корень — самый ранний спан без родителя, при равенстве времён — с меньшим
  * идентификатором в беззнаковом порядке; если такого спана нет, корнем становится самый ранний спан).
+ *
+ * <p>Агрегатные приёмы запроса. {@code count(*) FILTER (WHERE status_code = 2)} считает ошибки без отдельного
+ * прохода. {@code (array_agg(x ORDER BY …))[1]} — top-1 на группу без оконных функций и второго сканирования:
+ * массив агрегируется уже в нужном порядке, и берётся первый элемент. Правило корня закодировано в этом
+ * ORDER BY: {@code parent_span_id IS NOT NULL} ставит безродительские спаны первыми ({@code false} идёт раньше
+ * {@code true}), затем {@code start_time}, затем {@code (span_id &lt; 0), span_id} — эмуляция беззнакового
+ * сравнения над знаковым bigint (отрицательные значения — старшая половина беззнакового диапазона), совпадающая
+ * с порядком идентификаторов спанов в домене. {@code max(start_time + make_interval(secs => duration_ns / 1e9))}
+ * переводит наносекундную длительность в интервал и даёт конец трейса; {@code bool_or(parent_span_id IS NULL)} —
+ * признак того, что корневой спан найден.
  */
 @Repository
 public class JdbcTraceSummaryRepository implements TraceSummaryRepository {
