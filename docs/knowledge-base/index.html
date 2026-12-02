@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TCS v2 — база знаний</title>
+<style>
+  :root {
+    --accent: #2563eb;
+    --accent-soft: #dbeafe;
+    --ok: #16a34a;
+    --ok-soft: #dcfce7;
+    --warn: #d97706;
+    --warn-soft: #fef3c7;
+    --bad: #dc2626;
+    --bad-soft: #fee2e2;
+    --ink: #1f2937;
+    --muted: #6b7280;
+    --line: #e5e7eb;
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --code-bg: #f1f5f9;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; color: var(--ink); background: var(--bg);
+    font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  nav#toc {
+    position: fixed; top: 0; left: 0; bottom: 0; width: 264px; overflow-y: auto;
+    background: var(--card); border-right: 1px solid var(--line); padding: 20px 16px;
+  }
+  nav#toc h1 { font-size: 17px; margin: 0 0 4px; }
+  nav#toc .sub { font-size: 12px; color: var(--muted); margin-bottom: 16px; }
+  nav#toc a { display: block; color: var(--ink); text-decoration: none; padding: 5px 8px; border-radius: 6px; font-size: 14px; }
+  nav#toc a:hover { background: var(--accent-soft); }
+  nav#toc a.lvl2 { padding-left: 24px; font-size: 13px; color: var(--muted); }
+  main { margin-left: 264px; padding: 32px 44px 80px; max-width: 1080px; }
+  section { margin-bottom: 56px; }
+  h2 { font-size: 24px; border-bottom: 2px solid var(--accent); padding-bottom: 6px; margin: 0 0 18px; }
+  h3 { font-size: 18px; margin: 28px 0 10px; color: #111827; }
+  h4 { font-size: 15px; margin: 18px 0 6px; }
+  p { margin: 8px 0; }
+  ul { margin: 8px 0; padding-left: 22px; }
+  li { margin: 4px 0; }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 13px; background: var(--code-bg); padding: 1px 5px; border-radius: 4px;
+  }
+  pre {
+    background: #0f172a; color: #e2e8f0; padding: 14px 16px; border-radius: 8px;
+    overflow-x: auto; font-size: 12.5px; line-height: 1.5;
+  }
+  pre code { background: none; color: inherit; padding: 0; }
+  .path { color: var(--muted); font-size: 12.5px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; margin: 12px 0; }
+  .note { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 12px 0; }
+  table.plain { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 14px; }
+  table.plain th, table.plain td { border: 1px solid var(--line); padding: 7px 10px; text-align: left; vertical-align: top; }
+  table.plain th { background: var(--code-bg); }
+  /* ---- flow diagrams ---- */
+  .flow { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 16px 0; }
+  .flow svg { display: block; width: 100%; height: auto; }
+  .flow-controls { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+  .flow-controls button {
+    font: 13px/1 inherit; padding: 7px 14px; border: 1px solid var(--line); border-radius: 7px;
+    background: var(--card); color: var(--ink); cursor: pointer;
+  }
+  .flow-controls button:hover { background: var(--accent-soft); border-color: var(--accent); }
+  .flow-step { margin-left: auto; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .flow-caption {
+    margin-top: 10px; min-height: 44px; font-size: 14px; background: var(--bg);
+    border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px;
+  }
+  .flow-caption code { font-size: 12.5px; }
+  svg .node rect, svg .node circle.box, svg .node polygon { fill: var(--card); stroke: #94a3b8; stroke-width: 1.4; transition: fill .3s, stroke .3s; }
+  svg .node text { font: 12px/1.3 -apple-system, "Segoe UI", sans-serif; fill: var(--ink); }
+  svg .node .small { font-size: 10.5px; fill: var(--muted); }
+  svg .node.active rect, svg .node.active circle.box, svg .node.active polygon { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2.2; }
+  svg .node.store rect { fill: #f0fdf4; stroke: #4ade80; }
+  svg .node.store.active rect { fill: var(--ok-soft); stroke: var(--ok); }
+  svg .node.danger rect { fill: #fef2f2; stroke: #f87171; }
+  svg .node.danger.active rect { fill: var(--bad-soft); stroke: var(--bad); }
+  svg .edge { stroke: #94a3b8; stroke-width: 1.4; fill: none; marker-end: url(#arr); }
+  svg .edge-label { font: 10.5px -apple-system, "Segoe UI", sans-serif; fill: var(--muted); }
+  svg .token { transition: transform .8s cubic-bezier(.4,0,.2,1), opacity .4s; }
+  svg .token.hidden, svg .hidden { opacity: 0; }
+  svg .hidden { transition: opacity .4s; pointer-events: none; }
+  footer { margin-left: 264px; padding: 20px 44px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+  @media (max-width: 900px) {
+    nav#toc { position: static; width: auto; border-right: none; border-bottom: 1px solid var(--line); }
+    main, footer { margin-left: 0; padding: 20px; }
+  }
+</style>
+</head>
+<body>
+<nav id="toc">
+  <h1>TCS v2</h1>
+  <div class="sub">База знаний системы сбора трейсов</div>
+  <a href="#overview">Обзор системы</a>
+  <a href="#starter">Стартер трассировки</a>
+  <a href="#starter-flow" class="lvl2">Потоки данных</a>
+  <a href="#domain">tc-domain</a>
+  <a href="#domain-flow" class="lvl2">Потоки данных</a>
+  <a href="#persistence">tc-persistence</a>
+  <a href="#persistence-flow" class="lvl2">Потоки данных</a>
+  <a href="#persistence-db" class="lvl2">Работа с БД</a>
+  <a href="#ingester">tc-ingester</a>
+  <a href="#ingester-flow" class="lvl2">Потоки данных</a>
+  <a href="#ingester-db" class="lvl2">Работа с БД</a>
+  <a href="#query">tc-query-api</a>
+  <a href="#query-flow" class="lvl2">Потоки данных</a>
+  <a href="#query-db" class="lvl2">Работа с БД</a>
+  <a href="#schema">Схема БД и мигратор</a>
+  <a href="#schema-flow" class="lvl2">Потоки данных</a>
+  <a href="#testinfra">tc-test-infra</a>
+</nav>
+<main>
+
+<section id="overview">
+  <h2>Обзор системы</h2>
+  <p>TCS (tracing collection system) собирает трейсы OpenTelemetry от инструментированных сервисов и отдаёт их
+  на чтение через прикладной API. Продюсерская сторона — стартер, который приложение подключает как зависимость:
+  он заменяет штатный OTLP-экспорт OpenTelemetry отправкой трейсов в топик Kafka <code>otlp-traces</code>.
+  Консьюмерская сторона — сервис <code>tc-ingester</code>, который читает этот топик, разбирает protobuf-записи и
+  пишет спаны в PostgreSQL (схема <code>tc</code>). Чтение — сервис <code>tc-query-api</code>: поиск трейсов по
+  значениям атрибутов, чтение трейса целиком, сборка бизнес-операций из связанных трейсов.</p>
+  <div class="card">
+    <strong>Сквозной путь одного трейса:</strong>
+    приложение с стартером → топик <code>otlp-traces</code> → <code>tc-ingester</code> (разбор, валидация,
+    индексирование) → партиционированные таблицы <code>tc.span</code> / <code>tc.trace_attribute</code> →
+    <code>tc-query-api</code> (поиск, сводки, представления). Отклонённые записи уходят в мёртвую очередь
+    <code>otlp-traces.dlq</code>; партиции создаются заранее и удаляются по окну хранения функциями схемы.
+  </div>
+  <p>Реактор <code>tcs-v2</code> состоит из модулей: стартер (<code>otlp-kafka-export-tracing-starter</code>),
+  домен (<code>tc-domain</code>), доступ к данным (<code>tc-persistence</code>), приём
+  (<code>tc-ingester</code>), чтение (<code>tc-query-api</code>), схема БД (<code>tc-schema-changelog</code> +
+  <code>tc-schema-migrator</code>) и общая тестовая инфраструктура (<code>tc-test-infra</code>). Ниже — по
+  разделу на модуль.</p>
+</section>
+
+<section id="starter">
+  <h2>Стартер трассировки (<code>otlp-kafka-export-tracing-starter</code>)</h2>
+
+  <h3>Назначение</h3>
+  <p>Spring Boot стартер для инструментированных приложений: заменяет штатный OTLP-экспорт трейсов отправкой их в
+  Kafka. Каждый пакет спанов уходит как <strong>одна Kafka-запись на трейс</strong>: ключ — идентификатор трейса в
+  hex, значение — protobuf <code>ExportTraceServiceRequest</code>, а заголовки записи называют поисковые ключи
+  атрибутов, чтобы приёмная сторона знала, что индексировать. Дополнительно стартер даёт аннотацию
+  <code>@TraceAttribute</code> для установки атрибутов спана из кода приложения.</p>
+
+  <h3>Как устроен</h3>
+  <ul>
+    <li><code>KafkaSpanExporter</code> (<span class="path">otlp-kafka-export-tracing-starter/src/main/java/ru/aasmc/tracing/starter/KafkaSpanExporter.java:33</span>) —
+      реализация <code>SpanExporter</code> SDK. <code>export()</code> группирует <code>SpanData</code> по
+      <code>traceId</code> и на каждый трейс отправляет <code>ProducerRecord</code>; результаты всех отправок
+      собираются в один <code>CompletableResultCode</code>. Сбои одного пакета агрегируются в
+      <code>BatchFailures</code> — одна строка <code>warn</code> на пакет вместо строки на трейс.
+      <code>shutdown()</code> сбрасывает и закрывает продюсер (именно экспортёр владеет продюсером — см. ниже).
+      Конструктор сразу кодирует пустой запрос, чтобы несовместимость версий кодировщика SDK падала при старте,
+      а не при первом экспорте.</li>
+    <li><code>OtlpTraceRequestEncoder</code> (<span class="path">.../starter/OtlpTraceRequestEncoder.java:14</span>) —
+      кодирует спаны штатным <code>TraceRequestMarshaler</code> OpenTelemetry SDK: байты в точности те же, что
+      отправил бы OTLP-экспортёр.</li>
+    <li><code>SearchableAttributeKeys</code> (<span class="path">.../starter/SearchableAttributeKeys.java:11</span>) —
+      потокобезопасное множество искомых ключей; пополняется настройками, baggage-полями Micrometer и
+      аннотациями во время работы.</li>
+    <li><code>@TraceAttribute</code> / <code>@TraceAttributes</code> + <code>TraceAttributeInterceptor</code>
+      (<span class="path">.../starter/TraceAttributeInterceptor.java:30</span>) — после нормального возврата
+      аннотированного метода вычисляет SpEL-выражение (корень — возвращаемое значение; доступны
+      <code>#result</code>, <code>#args</code>, аргументы по имени и позиции) и ставит атрибут на текущий спан.
+      Скомпилированные выражения кешируются на пару «метод + класс-цель». При <code>searchable = true</code>
+      (умолчание) ключ добавляется в <code>SearchableAttributeKeys</code>. Падающее выражение логируется и никогда
+      не влияет на метод; <code>null</code> — атрибут не ставится.</li>
+    <li><code>OtlpKafkaTracingAutoConfiguration</code> (<span class="path">.../starter/OtlpKafkaTracingAutoConfiguration.java:31</span>) —
+      регистрирует бины с <code>@ConditionalOnMissingBean</code> (приложение может переопределить каждый).
+      Фабрика продюсера <em>намеренно не бин</em>: иначе Spring остановил бы её вместе с другими бинами жизненного
+      цикла до того, как провайдер трейсера экспортирует последние спаны, — поэтому продюсер закрывает сам
+      экспортёр. Совет аннотаций — инфраструктурный бин с <code>ComposablePointcut</code> по обеим аннотациям,
+      в том числе объявленным на методах интерфейсов.</li>
+    <li><code>OtlpKafkaTracingEnvironmentListener</code> (<span class="path">.../starter/OtlpKafkaTracingEnvironmentListener.java:14</span>) —
+      пока экспорт включён (<code>tcs.tracing.enabled</code>, умолчание <code>true</code>), добавляет property
+      source с наименьшим приоритетом: выключает собственный OTLP-экспорт Boot
+      (<code>management.tracing.export.otlp.enabled=false</code>) и поднимает сэмплирование до 100 %
+      (<code>management.tracing.sampling.probability=1.0</code>). Явные настройки приложения побеждают.</li>
+    <li><code>OtlpKafkaTracingProperties</code> (<span class="path">.../starter/OtlpKafkaTracingProperties.java:15</span>) —
+      настройки <code>tcs.tracing</code>: топик (умолчание <code>otlp-traces</code>), поисковые ключи и полная
+      собственная конфигурация Kafka Spring Boot — трейсы могут идти в другой кластер, нежели данные приложения.
+      Умолчания продюсера: <code>acks=all</code>, идемпотентность, <code>max.block.ms=5000</code> (собственные
+      60 с Kafka блокировали бы единственный поток экспорта на минуту на трейс при недоступном брокере).
+      Пакетирование — настройка самого Boot: <code>management.opentelemetry.tracing.export.*</code>.</li>
+  </ul>
+
+  <h3 id="starter-flow">Потоки данных</h3>
+  <p>Экспорт пакета спанов в Kafka:</p>
+  <div class="flow" data-flow="starterExport">
+    <svg viewBox="0 0 960 250">
+      <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/></marker></defs>
+      <g class="node" id="se-spans"><rect x="16" y="40" width="140" height="58" rx="8"/><text x="86" y="64" text-anchor="middle">Пакет SpanData</text><text class="small" x="86" y="82" text-anchor="middle">BatchSpanProcessor</text></g>
+      <g class="node" id="se-group"><rect x="196" y="40" width="150" height="58" rx="8"/><text x="271" y="64" text-anchor="middle">Группировка</text><text class="small" x="271" y="82" text-anchor="middle">по traceId</text></g>
+      <g class="node" id="se-encode"><rect x="386" y="40" width="160" height="58" rx="8"/><text x="466" y="64" text-anchor="middle">OtlpTraceRequest-</text><text class="small" x="466" y="82" text-anchor="middle">Encoder → protobuf</text></g>
+      <g class="node" id="se-record"><rect x="586" y="40" width="170" height="58" rx="8"/><text x="671" y="64" text-anchor="middle">ProducerRecord</text><text class="small" x="671" y="82" text-anchor="middle">key = traceId (hex)</text></g>
+      <g class="node store" id="se-kafka"><rect x="796" y="40" width="130" height="58" rx="8"/><text x="861" y="64" text-anchor="middle">otlp-traces</text><text class="small" x="861" y="82" text-anchor="middle">топик Kafka</text></g>
+      <g class="node" id="se-keys"><rect x="386" y="160" width="160" height="58" rx="8"/><text x="466" y="184" text-anchor="middle">Searchable-</text><text class="small" x="466" y="202" text-anchor="middle">AttributeKeys</text></g>
+      <g class="node" id="se-headers"><rect x="586" y="160" width="170" height="58" rx="8"/><text x="671" y="184" text-anchor="middle">Заголовки</text><text class="small" x="671" y="202" text-anchor="middle">tcs-searchable-attribute</text></g>
+      <path class="edge" d="M156 69 H196"/>
+      <path class="edge" d="M346 69 H386"/>
+      <path class="edge" d="M546 69 H586"/>
+      <path class="edge" d="M756 69 H796"/>
+      <path class="edge" d="M546 189 H586"/>
+      <path class="edge" d="M671 160 V98"/>
+      <g class="token hidden" id="se-t1"><circle r="8" fill="#2563eb"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">S</text></g>
+    </svg>
+    <div class="flow-controls">
+      <button data-act="play">▶ Пуск</button><button data-act="back">← Назад</button><button data-act="step">Шаг →</button><button data-act="reset">Сначала</button>
+      <span class="flow-step"></span>
+    </div>
+    <div class="flow-caption"></div>
+  </div>
+
+  <p>Установка атрибута аннотацией <code>@TraceAttribute</code>:</p>
+  <div class="flow" data-flow="starterAnnotation">
+    <svg viewBox="0 0 960 210">
+      <g class="node" id="sa-method"><rect x="16" y="60" width="160" height="58" rx="8"/><text x="96" y="84" text-anchor="middle">Метод с</text><text class="small" x="96" y="102" text-anchor="middle">@TraceAttribute</text></g>
+      <g class="node" id="sa-intercept"><rect x="216" y="60" width="180" height="58" rx="8"/><text x="306" y="84" text-anchor="middle">TraceAttribute-</text><text class="small" x="306" y="102" text-anchor="middle">Interceptor (AOP)</text></g>
+      <g class="node" id="sa-spel"><rect x="436" y="60" width="180" height="58" rx="8"/><text x="526" y="84" text-anchor="middle">SpEL: #result,</text><text class="small" x="526" y="102" text-anchor="middle">#args, имена параметров</text></g>
+      <g class="node store" id="sa-span"><rect x="656" y="60" width="170" height="58" rx="8"/><text x="741" y="84" text-anchor="middle">Span.current()</text><text class="small" x="741" y="102" text-anchor="middle">.setAttribute(key, value)</text></g>
+      <g class="node" id="sa-registry"><rect x="436" y="150" width="180" height="48" rx="8"/><text x="526" y="172" text-anchor="middle">SearchableAttribute-</text><text class="small" x="526" y="188" text-anchor="middle">Keys.add(key)</text></g>
+      <path class="edge" d="M176 89 H216"/>
+      <path class="edge" d="M396 89 H436"/>
+      <path class="edge" d="M616 89 H656"/>
+      <path class="edge" d="M526 118 V150"/>
+      <g class="token hidden" id="sa-t1"><circle r="8" fill="#16a34a"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">A</text></g>
+    </svg>
+    <div class="flow-controls">
+      <button data-act="play">▶ Пуск</button><button data-act="back">← Назад</button><button data-act="step">Шаг →</button><button data-act="reset">Сначала</button>
+      <span class="flow-step"></span>
+    </div>
+    <div class="flow-caption"></div>
+  </div>
+</section>
+
+<section id="domain">
+  <h2>tc-domain</h2>
+
+  <h3>Назначение</h3>
+  <p>Доменная модель системы: чистая Java без Spring, JDBC, Kafka и JSON-библиотек (это закреплено тестом ArchUnit
+  <code>DomainArchitectureTest</code> в том же модуле). Здесь живут инварианты — правила валидации идентификаторов,
+  времён, окон хранения и определений операций; нарушение любого правила — <code>DomainViolationException</code>
+  со стабильным кодом <code>ViolationCode</code>. Домен не знает ни про Kafka, ни про PostgreSQL: внешний мир он
+  видит через порт <code>CorrelationLookup</code>.</p>
+
+  <h3>Как устроен</h3>
+  <ul>
+    <li><strong>Пакет <code>trace</code></strong> — модель спана и трейса.
+      <code>TraceId</code> — 128-битный W3C идентификатор (никогда не нулевой; сравнение беззнаковое, как у
+      <code>uuid</code> в PostgreSQL), <code>SpanId</code> — 64-битный, <code>EpochNanos</code> — момент времени в
+      наносекундах эпохи с усечением до микросекунд под <code>timestamptz</code>
+      (<span class="path">tc-domain/src/main/java/ru/aasmc/tracing/collector/domain/trace/EpochNanos.java:32</span>).
+      <code>Span</code> — неизменяемый спан с проверками «конец не раньше начала» и «спан не родитель сам себе».
+      <code>ResourceHash</code> — первые 8 байт SHA-256 от закодированного ресурса и его schema URL: по нему каждый
+      отличный ресурс хранится один раз. <code>Resource.serviceName()</code> читает <code>service.name</code> с
+      откатом на <code>unknown_service</code>. <code>TraceSummary.of(...)</code> — сводка трейса: корень — самый
+      ранний спан без родителя (при равенстве времён — с меньшим id), если такого нет — самый ранний спан и
+      <code>rootSpanFound=false</code>. Неизвестные коды вида спана и статуса (более новый продюсер) отображаются в
+      значения по умолчанию (<code>SpanKind.fromCode</code> → <code>UNSPECIFIED</code>), а не в отказ.</li>
+    <li><strong>Пакет <code>attribute</code></strong> — типизированные значения атрибутов
+      (<code>AttributeValue</code>: строка, булево, целое, double, массив, карта, байты, пустое),
+      упорядоченная карта <code>Attributes</code>, набор искомых ключей <code>SearchableKeys</code> (объявленные
+      продюсером + настроенные) и <code>IndexedValues</code> — канонические текстовые формы значений для поискового
+      индекса: строка как есть, <code>true/false</code>, десятичное целое, <code>Double.toString</code>; массив
+      раскрывается в формы скалярных элементов; карты, байты и пустые значения не индексируются; форма длиннее
+      предела отбрасывается.</li>
+    <li><strong>Пакет <code>operation</code></strong> — бизнес-операции: связанные общими значениями атрибутов
+      трейсы. <code>BusinessOperationDefinition</code> — именованный вид операции с ключами корреляции (первый —
+      первичный). <code>OperationLinker</code> — обход в ширину по портy <code>CorrelationLookup</code> (см.
+      диаграмму ниже). <code>WalkLimits</code> — границы обхода (максимум трейсов и раундов), защита от значения-«хаба»,
+      случайно настроенного как ключ корреляции. <code>BusinessOperation</code> — отсортированный результат:
+      трейсы по идентификатору, корреляции по трейсу, началу спана, спану, ключу и значению, поэтому операции с
+      одинаковым содержимым равны независимо от порядка сборки.</li>
+    <li><strong>Пакет <code>retention</code></strong> — <code>RetentionWindow</code>: окно хранения и сетка
+      партиций. Границы партиций — кратные ширине моменты от <code>GRID_ORIGIN</code> (2000-01-01 UTC) — та же
+      сетка, по которой <code>date_bin</code> выравнивает партиции в базе. Инварианты:
+      <code>window ≥ partitionWidth</code>, ширина — целое число микросекунд,
+      <code>futureTolerance &lt; partitionsAhead</code> (у принятой записи всегда есть партиция). Методы
+      <code>expiryBoundary</code>, <code>dropBoundary</code>, <code>coverUntil</code> используются приёмом и
+      обслуживанием партиций.</li>
+  </ul>
+
+  <h3 id="domain-flow">Потоки данных: обход бизнес-операции (<code>OperationLinker</code>)</h3>
+  <p>Бизнес-операция собирается обходом в ширину: значения корреляции → трейсы с этими значениями → новые значения
+  на этих трейсах → и так до неподвижной точки. Реализация порта в базе — <code>JdbcTraceAttributeLinks</code>
+  (см. раздел tc-persistence).</p>
+  <div class="flow" data-flow="domainWalk">
+    <svg viewBox="0 0 960 310">
+      <g class="node" id="dw-start"><rect x="16" y="30" width="180" height="58" rx="8"/><text x="106" y="54" text-anchor="middle">WalkStart:</text><text class="small" x="106" y="72" text-anchor="middle">FromValue / FromTrace</text></g>
+      <g class="node" id="dw-values"><rect x="16" y="140" width="180" height="58" rx="8"/><text x="106" y="164" text-anchor="middle">Новые значения</text><text class="small" x="106" y="182" text-anchor="middle">knownValues</text></g>
+      <g class="node" id="dw-lookup"><rect x="280" y="140" width="190" height="58" rx="8"/><text x="375" y="164" text-anchor="middle">CorrelationLookup</text><text class="small" x="375" y="182" text-anchor="middle">tracesWith · valuesOf</text></g>
+      <g class="node" id="dw-traces"><rect x="540" y="140" width="180" height="58" rx="8"/><text x="630" y="164" text-anchor="middle">Трейсы операции</text><text class="small" x="630" y="182" text-anchor="middle">knownTraces ≤ maxTraces</text></g>
+      <g class="node store" id="dw-result"><rect x="770" y="140" width="176" height="58" rx="8"/><text x="858" y="164" text-anchor="middle">BusinessOperation</text><text class="small" x="858" y="182" text-anchor="middle">traces · correlations · truncated</text></g>
+      <path class="edge" d="M106 88 V140"/>
+      <path class="edge" d="M196 169 H280"/>
+      <path class="edge" d="M470 169 H540"/>
+      <path class="edge" d="M630 198 C 630 250, 420 250, 380 200"/>
+      <text class="edge-label" x="470" y="248" text-anchor="middle">valuesOf(новые трейсы, ключи) → значения</text>
+      <path class="edge" d="M280 150 C 220 120, 220 120, 200 142"/>
+      <text class="edge-label" x="228" y="112" text-anchor="middle">следующий раунд</text>
+      <path class="edge" d="M720 169 H770"/>
+      <text class="edge-label" x="375" y="128" text-anchor="middle">раунд ≤ maxRounds</text>
+      <g class="token hidden" id="dw-t1"><circle r="8" fill="#2563eb"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">v</text></g>
+      <g class="token hidden" id="dw-t2"><circle r="8" fill="#16a34a"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">T</text></g>
+    </svg>
+    <div class="flow-controls">
+      <button data-act="play">▶ Пуск</button><button data-act="back">← Назад</button><button data-act="step">Шаг →</button><button data-act="reset">Сначала</button>
+      <span class="flow-step"></span>
+    </div>
+    <div class="flow-caption"></div>
+  </div>
+
+  <h3>Работа с БД</h3>
+  <p>Сама по себе у домена её нет — только порт <code>CorrelationLookup</code>
+  (<span class="path">tc-domain/src/main/java/ru/aasmc/tracing/collector/domain/operation/CorrelationLookup.java:9</span>)
+  с двумя операциями: <code>tracesWith(values, limit)</code> — трейсы, имеющие хотя бы одно из значений (при
+  переполнении возвращаются наименьшие идентификаторы, чтобы ответ не зависел от порядка хранения), и
+  <code>valuesOf(traces, keys)</code> — значения заданных ключей на заданных трейсах. Реализация порта —
+  JDBC-адаптер <code>JdbcTraceAttributeLinks</code> в tc-persistence.</p>
+</section>
+
+<section id="persistence">
+  <h2>tc-persistence</h2>
+
+  <h3>Назначение</h3>
+  <p>Доступ к PostgreSQL для обеих сторон системы: пишущие адаптеры для приёма (tc-ingester) и читающие — для
+  прикладного API (tc-query-api). Каждый адаптер — тонкая обёртка над <code>NamedParameterJdbcTemplate</code> с
+  SQL, зафиксированным в виде текстовых констант: запросы не собираются конкатенацией, чтобы их можно было
+  проверять целиком и закреплять тестами планов. Интерфейсы (<code>SpanBatchWriter</code>, <code>TraceReader</code>
+  и т. д.) отделяют порты от JDBC-реализаций.</p>
+
+  <h3>Как устроен</h3>
+  <ul>
+    <li><strong>Модель пакета.</strong> <code>IngestBatch</code> — всё, что пишет один опрос Kafka: списки
+      <code>ResourceRow</code>, <code>SpanRow</code>, <code>AttributeRow</code> (плоские записи-колонки таблиц).
+      Строки одного пакета никогда не повторяют хеш ресурса, спан или строку атрибута — дедупликация выполняется
+      до записи, потому что upsert падает на операторе, затрагивающем одну строку дважды.</li>
+    <li><code>JdbcSpanBatchWriter</code> (<span class="path">tc-persistence/src/main/java/ru/aasmc/tracing/collector/persistence/JdbcSpanBatchWriter.java:22</span>) —
+      по одному оператору <code>INSERT … SELECT FROM unnest(…)</code> на таблицу: массивы-колонки передаются
+      параметрами — внутренний помощник <code>Columns</code> собирает по одному <code>add</code> на колонку списка
+      <code>unnest</code>, а <code>JdbcArrays</code> создаёт массивы через <code>Connection.createArrayOf</code> на
+      соединении текущего вызова; JSON — как <code>text[]</code> с приведением к <code>jsonb[]</code> в самом
+      операторе. Методы времени внутри массивов передаются явным UTC-текстом: кодировщик массивов PgJDBC
+      форматирует <code>Timestamp</code> в зоне JVM, а сервер читал бы его в зоне сессии. Всё выполняется в
+      объемлющей транзакции — сбой любого оператора откатывает пакет.</li>
+    <li><code>OtlpJson</code> (<span class="path">.../persistence/OtlpJson.java:18</span>) — собственный
+      JSON-энкодер без библиотек для <code>jsonb</code>-колонок: типы значений сохраняются, байты — как
+      <code>{"$bytes": "&lt;base64&gt;"}</code>, NaN и бесконечности — строками, неустановленное значение OTLP —
+      как <code>null</code>.</li>
+    <li><code>JdbcTraceReader</code> (<span class="path">.../persistence/JdbcTraceReader.java:18</span>) — чтение
+      трейса: спаны по <code>trace_id</code> (упорядочены по времени начала и беззнаковому span_id), ресурсы по
+      хешам одним <code>= ANY (:hashes)</code>, трейсы по идентификатору спана (индекс <code>span_span_id_idx</code>).</li>
+    <li><code>JdbcTraceSummaryRepository</code> (<span class="path">.../persistence/JdbcTraceSummaryRepository.java:32</span>) —
+      сводки страницы трейсов одним группирующим запросом, повторяющим правила доменной сводки (см. «Работа с БД»).</li>
+    <li><code>JdbcAttributeSearchRepository</code> (<span class="path">.../persistence/JdbcAttributeSearchRepository.java:45</span>) —
+      поиск трейсов по атрибутам: конъюнкция критериев через группировку и keyset-пагинация (см. «Работа с БД»).</li>
+    <li><code>JdbcAttributeKeyRepository</code> (<span class="path">.../persistence/JdbcAttributeKeyRepository.java:32</span>) —
+      различные ключи атрибутов рекурсивным skip scan'ом (см. «Работа с БД»).</li>
+    <li><code>JdbcTraceAttributeLinks</code> (<span class="path">.../persistence/JdbcTraceAttributeLinks.java:31</span>) —
+      реализация доменного порта <code>CorrelationLookup</code>: <code>tracesWith</code> (distinct трейсы по
+      значениям, при переполнении — наименьшие идентификаторы, чтобы обход графа был детерминирован) и
+      <code>valuesOf</code> (значения ключей на трейсах, индекс <code>(trace_id, key)</code>). Оба запроса без
+      границы по времени приёма — значение корреляции могло быть записано в любой момент окна — но с префиксом
+      <code>(key, value)</code> индекса это дёшево.</li>
+    <li><code>JdbcPartitionRepository</code> (<span class="path">.../persistence/JdbcPartitionRepository.java:17</span>) —
+      тонкие вызовы <code>SECURITY DEFINER</code>-функций схемы <code>tc</code> (см. раздел «Схема БД и
+      мигратор») плюс advisory-блокировка обслуживания: <code>pg_try_advisory_xact_lock</code> с фиксированным
+      ключом, только внутри транзакции (блокировка транзакционная). Интервалы передаются фиксированным числом
+      секунд — календарные месяцы рассогласовали бы сетку.</li>
+  </ul>
+
+  <h3 id="persistence-flow">Потоки данных: запись пакета</h3>
+  <div class="flow" data-flow="persistWrite">
+    <svg viewBox="0 0 960 340">
+      <g class="node" id="pw-batch"><rect x="14" y="130" width="150" height="64" rx="8"/><text x="89" y="156" text-anchor="middle">IngestBatch</text><text class="small" x="89" y="174" text-anchor="middle">resources · spans · attrs</text></g>
+      <g class="node" id="pw-upsert"><rect x="214" y="16" width="210" height="52" rx="8"/><text x="319" y="37" text-anchor="middle">INSERT … unnest</text><text class="small" x="319" y="55" text-anchor="middle">ON CONFLICT DO UPDATE</text></g>
+      <g class="node" id="pw-span"><rect x="214" y="136" width="210" height="52" rx="8"/><text x="319" y="157" text-anchor="middle">INSERT … unnest</text><text class="small" x="319" y="175" text-anchor="middle">ON CONFLICT DO NOTHING</text></g>
+      <g class="node" id="pw-attr"><rect x="214" y="256" width="210" height="52" rx="8"/><text x="319" y="277" text-anchor="middle">INSERT … unnest</text><text class="small" x="319" y="295" text-anchor="middle">ON CONFLICT DO NOTHING</text></g>
+      <g class="node store" id="pw-resource"><rect x="494" y="16" width="180" height="52" rx="8"/><text x="584" y="37" text-anchor="middle">tc.resource</text><text class="small" x="584" y="55" text-anchor="middle">не партиционирована</text></g>
+      <g class="node store" id="pw-spanT"><rect x="494" y="136" width="180" height="52" rx="8"/><text x="584" y="157" text-anchor="middle">tc.span</text><text class="small" x="584" y="175" text-anchor="middle">PARTITION BY received_at</text></g>
+      <g class="node store" id="pw-attrT"><rect x="494" y="256" width="180" height="52" rx="8"/><text x="584" y="277" text-anchor="middle">tc.trace_attribute</text><text class="small" x="584" y="295" text-anchor="middle">PARTITION BY received_at</text></g>
+      <g class="node store" id="pw-reg"><rect x="746" y="16" width="180" height="44" rx="8"/><text x="836" y="35" text-anchor="middle">tc.data_partition</text><text class="small" x="836" y="51" text-anchor="middle">учёт границ партиций</text></g>
+      <g id="pw-parts">
+        <rect x="746" y="96" width="180" height="26" rx="6" fill="#f0fdf4" stroke="#4ade80"/><text x="836" y="113" text-anchor="middle" font-size="11" fill="#1f2937">span_p20261201t000000</text>
+        <rect x="746" y="128" width="180" height="26" rx="6" fill="#f0fdf4" stroke="#4ade80"/><text x="836" y="145" text-anchor="middle" font-size="11" fill="#1f2937">span_p20261201t060000</text>
+        <rect x="746" y="220" width="180" height="26" rx="6" fill="#f0fdf4" stroke="#4ade80"/><text x="836" y="237" text-anchor="middle" font-size="11" fill="#1f2937">trace_attribute_p…</text>
+        <rect x="746" y="252" width="180" height="26" rx="6" fill="#f0fdf4" stroke="#4ade80"/><text x="836" y="269" text-anchor="middle" font-size="11" fill="#1f2937">trace_attribute_p…</text>
+      </g>
+      <path class="edge" d="M164 148 C 190 140, 190 60, 214 45"/>
+      <path class="edge" d="M164 162 H214"/>
+      <path class="edge" d="M164 178 C 190 186, 190 270, 214 280"/>
+      <path class="edge" d="M424 42 H494"/>
+      <path class="edge" d="M424 162 H494"/>
+      <path class="edge" d="M424 282 H494"/>
+      <path class="edge" d="M674 152 C 710 145, 710 120, 746 110"/>
+      <path class="edge" d="M674 172 C 710 180, 710 240, 746 234"/>
+      <path class="edge" d="M674 282 C 710 285, 710 268, 746 265"/>
+      <g class="token hidden" id="pw-t1"><circle r="8" fill="#16a34a"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">R</text></g>
+      <g class="token hidden" id="pw-t2"><circle r="8" fill="#2563eb"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">S</text></g>
+      <g class="token hidden" id="pw-t3"><circle r="8" fill="#d97706"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">A</text></g>
+    </svg>
+    <div class="flow-controls">
+      <button data-act="play">▶ Пуск</button><button data-act="back">← Назад</button><button data-act="step">Шаг →</button><button data-act="reset">Сначала</button>
+      <span class="flow-step"></span>
+    </div>
+    <div class="flow-caption"></div>
+  </div>
+
+  <h3 id="persistence-db">Работа с БД</h3>
+  <h4>Таблицы схемы <code>tc</code></h4>
+  <table class="plain">
+    <tr><th>Таблица</th><th>Назначение</th></tr>
+    <tr><td><code>tc.resource</code></td><td>По строке на различный OTLP-ресурс (первичный ключ —
+      <code>resource_hash</code>). Не партиционирована: различных ресурсов — максимум тысячи.
+      <code>last_seen_at</code> движется только вперёд; по нему работает очистка ресурсов.</td></tr>
+    <tr><td><code>tc.span</code></td><td>Спаны; <code>PARTITION BY RANGE (received_at)</code> — метка записи Kafka,
+      одинаковая при каждом повторном чтении. <code>service_name</code> скопирован из ресурса для сводок;
+      атрибуты, события, ссылки — <code>jsonb</code> с lz4-сжатием. Уникальный ключ
+      <code>(trace_id, span_id, received_at)</code>.</td></tr>
+    <tr><td><code>tc.trace_attribute</code></td><td>Поисковый индекс: строка на каждое индексируемое значение
+      атрибута каждого спана; <code>key</code>/<code>value</code> с колlation <code>"C"</code>. Уникальный ключ
+      <code>(key, value, trace_id, span_id, received_at) INCLUDE (start_time)</code> — он же покрывающий индекс
+      поиска; второй индекс <code>(trace_id, key) INCLUDE (value, span_id, start_time)</code> — для корреляций.</td></tr>
+    <tr><td><code>tc.data_partition</code></td><td>Учёт созданных партиций (родитель, имя, границы), чтобы
+      обслуживание не разбирало <code>pg_class.relpartbound</code>.</td></tr>
+  </table>
+  <div class="note">Первичных ключей у <code>span</code> и <code>trace_attribute</code> нет намеренно: PK
+  секционированной таблицы обязан включать ключ секционирования, то есть мог бы быть только
+  <code>(trace_id, span_id, received_at)</code>. Но <code>received_at</code> — техническая метка приёма, а не
+  часть идентичности спана, а уникальность без ключа секционирования PostgreSQL не enforce'ит. Поэтому вместо PK —
+  <code>UNIQUE</code> по тем же колонкам: он дедуплицирует повторные вставки (<code>ON CONFLICT DO NOTHING</code>)
+  и обслуживает поиск трейса, не претендуя на роль идентичности сущности.</div>
+
+  <h4>Механика ключевых запросов</h4>
+  <ul>
+    <li><strong>Поиск по атрибутам</strong> (<code>JdbcAttributeSearchRepository</code>). Критерии приезжают двумя
+      параллельными массивами и разворачиваются в CTE «таблицу из параметров»; join оставляет спаны, подошедшие
+      хотя бы под один критерий, а группировка с <code>HAVING count(DISTINCT (key, value)) = :criteriaCount</code>
+      пропускает только трейсы, покрывшие <em>все</em> критерии (конъюнкция по разным спанам одного трейса).
+      Граница <code>received_at &gt;= :receivedFrom</code> отсекает партиции (со связанными параметрами отсечение
+      происходит при исполнении, executor-time pruning). Пагинация — keyset: сравнение кортежей
+      <code>(matched_at, trace_id) &lt; (:cursor…)</code> обслуживается той же сортировкой, что
+      <code>ORDER BY … DESC</code>, и в отличие от OFFSET не «плывёт» при параллельных вставках. Две страницы —
+      две статические константы SQL (<code>FIRST_PAGE</code>/<code>NEXT_PAGE</code>), а не сборка по кусочкам.</li>
+    <li><strong>Skip scan ключей</strong> (<code>JdbcAttributeKeyRepository</code>). Наивный
+      <code>SELECT DISTINCT key</code> читал бы весь индекс, а loose index scan у PostgreSQL нет — рекурсивный CTE
+      эмулирует его: якорь берёт минимальный ключ одним спуском по B-дереву, каждый шаг рекурсии —
+      коррелированный подзапрос <code>WHERE a.key &gt; s.key ORDER BY key LIMIT 1</code> (отдельный поиск по
+      индексу, стоимость O(k·log n) при k различных ключах). <code>LIMIT 1</code> обязан быть внутри
+      коррелированного подзапроса — плоский join дал бы hash join с полным сканированием. Условие строгое, поэтому
+      шаги возрастают и <code>UNION ALL</code> корректен.</li>
+    <li><strong>Сводки трейсов</strong> (<code>JdbcTraceSummaryRepository</code>). Один запрос с группировкой по
+      трейсу: <code>count(*) FILTER (WHERE status_code = 2)</code> считает ошибки без второго прохода;
+      <code>(array_agg(x ORDER BY …))[1]</code> — top-1 на группу без оконных функций; правило корня закодировано
+      в этом <code>ORDER BY</code>: безродительские спаны первыми, затем время, затем
+      <code>(span_id &lt; 0), span_id</code> — эмуляция беззнакового сравнения над знаковым bigint, совпадающая с
+      порядком идентификаторов в домене.</li>
+    <li><strong>Корреляции</strong> (<code>JdbcTraceAttributeLinks</code>): тот же приём «таблицы из параметров»
+      через <code>JOIN unnest(:keys, :values)</code>; <code>ORDER BY trace_id LIMIT</code> при переполнении
+      возвращает наименьшие идентификаторы — обход детерминирован.</li>
+  </ul>
+</section>
+
+<section id="ingester">
+  <h2>tc-ingester</h2>
+
+  <h3>Назначение</h3>
+  <p>Сервис приёма: читает топик <code>otlp-traces</code> и пишет трейсы в PostgreSQL. Один опрос Kafka обрабатывается
+  одной транзакцией базы; смещения консьюмер фиксирует только после её коммита. Отклонённые записи публикуются в
+  мёртвую очередь <code>otlp-traces.dlq</code> с причиной. Отдельный цикл по расписанию обслуживает партиции и
+  ресурсы. Повторная обработка безопасна: запись идемпотентна (<code>ON CONFLICT DO NOTHING</code>).</p>
+
+  <h3>Как устроен</h3>
+  <ul>
+    <li><code>IngestService</code> (<span class="path">tc-ingester/src/main/java/ru/aasmc/tracing/collector/ingest/IngestService.java:41</span>) —
+      оркестратор пакета: метка записи → разбор → построение пакета → фильтр кеша ресурсов → запись → запоминание
+      в кеш после коммита. Записи без метки времени (<code>NO_TIMESTAMP</code>) явно считаются просроченными:
+      возраст не проверить, а хранить без времени приёма некуда. Заголовки поисковых ключей с пустым значением
+      пропускаются. Итог (<code>IngestResult</code>: записей/спанов/строк атрибутов + счётчики просроченных
+      <code>expired</code> и отправленных в мёртвую очередь <code>deadLettered</code>) — вход метрик.</li>
+    <li><code>OtlpRecordDecoder</code> (<span class="path">.../ingest/decode/OtlpRecordDecoder.java:40</span>) —
+      разбирает значение записи как <code>ExportTraceServiceRequest</code> и валидирует инварианты OTLP (они
+      зафиксированы в коде, а не в настройках): <code>trace_id</code> ровно 16 байт и не нулевой,
+      <code>span_id</code> 8 байт, родитель пустой или 8 байт, конец не раньше начала. Нарушение отклоняет всю
+      запись (<code>DecodedRecord.Rejected</code> с причиной <code>RejectionReason</code>:
+      <code>UNDECODABLE</code>, <code>INVALID_ID</code>, <code>INVALID_TIME</code>,
+      <code>FUTURE_TIMESTAMP</code>) — частичного принятия нет. Значение <code>null</code> (томбстоун) —
+      тоже <code>UNDECODABLE</code>: нечитаемые и отсутствующие байты отклоняются одинаково. Ссылка с
+      недопустимым контекстом не хранится и
+      прибавляется к счётчику потерянных ссылок спана. Ключ записи не проверяется и не используется.</li>
+    <li><code>IngestBatchBuilder</code> (<span class="path">.../ingest/write/IngestBatchBuilder.java:45</span>) —
+      строит <code>IngestBatch</code>: <code>ResourceHash</code> по исходным protobuf-байтам ресурса,
+      <code>service.name</code> копируется в каждый спан, время начала усекается до микросекунд (длительность
+      остаётся точной в наносекундах), атрибуты/события/ссылки кодируются <code>OtlpJson</code>. Строки индекса —
+      только для ключей <code>SearchableKeys</code> записи (заголовки продюсера + настроенные), канонические
+      формы — <code>IndexedValues</code>, значения длиннее предела не индексируются, число значений на спан
+      ограничено. Дубликаты внутри пакета удаляются: ресурсы сводятся по хешу с наибольшим временем приёма,
+      повторный спан — вместе со своими строками атрибутов.</li>
+    <li><code>ResourceWriteCache</code> (<span class="path">.../ingest/write/ResourceWriteCache.java:24</span>) —
+      память о недавно записанных ресурсах: upsert ресурса не чаще раза в интервал обновления. Кеш сравнивает
+      времена приёма, а не настенные часы, поэтому догоняющий консьюмер всё равно обновляет
+      <code>last_seen_at</code>, на что опирается очистка ресурсов. Запоминание привязано к коммиту через
+      <code>TransactionSynchronization</code>: откатившийся пакет никогда не оставляет в кеше хеш без строки в базе.
+      При каждом коммите записи старше окна хранения вытесняются — их ресурсы уже удалены очисткой, поэтому кеш не
+      растёт бесконечно (проход дешевле отдельного расписания: карта мала — различные ресурсы одного окна).</li>
+    <li><code>DeadLetterPublisher</code> (<span class="path">.../ingest/kafka/DeadLetterPublisher.java:18</span>) —
+      порт мёртвой очереди: исходные ключ и значение без изменений + заголовки <code>tcs-dlq-reason</code>,
+      <code>tcs-dlq-exception</code>, координаты записи. Отправка синхронная с таймаутом: недоступность DLQ роняет
+      весь пакет (он будет повторён), а не теряет отравленную запись.</li>
+    <li><code>PartitionMaintainer</code> (<span class="path">.../ingest/partition/PartitionMaintainer.java:26</span>) —
+      один цикл обслуживания по расписанию (см. «Работа с БД»).</li>
+    <li><code>IngesterProperties</code> (<span class="path">.../ingest/IngesterProperties.java:18</span>) — все
+      пределы в настройках <code>tcs.*</code> (приём, индексирование, хранение), а не в коде или CHECK-ограничениях;
+      <code>retentionWindow()</code> собирает доменный <code>RetentionWindow</code>.</li>
+  </ul>
+
+  <h3 id="ingester-flow">Потоки данных: путь одного опроса Kafka</h3>
+  <div class="flow" data-flow="ingestPipeline">
+    <svg viewBox="0 0 980 310">
+      <g class="node" id="ig-poll"><rect x="14" y="30" width="130" height="58" rx="8"/><text x="79" y="54" text-anchor="middle">Опрос Kafka</text><text class="small" x="79" y="72" text-anchor="middle">ConsumerRecord[]</text></g>
+      <g class="node" id="ig-gate"><rect x="184" y="30" width="170" height="58" rx="8"/><text x="269" y="54" text-anchor="middle">RetentionWindow</text><text class="small" x="269" y="72" text-anchor="middle">метка записи vs окно</text></g>
+      <g class="node" id="ig-decode"><rect x="394" y="30" width="160" height="58" rx="8"/><text x="474" y="54" text-anchor="middle">OtlpRecord-</text><text class="small" x="474" y="72" text-anchor="middle">Decoder</text></g>
+      <g class="node" id="ig-build"><rect x="594" y="30" width="160" height="58" rx="8"/><text x="674" y="54" text-anchor="middle">IngestBatch-</text><text class="small" x="674" y="72" text-anchor="middle">Builder</text></g>
+      <g class="node" id="ig-cache"><rect x="794" y="30" width="150" height="58" rx="8"/><text x="869" y="54" text-anchor="middle">ResourceWrite-</text><text class="small" x="869" y="72" text-anchor="middle">Cache</text></g>
+      <g class="node danger" id="ig-dlq"><rect x="394" y="200" width="160" height="58" rx="8"/><text x="474" y="224" text-anchor="middle">otlp-traces.dlq</text><text class="small" x="474" y="242" text-anchor="middle">tcs-dlq-reason, …</text></g>
+      <g class="node" id="ig-skip"><rect x="184" y="200" width="170" height="58" rx="8"/><text x="269" y="224" text-anchor="middle">Пропуск</text><text class="small" x="269" y="242" text-anchor="middle">только метрика</text></g>
+      <g class="node" id="ig-writer"><rect x="594" y="200" width="160" height="58" rx="8"/><text x="674" y="224" text-anchor="middle">JdbcSpan-</text><text class="small" x="674" y="242" text-anchor="middle">BatchWriter</text></g>
+      <g class="node store" id="ig-commit"><rect x="794" y="200" width="150" height="58" rx="8"/><text x="869" y="224" text-anchor="middle">Коммит</text><text class="small" x="869" y="242" text-anchor="middle">→ фиксация смещений</text></g>
+      <path class="edge" d="M144 59 H184"/>
+      <path class="edge" d="M354 59 H394"/>
+      <path class="edge" d="M554 59 H594"/>
+      <path class="edge" d="M754 59 H794"/>
+      <path class="edge" d="M269 88 V200"/>
+      <path class="edge" d="M320 88 C 360 130, 380 160, 420 200"/>
+      <path class="edge" d="M474 88 V200"/>
+      <path class="edge" d="M869 88 V200"/>
+      <path class="edge" d="M754 229 H794"/>
+      <path class="edge" d="M794 215 C 770 190, 780 120, 800 90" stroke-dasharray="4 3"/>
+      <text class="edge-label" x="762" y="150" text-anchor="end">recordOnCommit</text>
+      <g class="token hidden" id="ig-t1"><circle r="8" fill="#2563eb"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">1</text></g>
+      <g class="token hidden" id="ig-t2"><circle r="8" fill="#dc2626"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">2</text></g>
+      <g class="token hidden" id="ig-t3"><circle r="8" fill="#d97706"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">3</text></g>
+      <g class="token hidden" id="ig-t4"><circle r="8" fill="#6b7280"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">4</text></g>
+    </svg>
+    <div class="flow-controls">
+      <button data-act="play">▶ Пуск</button><button data-act="back">← Назад</button><button data-act="step">Шаг →</button><button data-act="reset">Сначала</button>
+      <span class="flow-step"></span>
+    </div>
+    <div class="flow-caption"></div>
+  </div>
+
+  <h3 id="ingester-db">Работа с БД</h3>
+  <ul>
+    <li><strong>Запись.</strong> Пакет пишется адаптером <code>JdbcSpanBatchWriter</code> (см. tc-persistence) в
+      объемлющей транзакции <code>@Transactional</code> метода <code>IngestService.ingest</code>. Ресурсы,
+      свежие в <code>ResourceWriteCache</code>, исключаются из upsert'а — остальные строки пакета не меняются.</li>
+    <li><strong>Обслуживание.</strong> <code>PartitionMaintainer.runOnce()</code> выполняет цикл шагами, каждый в
+      отдельной транзакции и под advisory-блокировкой (<code>pg_try_advisory_xact_lock</code>): экземпляр, не
+      взявший блокировку, пропускает шаг — цикл выполняет тот, кто её взял. Порядок: создать партиции до
+      <code>now + partitionsAhead</code> (<code>tc.ensure_partitions</code>); удалить партиции, закончившиеся не
+      позже границы удаления (<code>tc.drop_partitions_ending_before</code> с таймаутом блокировки); и только
+      после успешного удаления — удалить ресурсы, невиданные дольше интервала обновления
+      (<code>tc.delete_resources_last_seen_before</code>) и собрать статистику
+      (<code>tc.analyze_data_tables</code>). Шаги коммитятся по отдельности, потому что удаление держит свои
+      блокировки до коммита; сбой по таймауту (<code>55P03</code>) пробрасывается, следующий цикл пробует снова.</li>
+    <li><strong>Границы.</strong> Все границы считаются доменным <code>RetentionWindow</code> от бина
+      <code>Clock</code>: окно хранения, ширина партиции, запас на удаление и допуск будущего — настройки
+      <code>tcs.retention.*</code> и <code>tcs.ingest.future-timestamp-tolerance</code>.</li>
+  </ul>
+</section>
+
+<section id="query">
+  <h2>tc-query-api</h2>
+
+  <h3>Назначение</h3>
+  <p>Прикладной API чтения (только чтение): поиск трейсов по значениям атрибутов страницами, сборка трейса целиком,
+  бизнес-операции из связанных трейсов и автодополнение ключей атрибутов. HTTP-слой пока не написан — модуль даёт
+  сервисный слой и стабильные коды ошибок (<code>QueryErrorCode</code>), которые REST-адаптер сопоставит со
+  статусами.</p>
+
+  <h3>Как устроен</h3>
+  <ul>
+    <li><code>AttributeSearch</code> / <code>AttributeSearchImpl</code> (<span class="path">tc-query-api/src/main/java/ru/aasmc/tracing/collector/query/AttributeSearchImpl.java:28</span>) —
+      разбор критериев (<code>parseCriteria</code>: дедупликация, предел <code>max-criteria</code>, обрезка
+      <code>from</code> по началу окна хранения и <code>limit</code> к максимуму — с предупреждениями в ответе;
+      <code>INVALID_TIME_RANGE</code> — только когда клиент сам прислал <code>from ≥ to</code>, а диапазон,
+      оказавшийся целиком раньше окна хранения после обрезки, — не ошибка: критерии сводятся к пустому
+      диапазону с предупреждением, и <code>search</code> возвращает пустую страницу, не обращаясь к базе) и
+      постраничный поиск (<code>search</code>): у репозитория запрашивается на одну строку больше страницы, чтобы
+      отличить последнюю страницу; сводки страницы читаются одним группирующим запросом; курсор следующей страницы —
+      позиция последней строки.</li>
+    <li><code>TraceAssembler</code> / <code>TraceAssemblerImpl</code> (<span class="path">.../query/TraceAssemblerImpl.java:28</span>) —
+      представление трейса: спаны через <code>TraceReader</code> (запрошено на один больше лимита — признак
+      обрезки), сводка тем же запросом, что и страницы поиска (поэтому сводка описывает весь трейс, даже когда
+      представление обрезано), ресурсы по хешам. JSON-колонки превращаются в типизированные
+      <code>AttributeView</code> помощником <code>AttributeViews</code>: тип восстанавливается по форме JSON
+      (целые — строкой, чтобы 64 бита не теряли точность в JavaScript; объект <code>{"$bytes": …}</code> — байты).
+      Неизвестный трейс — <code>TRACE_NOT_FOUND</code>.</li>
+    <li><code>BusinessOperationService</code> / <code>BusinessOperationServiceImpl</code> (<span class="path">.../query/BusinessOperationServiceImpl.java:28</span>) —
+      обход выполняет доменный <code>OperationLinker</code> над портом <code>TraceAttributeLinks</code>; старт —
+      от значения (<code>FromValue</code>) или от трейса (<code>FromTrace</code>). Сводки трейсов операции —
+      одним запросом; сортировка по началу и идентификатору. Определения операций и границы обхода —
+      настройки <code>tcs.business-operations</code> (<code>BusinessOperationProperties</code>); недопустимая
+      конфигурация роняет старт контекста, проверяясь теми же доменными типами, что использует обход.</li>
+    <li><code>QueryTransactions</code> (<span class="path">.../query/QueryTransactions.java:21</span>) — каждое
+      чтение в транзакции только для чтения с таймаутом оператора (см. «Работа с БД»).</li>
+    <li><code>AttributeKeysCache</code> (<span class="path">.../query/AttributeKeysCache.java:16</span>) — список
+      ключей кешируется на <code>attribute-keys-cache-ttl</code>: автодополнение спрашивает его на каждый запрос,
+      а skip scan — самый дорогой из небольших запросов модуля. Время — из бина <code>Clock</code>, тесты
+      управляют сроком кеша.</li>
+    <li><code>Cursor</code> (<span class="path">.../query/Cursor.java:21</span>) — непрозрачный курсор страницы:
+      base64url от пары «микросекунды времени совпадения : traceId»; клиент возвращает его как есть, кодировка —
+      внутренняя деталь.</li>
+    <li><code>QueryProperties</code> (<span class="path">.../query/QueryProperties.java:23</span>) — настройки
+      <code>tcs.query</code>: таймаут оператора, пределы спанов/критериев/страницы, допуск на расхождение часов
+      продюсеров и брокера (<code>clock-skew-allowance</code>), TTL кеша ключей. Проверки при связывании —
+      недопустимая настройка роняет старт, а не первый запрос.</li>
+    <li><code>PersistenceAdaptersConfiguration</code> (<span class="path">.../query/PersistenceAdaptersConfiguration.java:17</span>) —
+      регистрирует читающие JDBC-адаптеры явным <code>@Import</code>, а не сканированием пакета персистентности:
+      на тестовом classpath рядом лежит тестовый модуль со своим приложением, и сканирование подхватило бы его.
+      Пишущие адаптеры модулю чтения не нужны.</li>
+    <li><code>QueryApiApplication</code> (<span class="path">.../query/QueryApiApplication.java:15</span>) — точка
+      входа; объявляет бин <code>Clock</code> (UTC): время читается только из него.</li>
+  </ul>
+
+  <h3 id="query-flow">Потоки данных: поиск трейсов по атрибутам</h3>
+  <div class="flow" data-flow="querySearch">
+    <svg viewBox="0 0 1000 320">
+      <g class="node" id="qs-http"><rect x="14" y="30" width="160" height="58" rx="8"/><text x="94" y="54" text-anchor="middle">Запрос поиска</text><text class="small" x="94" y="72" text-anchor="middle">attr.k=v · from · to · limit · cursor</text></g>
+      <g class="node" id="qs-parse"><rect x="214" y="30" width="170" height="58" rx="8"/><text x="299" y="54" text-anchor="middle">parseCriteria</text><text class="small" x="299" y="72" text-anchor="middle">границы · предупреждения</text></g>
+      <g class="node" id="qs-tx"><rect x="424" y="30" width="180" height="58" rx="8"/><text x="514" y="54" text-anchor="middle">QueryTransactions</text><text class="small" x="514" y="72" text-anchor="middle">read-only · statement_timeout</text></g>
+      <g class="node" id="qs-search"><rect x="644" y="30" width="170" height="58" rx="8"/><text x="729" y="54" text-anchor="middle">JdbcAttributeSearch-</text><text class="small" x="729" y="72" text-anchor="middle">Repository</text></g>
+      <g class="node store" id="qs-page"><rect x="844" y="30" width="142" height="58" rx="8"/><text x="915" y="54" text-anchor="middle">TraceSearch-</text><text class="small" x="915" y="72" text-anchor="middle">Page + nextCursor</text></g>
+      <g class="node" id="qs-summ"><rect x="644" y="210" width="170" height="58" rx="8"/><text x="729" y="234" text-anchor="middle">JdbcTraceSummary-</text><text class="small" x="729" y="252" text-anchor="middle">Repository</text></g>
+      <path class="edge" d="M174 59 H214"/>
+      <path class="edge" d="M384 59 H424"/>
+      <path class="edge" d="M604 59 H644"/>
+      <path class="edge" d="M814 59 H844"/>
+      <path class="edge" d="M729 88 V210"/>
+      <path class="edge" d="M814 239 C 880 239, 900 150, 908 88"/>
+      <path class="edge" d="M915 30 C 915 4, 120 4, 100 28" stroke-dasharray="4 3"/>
+      <text class="edge-label" x="500" y="16" text-anchor="middle">nextCursor — клиент возвращает его следующей страницей как есть</text>
+      <g class="token hidden" id="qs-t1"><circle r="8" fill="#2563eb"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">q</text></g>
+    </svg>
+    <div class="flow-controls">
+      <button data-act="play">▶ Пуск</button><button data-act="back">← Назад</button><button data-act="step">Шаг →</button><button data-act="reset">Сначала</button>
+      <span class="flow-step"></span>
+    </div>
+    <div class="flow-caption"></div>
+  </div>
+
+  <h3 id="query-db">Работа с БД</h3>
+  <ul>
+    <li><strong>Транзакции чтения.</strong> <code>QueryTransactions.read</code> открывает транзакцию только для
+      чтения и первым оператором ставит таймаут: <code>SELECT set_config('statement_timeout', :timeout, true)</code> —
+      параметризуемый эквивалент <code>SET LOCAL</code>. Прерывание по таймауту (SQLSTATE <code>57014</code>)
+      превращается в <code>QueryTimeoutException</code>; остальные ошибки базы пробрасываются как есть.</li>
+    <li><strong>Нижняя граница времени приёма.</strong> Поиск передаёт в SQL
+      <code>receivedFrom = from − clock-skew-allowance</code>: спан принят не раньше, чем начался, с точностью до
+      расхождения часов продюсера и брокера — эта граница отсекает партиции.</li>
+    <li><strong>Истёкшие трейсы.</strong> И поиск, и сборка бизнес-операции читают сводки отдельным запросом после
+      нахождения трейсов; трейс, чьи спаны истекли между двумя чтениями, молча пропускается — страница просто
+      короче.</li>
+    <li><strong>Коды ошибок.</strong> <code>NO_CRITERIA</code>, <code>TOO_MANY_CRITERIA</code>,
+      <code>INVALID_TIME_RANGE</code>, <code>INVALID_CURSOR</code>, <code>TRACE_NOT_FOUND</code>,
+      <code>UNKNOWN_DEFINITION</code> — стабильны и предназначены для показа клиентам как есть.</li>
+  </ul>
+</section>
+
+<section id="schema">
+  <h2>Схема БД и мигратор (<code>tc-schema-changelog</code> + <code>tc-schema-migrator</code>)</h2>
+
+  <h3>Назначение</h3>
+  <p><code>tc-schema-changelog</code> — Liquibase-ченджлоги схемы <code>tc</code> (только ресурсы, без кода).
+  <code>tc-schema-migrator</code> — приложение-Job, которое применяет эти ченджлоги и сразу создаёт первые
+  партиции, чтобы первый запуск ingester'а не гонялся с пустой схемой. Партиции в обычной жизни создаются и
+  удаляются не Liquibase, а функциями схемы, вызываемыми ingester'ом по расписанию.</p>
+
+  <h3>Как устроен</h3>
+  <ul>
+    <li><code>001-data-tables.sql</code> (<span class="path">tc-schema-changelog/src/main/resources/db/changelog/changes/001-data-tables.sql</span>) —
+      таблицы <code>resource</code>, <code>span</code>, <code>trace_attribute</code> (обе —
+      <code>PARTITION BY RANGE (received_at)</code>) и учётная <code>data_partition</code>; описание колонок и
+      индексов — в разделе tc-persistence.</li>
+    <li><code>002-partition-functions.sql</code> (<span class="path">.../changes/002-partition-functions.sql</span>) —
+      четыре функции обслуживания (см. диаграмму): <code>tc.ensure_partitions</code>,
+      <code>tc.drop_partitions_ending_before</code>, <code>tc.delete_resources_last_seen_before</code>,
+      <code>tc.analyze_data_tables</code>. Все — <code>SECURITY DEFINER</code> с зафиксированным
+      <code>search_path</code>; интервальные аргументы — фиксированное число секунд (календарные интервалы
+      рассогласовали бы сетку).</li>
+    <li><code>900-grants.sql</code> (<span class="path">.../changes/900-grants.sql</span>) — права схемы;
+      <code>runOnChange</code>: исправление права — это правка файла. Роль <code>tc_ingester</code> получает
+      <code>SELECT/INSERT</code> и <code>UPDATE (last_seen_at)</code> на ресурсы, <code>INSERT</code> в спаны и
+      атрибуты и <code>EXECUTE</code> на функции обслуживания; <code>tc_query</code> — только
+      <code>SELECT</code>.</li>
+    <li><code>SchemaMigratorApplication</code> (<span class="path">tc-schema-migrator/src/main/java/ru/aasmc/tracing/collector/migrator/SchemaMigratorApplication.java:16</span>) —
+      Spring Boot Job над Liquibase; <code>ApplicationRunner firstPartitions</code> после миграции вызывает
+      <code>tc.ensure_partitions(now() − window, now() + partitionsAhead, width)</code> — идемпотентно, покрытые
+      диапазоны пропускаются.</li>
+    <li><code>RetentionSettings</code> (<span class="path">.../migrator/RetentionSettings.java:15</span>) —
+      <code>tcs.retention.{window,partitions-ahead,partition-width}</code> для первых партиций.</li>
+  </ul>
+
+  <h3 id="schema-flow">Потоки данных: жизненный цикл партиций</h3>
+  <div class="flow" data-flow="schemaParts">
+    <svg viewBox="0 0 980 300">
+      <g class="node" id="sp-ensure"><rect x="30" y="30" width="210" height="54" rx="8"/><text x="135" y="52" text-anchor="middle">tc.ensure_partitions</text><text class="small" x="135" y="70" text-anchor="middle">создать до now + ahead</text></g>
+      <g class="node" id="sp-drop"><rect x="280" y="30" width="230" height="54" rx="8"/><text x="395" y="52" text-anchor="middle">tc.drop_partitions_</text><text class="small" x="395" y="70" text-anchor="middle">ending_before(bound, lock_timeout)</text></g>
+      <g class="node" id="sp-del"><rect x="550" y="30" width="200" height="54" rx="8"/><text x="650" y="52" text-anchor="middle">tc.delete_resources_</text><text class="small" x="650" y="70" text-anchor="middle">last_seen_before(bound)</text></g>
+      <g class="node" id="sp-an"><rect x="790" y="30" width="170" height="54" rx="8"/><text x="875" y="52" text-anchor="middle">tc.analyze_</text><text class="small" x="875" y="70" text-anchor="middle">data_tables()</text></g>
+      <line x1="60" y1="150" x2="930" y2="150" stroke="#cbd5e1" stroke-width="2"/>
+      <line x1="230" y1="120" x2="230" y2="240" stroke="#dc2626" stroke-width="1.4" stroke-dasharray="5 4"/>
+      <text class="edge-label" x="230" y="112" text-anchor="middle" fill="#dc2626">граница удаления</text>
+      <line x1="560" y1="120" x2="560" y2="240" stroke="#2563eb" stroke-width="1.4" stroke-dasharray="5 4"/>
+      <text class="edge-label" x="560" y="112" text-anchor="middle" fill="#2563eb">now</text>
+      <line x1="830" y1="120" x2="830" y2="240" stroke="#16a34a" stroke-width="1.4" stroke-dasharray="5 4"/>
+      <text class="edge-label" x="830" y="112" text-anchor="middle" fill="#16a34a">now + partitionsAhead</text>
+      <g id="sp-grid">
+        <rect id="sp-p1" x="70" y="170" width="100" height="40" rx="6" fill="#f1f5f9" stroke="#94a3b8"/><text id="sp-p1t" x="120" y="194" text-anchor="middle" font-size="11">span_p…</text>
+        <rect x="180" y="170" width="100" height="40" rx="6" fill="#f1f5f9" stroke="#94a3b8"/><text x="230" y="194" text-anchor="middle" font-size="11">span_p…</text>
+        <rect x="290" y="170" width="100" height="40" rx="6" fill="#f1f5f9" stroke="#94a3b8"/><text x="340" y="194" text-anchor="middle" font-size="11">span_p…</text>
+        <rect x="400" y="170" width="100" height="40" rx="6" fill="#f1f5f9" stroke="#94a3b8"/><text x="450" y="194" text-anchor="middle" font-size="11">span_p…</text>
+        <rect x="510" y="170" width="100" height="40" rx="6" fill="#f1f5f9" stroke="#94a3b8"/><text x="560" y="194" text-anchor="middle" font-size="11">span_p…</text>
+        <rect x="620" y="170" width="100" height="40" rx="6" fill="#f1f5f9" stroke="#94a3b8"/><text x="670" y="194" text-anchor="middle" font-size="11">span_p…</text>
+        <rect id="sp-new1" class="hidden" x="730" y="170" width="100" height="40" rx="6" fill="#dbeafe" stroke="#2563eb"/><text id="sp-new1t" class="hidden" x="780" y="194" text-anchor="middle" font-size="11">span_p…</text>
+        <rect id="sp-new2" class="hidden" x="840" y="170" width="100" height="40" rx="6" fill="#dbeafe" stroke="#2563eb"/><text id="sp-new2t" class="hidden" x="890" y="194" text-anchor="middle" font-size="11">span_p…</text>
+      </g>
+      <path class="edge" d="M135 84 V150"/>
+      <path class="edge" d="M395 84 V150"/>
+      <path class="edge" d="M650 84 V150"/>
+      <path class="edge" d="M875 84 V150"/>
+      <g class="token hidden" id="sp-t1"><circle r="8" fill="#2563eb"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">t</text></g>
+    </svg>
+    <div class="flow-controls">
+      <button data-act="play">▶ Пуск</button><button data-act="back">← Назад</button><button data-act="step">Шаг →</button><button data-act="reset">Сначала</button>
+      <span class="flow-step"></span>
+    </div>
+    <div class="flow-caption"></div>
+  </div>
+
+  <h3>Работа с БД</h3>
+  <ul>
+    <li><strong>Сетка партиций.</strong> <code>ensure_partitions</code> выравнивает начало диапазона через
+      <code>date_bin(width, from, '2000-01-01 UTC')</code> — та же сетка, что <code>RetentionWindow.GRID_ORIGIN</code>
+      в домене. Диапазон, уже покрытый существующей партицией (возможно, старой ширины), пропускается; верхняя
+      граница никогда не пересекается со следующей партицией. Потерянные учётные строки (партиция удалена вручную)
+      вычищаются, чтобы диапазон создался заново.</li>
+    <li><strong>Создание без блокировок.</strong> <code>CREATE TABLE … (LIKE … INCLUDING …)</code> +
+      <code>ATTACH PARTITION</code> вместо <code>CREATE … PARTITION OF</code>: первый вариант берёт
+      <code>SHARE UPDATE EXCLUSIVE</code> на родителя и не конфликтует ни с читателями, ни с открытыми вставками;
+      второй взял бы <code>ACCESS EXCLUSIVE</code>. <code>autovacuum</code> для партиций выключен — они только
+      дописываются и недолговечны.</li>
+    <li><strong>Удаление с таймаутом.</strong> <code>drop_partitions_ending_before</code> ставит
+      <code>lock_timeout</code> на транзакцию и роняет партиции по учётной таблице; при неудаче — SQLSTATE
+      <code>55P03</code>, и ingester повторит цикл позже.</li>
+    <li><strong>Роли.</strong> Владелец объектов — <code>tc_owner</code>; мигратор входит как
+      <code>tc_migrator</code> с <code>SET ROLE tc_owner</code> на соединении. Функции — <code>SECURITY
+      DEFINER</code>, поэтому <code>tc_ingester</code> обслуживает партиции, не владея таблицами (в том числе
+      <code>ANALYZE</code>, который не-владельцу недоступен).</li>
+  </ul>
+</section>
+
+<section id="testinfra">
+  <h2>tc-test-infra</h2>
+
+  <h3>Назначение</h3>
+  <p>Общая инфраструктура интеграционных тестов всех модулей: контейнеры PostgreSQL и Kafka на всю JVM, OIDC-издатель
+  на WireMock, управляемые часы и пробы для утверждений. Пакет намеренно вынесен из
+  <code>ru.aasmc.tracing.collector</code>, чтобы сканирование компонентов сервисов никогда не подхватывало эти
+  классы.</p>
+
+  <h3>Как устроен</h3>
+  <ul>
+    <li><code>TcContainers</code> (<span class="path">tc-test-infra/src/main/java/ru/aasmc/tracing/testinfra/TcContainers.java:16</span>) —
+      контейнеры-синглтоны: PostgreSQL (образ из системного свойства <code>tc.image.postgres</code>, 1 ГБ shared
+      memory, 200 соединений) и Kafka в KRaft с фиксированным cluster id и выключенным автосозданием топиков.
+      Контейнеры переиспользуемые и помечены меткой реактора, чтобы не делиться с другим реактором на тех же
+      образах. PostgreSQL возвращается только после миграции.</li>
+    <li><code>LiquibaseMigrations</code> (<span class="path">.../testinfra/LiquibaseMigrations.java:32</span>) —
+      строит схему в точности как продакшн: сначала <code>testinfra/iac-bootstrap.sql</code> под суперпользователем
+      (роли и пустая схема <code>tc</code> с владельцем <code>tc_owner</code> — в проде это делает инфраструктура
+      как код), затем настоящий мастер-ченджлог под <code>tc_migrator</code> с <code>SET ROLE tc_owner</code> на
+      соединении. Выполняется один раз на JVM; тестовые контексты ставят
+      <code>spring.liquibase.enabled=false</code>.</li>
+    <li><code>@TcIntegrationTest</code> (<span class="path">.../testinfra/TcIntegrationTest.java:28</span>) —
+      мета-аннотация: полный контекст, импорт конфигураций контейнеров/WireMock/часов, профиль <code>it</code>.
+      Каждый модуль объявляет свой вариант с модульными импортами, поэтому кеш контекстов запускает один контекст
+      на JVM.</li>
+    <li><code>TcContainersConfiguration</code> — бины контейнеров с <code>@ServiceConnection</code>; подключение
+      регистрируется только при наличии соответствующего модуля Spring Boot в classpath (у tc-query-api нет
+      Kafka), а модули, входящие под конкретной ролью (мигратор — как <code>tc_migrator</code>), отключают
+      подключение PostgreSQL свойством и настраивают <code>spring.datasource.*</code> сами.</li>
+    <li><code>KafkaTopicsFixture</code> / <code>KafkaProbe</code> — топики создаются через <code>Admin</code>,
+      как администраторы платформы (в тестах 3 партиции вместо продакшн 24, маршрутизация key = traceId та же);
+      проба шлёт сырые байты с заголовками и читает топик с начала.</li>
+    <li><code>JdbcProbe</code> — утверждения под суперпользователем на соединениях вне пула приложения; сессии в
+      UTC, чтобы отображаемые метки времени не зависели от зоны JVM.</li>
+    <li><code>MutableClock</code> + <code>ClockTestConfiguration</code> — часы, которые тесты устанавливают и
+      продвигают; бин <code>@Primary</code> заменяет продакшн <code>Clock</code>.</li>
+    <li><code>TcWireMockConfiguration</code> + <code>TestJwtIssuer</code> — OIDC-издатель на WireMock: документ
+      discovery, JWKS и выпуск JWT RS256 со scope <code>tcs.read</code>; issuer-uri регистрируется через
+      <code>DynamicPropertyRegistrar</code>. Токены подписываются системным временем — Spring Security проверяет
+      <code>exp</code>/<code>nbf</code> по своим часам.</li>
+    <li><code>RoleSwitchingDataSource</code> + <code>TestRoles</code> — <code>SET ROLE</code> роли текущего потока
+      на каждом выданном соединении, чтобы соединения из пула не проносили роль одного теста в другой.</li>
+  </ul>
+
+  <h3>Потоки данных: поднятие тестового окружения</h3>
+  <div class="flow" data-flow="tiRun">
+    <svg viewBox="0 0 980 260">
+      <g class="node" id="ti-anno"><rect x="14" y="30" width="170" height="58" rx="8"/><text x="99" y="54" text-anchor="middle">@TcIntegrationTest</text><text class="small" x="99" y="72" text-anchor="middle">профиль it</text></g>
+      <g class="node" id="ti-cont"><rect x="224" y="30" width="190" height="58" rx="8"/><text x="319" y="54" text-anchor="middle">TcContainers</text><text class="small" x="319" y="72" text-anchor="middle">JVM-синглтоны</text></g>
+      <g class="node" id="ti-migr"><rect x="454" y="30" width="200" height="58" rx="8"/><text x="554" y="54" text-anchor="middle">LiquibaseMigrations</text><text class="small" x="554" y="72" text-anchor="middle">bootstrap + ченджлог</text></g>
+      <g class="node store" id="ti-ctx"><rect x="694" y="30" width="170" height="58" rx="8"/><text x="779" y="54" text-anchor="middle">Spring-контекст</text><text class="small" x="779" y="72" text-anchor="middle">@ServiceConnection</text></g>
+      <g class="node" id="ti-probes"><rect x="454" y="170" width="200" height="58" rx="8"/><text x="554" y="194" text-anchor="middle">Пробы и фикстуры</text><text class="small" x="554" y="212" text-anchor="middle">Kafka · JDBC · JWT · часы</text></g>
+      <path class="edge" d="M184 59 H224"/>
+      <path class="edge" d="M414 59 H454"/>
+      <path class="edge" d="M654 59 H694"/>
+      <path class="edge" d="M779 88 C 779 130, 700 190, 654 199"/>
+      <g class="token hidden" id="ti-t1"><circle r="8" fill="#2563eb"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">t</text></g>
+    </svg>
+    <div class="flow-controls">
+      <button data-act="play">▶ Пуск</button><button data-act="back">← Назад</button><button data-act="step">Шаг →</button><button data-act="reset">Сначала</button>
+      <span class="flow-step"></span>
+    </div>
+    <div class="flow-caption"></div>
+  </div>
+</section>
+
+</main>
+<footer>
+  База знаний TCS v2 · последнее обновление: 2 декабря 2026 · отражает коммит <code>bff9e07</code>
+</footer>
+
+<script>
+const FLOWS = {
+  starterExport: { steps: [
+    { move: { "se-t1": [86, 69] }, hl: ["se-spans"], text: "<code>BatchSpanProcessor</code> SDK вызывает <code>KafkaSpanExporter.export()</code> с пакетом <code>SpanData</code>. После <code>shutdown()</code> экспортёр возвращает неудачу." },
+    { move: { "se-t1": [271, 69] }, hl: ["se-group"], text: "Спаны группируются в <code>LinkedHashMap</code> по <code>traceId</code>: одна Kafka-запись на трейс — поэтому один трейс может прийти в нескольких записях." },
+    { move: { "se-t1": [466, 69] }, hl: ["se-encode"], text: "Каждая группа кодируется <code>OtlpTraceRequestEncoder</code> штатным <code>TraceRequestMarshaler</code> SDK — байты в точности те, что отправил бы OTLP-экспортёр." },
+    { move: { "se-t1": [671, 69] }, hl: ["se-record", "se-headers", "se-keys"], text: "На трейс собирается <code>ProducerRecord</code>: ключ — hex <code>traceId</code>; каждый ключ атрибута из <code>SearchableAttributeKeys</code>, встреченный в спанах, становится повторяемым заголовком <code>tcs-searchable-attribute</code>." },
+    { move: { "se-t1": [861, 69] }, hl: ["se-kafka"], text: "Отправка через <code>KafkaTemplate</code>; результаты всех трейсов объединяются в один <code>CompletableResultCode</code>, сбои агрегируются — одна warn-строка на пакет вместо строки на трейс." },
+    { hl: ["se-kafka"], text: "Ключ <code>traceId</code> направляет все записи трейса в одну партицию топика. Продюсер: <code>acks=all</code>, идемпотентность, <code>max.block.ms=5000</code>." }
+  ]},
+  starterAnnotation: { steps: [
+    { move: { "sa-t1": [96, 89] }, hl: ["sa-method"], text: "Метод с <code>@TraceAttribute(key, value, searchable=true)</code> нормально возвращается — совет срабатывает после возврата (при исключении атрибуты не ставятся)." },
+    { move: { "sa-t1": [306, 89] }, hl: ["sa-intercept"], text: "<code>TraceAttributeInterceptor</code> компилирует SpEL-выражения один раз на пару «метод + класс-цель»; выражение, которое не разбирается, логируется один раз и игнорируется." },
+    { move: { "sa-t1": [526, 89] }, hl: ["sa-spel"], text: "Выражение вычисляется в контексте вызова: корень — возвращаемое значение, доступны <code>#result</code>, <code>#args</code>, аргументы по имени и позиции. <code>null</code> — атрибут не ставится; ошибка вычисления логируется и никогда не влияет на метод." },
+    { move: { "sa-t1": [741, 89] }, hl: ["sa-span"], text: "Значение ставится на текущий спан с сохранением типа: <code>Boolean</code>/<code>Long</code>/<code>Double</code> — как есть, остальные целые сужаются к <code>long</code>, всё прочее — через <code>toString()</code>." },
+    { move: { "sa-t1": [526, 174] }, hl: ["sa-registry"], text: "При <code>searchable=true</code> ключ добавляется в <code>SearchableAttributeKeys</code> — экспортёр включит его в заголовки <code>tcs-searchable-attribute</code>." }
+  ]},
+  domainWalk: { steps: [
+    { move: { "dw-t1": [106, 59] }, hl: ["dw-start"], text: "Обход стартует от значения (<code>FromValue</code>) или от трейса (<code>FromTrace</code>). От трейса сначала читаются его значения — это не считается раундом, поэтому одна операция требует одинакового числа раундов от любой точки старта." },
+    { move: { "dw-t1": [106, 169] }, hl: ["dw-values"], text: "Стартовое значение помечается известным. Ключ стартового значения обязан входить в определение — иначе <code>KEY_NOT_IN_DEFINITION</code>." },
+    { move: { "dw-t1": [375, 169] }, hl: ["dw-lookup"], text: "Раунд: <code>tracesWith(новые значения, maxTraces+1)</code> — трейсы, имеющие хотя бы одно из значений. Запрашивается на один трейс больше лимита, чтобы заметить переполнение." },
+    { move: { "dw-t2": [630, 169] }, hl: ["dw-traces"], text: "Новые трейсы добавляются к известным. При превышении <code>maxTraces</code> остаются трейсы с наименьшими идентификаторами — результат не зависит от порядка хранения; поиск завершается с <code>truncated</code>." },
+    { move: { "dw-t2": [375, 169] }, hl: ["dw-lookup"], text: "<code>valuesOf(новые трейсы, ключи определения)</code> читает значения корреляции на новых трейсах." },
+    { move: { "dw-t2": [106, 169] }, hl: ["dw-values"], text: "Ранее не виденные значения становятся входом следующего раунда. Каждый раунд спрашивает только о новых значениях и трейсах, поэтому циклы завершаются." },
+    { move: { "dw-t2": [858, 169] }, hl: ["dw-result"], text: "Обход кончается, когда раунд ничего не добавил или исчерпан <code>maxRounds</code>. <code>BusinessOperation</code> — отсортированные трейсы и корреляции; <code>truncated</code> отмечает сработавший лимит. Следуются только ключи одного определения — два определения не смешиваются." }
+  ]},
+  persistWrite: { steps: [
+    { move: { "pw-t1": [89, 148], "pw-t2": [89, 162], "pw-t3": [89, 176] }, hl: ["pw-batch"], text: "<code>IngestBatch</code> собран приёмом: ресурсы дедуплицированы по хешу, спаны — по тройке «трейс, спан, received_at», строки атрибутов идут вместе со своими спанами." },
+    { move: { "pw-t1": [319, 42] }, hl: ["pw-upsert"], text: "Ресурсы: один <code>INSERT … SELECT FROM unnest</code> с <code>ON CONFLICT (resource_hash) DO UPDATE last_seen_at</code> — но только если хранимое значение старше: догоняющий консьюмер не откатывает время назад." },
+    { move: { "pw-t1": [584, 42] }, hl: ["pw-resource"], text: "<code>tc.resource</code> не партиционирована: различных ресурсов — максимум тысячи. Первичный ключ — <code>resource_hash</code>." },
+    { move: { "pw-t2": [319, 162] }, hl: ["pw-span"], text: "Спаны: один оператор на таблицу, 21 массив-колонка; JSON передаётся как <code>text[]</code> с приведением к <code>jsonb[]</code>; метки времени — явным UTC-текстом, независимым от зон JVM и сессии." },
+    { move: { "pw-t2": [584, 162] }, hl: ["pw-spanT"], text: "<code>ON CONFLICT DO NOTHING</code> по уникальному ключу <code>(trace_id, span_id, received_at)</code>: повторная обработка записи невидима." },
+    { move: { "pw-t2": [836, 110] }, hl: [], text: "PostgreSQL маршрутизирует строку в партицию по <code>received_at</code> — метке записи Kafka, одинаковой при каждом повторном чтении." },
+    { move: { "pw-t3": [319, 282] }, hl: ["pw-attr"], text: "Строки поискового индекса вставляются тем же приёмом; <code>received_at</code> и <code>start_time</code> совпадают со спаном." },
+    { move: { "pw-t3": [836, 234] }, hl: ["pw-attrT"], text: "Строка атрибута попадает в ту же партицию, что и её спан. Уникальный ключ <code>(key, value, trace_id, span_id, received_at) INCLUDE (start_time)</code> — он же покрывающий индекс поиска." },
+    { hl: ["pw-reg"], text: "Границы всех партиций записаны в <code>tc.data_partition</code> — обслуживание не разбирает <code>pg_class.relpartbound</code>. Все три оператора — одна транзакция: сбой любого откатывает весь пакет." }
+  ]},
+  ingestPipeline: { steps: [
+    { move: { "ig-t1": [60, 59], "ig-t2": [73, 59], "ig-t3": [86, 59], "ig-t4": [99, 59] }, hl: ["ig-poll"], text: "Консьюмер опрашивает пакет записей; вся пачка обрабатывается одной транзакцией базы, смещения фиксируются после её коммита." },
+    { move: { "ig-t1": [250, 59], "ig-t2": [263, 59], "ig-t3": [276, 59], "ig-t4": [289, 59] }, hl: ["ig-gate"], text: "Судьба каждой записи решается по её метке Kafka (времени приёма) до разбора: <code>RetentionWindow</code> сравнивает её с окном хранения и допуском будущего. Записи без метки (<code>NO_TIMESTAMP</code>) сразу считаются просроченными." },
+    { move: { "ig-t4": [269, 229] }, hl: ["ig-skip"], text: "Запись 4 старше окна (как и любая запись без метки времени): партиции, куда её писать, уже удалены — она пропускается и считается в метриках (<code>IngestResult.expired</code>); смещение всё равно зафиксируется." },
+    { move: { "ig-t3": [474, 229] }, hl: ["ig-dlq"], text: "Запись 3 дальше допуска в будущем (часы продюсера сломаны): публикация в <code>otlp-traces.dlq</code> с причиной <code>FUTURE_TIMESTAMP</code> и координатами исходной записи." },
+    { move: { "ig-t1": [460, 59], "ig-t2": [488, 59] }, hl: ["ig-decode"], text: "Остальные записи разбираются: protobuf → доменные типы с проверкой инвариантов OTLP (16/8-байтовые ненулевые идентификаторы, конец не раньше начала)." },
+    { move: { "ig-t2": [474, 229] }, hl: ["ig-dlq"], text: "Запись 2 невалидна: запись отклоняется целиком (частичного принятия нет) и уходит в DLQ с причиной <code>UNDECODABLE</code>/<code>INVALID_ID</code>/<code>INVALID_TIME</code> и пояснением." },
+    { move: { "ig-t1": [674, 59] }, hl: ["ig-build"], text: "Принятые записи со штампом (receivedAt + поисковые ключи из заголовков <code>tcs-searchable-attribute</code> и настроек) собираются в <code>IngestBatch</code>: ресурсы по хешу, спаны с дедупликацией, строки индекса только для поисковых ключей." },
+    { move: { "ig-t1": [869, 59] }, hl: ["ig-cache"], text: "<code>ResourceWriteCache</code>: ресурсы, записанные меньше интервала обновления назад (по времени приёма, не по настенным часам), исключаются из upsert'а." },
+    { move: { "ig-t1": [674, 229] }, hl: ["ig-writer"], text: "<code>JdbcSpanBatchWriter</code> пишет пакет тремя операторами <code>INSERT … unnest</code> в объемлющей транзакции." },
+    { move: { "ig-t1": [869, 229] }, hl: ["ig-commit"], text: "Коммит: кеш запоминает хеши ресурсов (<code>recordOnCommit</code>) и тут же вытесняет записи старше окна хранения, консьюмер фиксирует смещения. Любой сбой — база или DLQ — откатывает пакет целиком, и он повторяется: запись идемпотентна." }
+  ]},
+  querySearch: { steps: [
+    { move: { "qs-t1": [94, 59] }, hl: ["qs-http"], text: "Клиент ищет трейсы по парам <code>attr.&lt;key&gt;=&lt;value&gt;</code> с необязательными <code>from</code>/<code>to</code>/<code>limit</code>/<code>cursor</code>." },
+    { move: { "qs-t1": [299, 59] }, hl: ["qs-parse"], text: "<code>parseCriteria</code>: критерии дедуплицируются (пусто — <code>NO_CRITERIA</code>; больше <code>max-criteria</code> — <code>TOO_MANY_CRITERIA</code>); <code>from</code> обрезается по началу окна хранения, <code>limit</code> — к максимуму, оба раза с предупреждением; <code>INVALID_TIME_RANGE</code> — только для присланного клиентом <code>from ≥ to</code>, а диапазон целиком раньше окна хранения даёт пустую страницу с предупреждением — база при этом не спрашивается; нечитаемый курсор — <code>INVALID_CURSOR</code>." },
+    { move: { "qs-t1": [514, 59] }, hl: ["qs-tx"], text: "Чтение идёт в транзакции только для чтения с <code>set_config('statement_timeout', …, true)</code>; прерывание по таймауту (SQLSTATE <code>57014</code>) превращается в <code>QueryTimeoutException</code>." },
+    { move: { "qs-t1": [729, 59] }, hl: ["qs-search"], text: "SQL поиска: criteria CTE из двух массивов → join по <code>(key, value)</code> → группировка по <code>trace_id</code> с <code>HAVING</code> по числу критериев → граница <code>received_at ≥ from − clockSkew</code> отсекает партиции → <code>ORDER BY matched_at DESC, trace_id DESC</code> с keyset-условием по курсору. Запрошено <code>limit+1</code> строк." },
+    { move: { "qs-t1": [729, 239] }, hl: ["qs-summ"], text: "Сводки найденных трейсов — одним группирующим запросом; трейс, чьи спаны истекли между поиском и чтением сводок, пропускается." },
+    { move: { "qs-t1": [915, 59] }, hl: ["qs-page"], text: "<code>TraceSearchPage</code>: сводки страницы + непрозрачный <code>nextCursor</code> (base64url от «микросекунды времени совпадения : traceId»), если строк было <code>limit+1</code>." },
+    { hl: ["qs-http", "qs-page"], text: "Клиент возвращает курсор следующей страницы как есть; keyset-пагинация стабильна при параллельных вставках — страницы не «плывут», в отличие от OFFSET." }
+  ]},
+  schemaParts: { steps: [
+    { move: { "sp-t1": [560, 140] }, hl: ["sp-ensure"], show: ["sp-new1", "sp-new1t", "sp-new2", "sp-new2t"], text: "<code>ensure_partitions</code>: для <code>span</code> и <code>trace_attribute</code> создаются партиции до <code>now + partitionsAhead</code>. Начало диапазона выравнивается <code>date_bin</code> по сетке от 2000-01-01; покрытые диапазоны (в том числе партициями старой ширины) пропускаются." },
+    { hl: ["sp-ensure"], text: "Каждая партиция — <code>CREATE TABLE … (LIKE …)</code> + <code>ATTACH PARTITION</code>: <code>SHARE UPDATE EXCLUSIVE</code> вместо <code>ACCESS EXCLUSIVE</code>, autovacuum выключен. Границы записываются в <code>tc.data_partition</code>." },
+    { hide: ["sp-p1", "sp-p1t"], hl: ["sp-drop"], text: "<code>drop_partitions_ending_before</code>: <code>lock_timeout</code> на транзакцию и <code>DROP TABLE</code> партиций, закончившихся не позже границы удаления; учётные строки удаляются вместе с таблицами. Таймаут блокировки — SQLSTATE <code>55P03</code>, цикл повторится позже." },
+    { hl: ["sp-del"], text: "Только после успешного удаления — очистка ресурсов: строки <code>tc.resource</code> с <code>last_seen_at</code> старше границы удаления минус интервал обновления (их спаны уже истекли)." },
+    { hl: ["sp-an"], text: "<code>analyze_data_tables</code>: <code>ANALYZE</code> родителей и партиций — свежая статистика планировщика после удаления. Не-владелец таблиц <code>ANALYZE</code>'ить не может, поэтому функция — <code>SECURITY DEFINER</code>." },
+    { hl: [], text: "Все функции — <code>SECURITY DEFINER</code> с зафиксированным <code>search_path</code>: <code>tc_ingester</code> обслуживает партиции, не владея таблицами; владелец объектов — <code>tc_owner</code>, миграции выполняет <code>tc_migrator</code>." }
+  ]},
+  tiRun: { steps: [
+    { move: { "ti-t1": [99, 59] }, hl: ["ti-anno"], text: "Каждый интеграционный тест модуля помечен мета-аннотацией <code>@TcIntegrationTest</code> (полный контекст, профиль <code>it</code>); модуль добавляет свои импорты, поэтому кеш контекстов Spring запускает контекст один раз на JVM." },
+    { move: { "ti-t1": [319, 59] }, hl: ["ti-cont"], text: "Контейнеры PostgreSQL и Kafka — синглтоны на JVM: стартуют при первом обращении и живут до конца JVM (Ryuk). Автосоздание топиков выключено — топики создаёт <code>KafkaTopicsFixture</code>, как администраторы платформы." },
+    { move: { "ti-t1": [554, 59] }, hl: ["ti-migr"], text: "PostgreSQL возвращается только после миграции: <code>testinfra/iac-bootstrap.sql</code> (роли и пустая схема — в проде это делает инфраструктура как код), затем настоящий ченджлог под <code>tc_migrator</code> с <code>SET ROLE tc_owner</code>." },
+    { move: { "ti-t1": [779, 59] }, hl: ["ti-ctx"], text: "Контекст подключается к контейнерам через <code>@ServiceConnection</code> — только при наличии соответствующего модуля Spring Boot в classpath (у tc-query-api нет Kafka). Контейнеры переживают любой отдельный контекст." },
+    { move: { "ti-t1": [554, 199] }, hl: ["ti-probes"], text: "Тесты управляют временем (<code>MutableClock</code> заменяет бин <code>Clock</code>), выпускают JWT через WireMock-издателя (scope <code>tcs.read</code>), шлют сырые байты <code>KafkaProbe</code> и проверяют состояние <code>JdbcProbe</code>; <code>RoleSwitchingDataSource</code> ставит <code>SET ROLE</code> на каждое соединение." }
+  ]}
+};
+
+document.querySelectorAll(".flow").forEach(root => {
+  const spec = FLOWS[root.dataset.flow];
+  if (!spec) return;
+  const caption = root.querySelector(".flow-caption");
+  const counter = root.querySelector(".flow-step");
+  const playBtn = root.querySelector('[data-act="play"]');
+  let i = -1, timer = null;
+  const initialHidden = new Set();
+  root.querySelectorAll(".hidden").forEach(el => { if (el.id) initialHidden.add(el.id); });
+
+  function restoreInitial() {
+    root.querySelectorAll(".token").forEach(t => { t.classList.add("hidden"); t.style.transform = ""; });
+    root.querySelectorAll(".hidden").forEach(el => { if (!initialHidden.has(el.id)) el.classList.remove("hidden"); });
+    initialHidden.forEach(id => { const el = root.querySelector("#" + id); if (el) el.classList.add("hidden"); });
+  }
+  function applyStep(k) {
+    const step = spec.steps[k];
+    Object.entries(step.move || {}).forEach(([id, pos]) => {
+      const el = root.querySelector("#" + id);
+      if (!el) return;
+      if (pos === null) { el.classList.add("hidden"); return; }
+      el.classList.remove("hidden");
+      el.style.transform = "translate(" + pos[0] + "px," + pos[1] + "px)";
+    });
+    (step.show || []).forEach(id => { const el = root.querySelector("#" + id); if (el) el.classList.remove("hidden"); });
+    (step.hide || []).forEach(id => { const el = root.querySelector("#" + id); if (el) el.classList.add("hidden"); });
+  }
+  function render() {
+    restoreInitial();
+    for (let k = 0; k <= i; k++) applyStep(k);
+    root.querySelectorAll(".node.active").forEach(n => n.classList.remove("active"));
+    if (i >= 0) (spec.steps[i].hl || []).forEach(id => {
+      const n = root.querySelector("#" + id);
+      if (n) n.classList.add("active");
+    });
+    caption.innerHTML = i < 0
+      ? "Нажмите «Пуск» или «Шаг», чтобы запустить поток."
+      : spec.steps[i].text;
+    counter.textContent = (i + 1) + " / " + spec.steps.length;
+  }
+  function stop() {
+    if (timer) { clearInterval(timer); timer = null; }
+    playBtn.textContent = "▶ Пуск";
+  }
+  function go(n) {
+    i = Math.max(-1, Math.min(spec.steps.length - 1, n));
+    render();
+    if (i >= spec.steps.length - 1) stop();
+  }
+  playBtn.addEventListener("click", () => {
+    if (timer) { stop(); return; }
+    if (i >= spec.steps.length - 1) go(0);
+    playBtn.textContent = "⏸ Пауза";
+    timer = setInterval(() => {
+      if (i >= spec.steps.length - 1) { stop(); return; }
+      go(i + 1);
+    }, 2800);
+  });
+  root.querySelector('[data-act="step"]').addEventListener("click", () => { stop(); go(i + 1); });
+  root.querySelector('[data-act="back"]').addEventListener("click", () => { stop(); go(i - 1); });
+  root.querySelector('[data-act="reset"]').addEventListener("click", () => { stop(); go(-1); });
+  render();
+});
+</script>
+</body>
+</html>
