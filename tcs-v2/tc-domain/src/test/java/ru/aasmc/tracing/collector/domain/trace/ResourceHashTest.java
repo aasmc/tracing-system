@@ -15,13 +15,13 @@ class ResourceHashTest {
     private static final String SCHEMA_URL = "https://opentelemetry.io/schemas/1.37.0";
 
     @Test
-    @DisplayName("equal bytes and schema URL give the same hash, even from different arrays")
+    @DisplayName("равные байты и schema URL дают один хеш, даже из разных массивов")
     void given_equalInput_when_hashed_then_sameHash() {
         assertThat(ResourceHash.of(RESOURCE.clone(), SCHEMA_URL)).isEqualTo(ResourceHash.of(RESOURCE, SCHEMA_URL));
     }
 
     @Test
-    @DisplayName("the hash is the first 8 bytes of SHA-256 over the length-prefixed bytes and the schema URL")
+    @DisplayName("хеш — первые 8 байт SHA-256 от байтов с префиксом длины и schema URL")
     void given_input_when_hashed_then_documentedDigest() throws NoSuchAlgorithmException {
         MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
         sha256.update(ByteBuffer.allocate(4).putInt(RESOURCE.length).array());
@@ -33,7 +33,7 @@ class ResourceHashTest {
     }
 
     @Test
-    @DisplayName("a different schema URL or different bytes change the hash")
+    @DisplayName("другой schema URL или другие байты меняют хеш")
     void given_differentInput_when_hashed_then_differentHash() {
         ResourceHash hash = ResourceHash.of(RESOURCE, SCHEMA_URL);
 
@@ -43,7 +43,7 @@ class ResourceHashTest {
     }
 
     @Test
-    @DisplayName("moving bytes between the resource and the schema URL changes the hash")
+    @DisplayName("перенос байтов между ресурсом и schema URL меняет хеш")
     void given_sameConcatenation_when_hashed_then_differentHash() {
         assertThat(ResourceHash.of("ab".getBytes(StandardCharsets.UTF_8), "c"))
                 .isNotEqualTo(ResourceHash.of("a".getBytes(StandardCharsets.UTF_8), "bc"));

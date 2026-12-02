@@ -11,13 +11,13 @@ class StatusCodeTest {
 
     @ParameterizedTest
     @EnumSource(StatusCode.class)
-    @DisplayName("every status code round-trips through its OTLP code")
+    @DisplayName("каждый код статуса проходит туда-обратно через свой код OTLP")
     void given_statusCode_when_codeRoundTrip_then_sameStatusCode(StatusCode statusCode) {
         assertThat(StatusCode.fromCode(statusCode.code())).isEqualTo(statusCode);
     }
 
     @Test
-    @DisplayName("uses the OTLP codes")
+    @DisplayName("использует коды OTLP")
     void given_statusCodes_when_code_then_otlpCodes() {
         assertThat(StatusCode.UNSET.code()).isZero();
         assertThat(StatusCode.OK.code()).isEqualTo(1);
@@ -25,7 +25,7 @@ class StatusCodeTest {
     }
 
     @Test
-    @DisplayName("a code this version does not know is UNSET, so the span is still stored")
+    @DisplayName("неизвестный этой версии код статуса становится UNSET, и спан всё равно сохраняется")
     void given_unknownCode_when_fromCode_then_unset() {
         assertThat(StatusCode.fromCode(3)).isEqualTo(StatusCode.UNSET);
     }

@@ -29,7 +29,7 @@ class BusinessOperationTest {
             .toList();
 
     @Test
-    @DisplayName("operations with the same traces and correlations are equal, whatever the input order")
+    @DisplayName("операции с одинаковыми трейсами и корреляциями равны при любом порядке входа")
     void given_anyInputOrder_when_constructed_then_equal() {
         BusinessOperation expected =
                 new BusinessOperation(IDP_LOGIN, new TreeSet<>(Set.of(T1, T2, T3)), LINKING, false);
@@ -41,7 +41,8 @@ class BusinessOperationTest {
     }
 
     @Test
-    @DisplayName("traces are sorted by id; correlations by trace, span start, span, key and value")
+    @DisplayName(
+            "трейсы отсортированы по идентификатору; корреляции — по трейсу, началу спана, спану, ключу и значению")
     void given_operation_when_read_then_sorted() {
         Instant sameStart = Instant.parse("2026-11-28T09:15:02Z");
         Correlation later = new Correlation(T1, IdpScenario.T1_SPAN, "b", "1", sameStart.plusSeconds(1));
@@ -61,7 +62,7 @@ class BusinessOperationTest {
     }
 
     @Test
-    @DisplayName("the primary values are the distinct values of the primary key")
+    @DisplayName("первичные значения — различные значения первичного ключа")
     void given_operation_when_primaryValues_then_distinctPrimaryKeyValues() {
         BusinessOperation operation =
                 new BusinessOperation(IDP_LOGIN, new TreeSet<>(Set.of(T1, T2, T3)), LINKING, false);
@@ -70,7 +71,7 @@ class BusinessOperationTest {
     }
 
     @Test
-    @DisplayName("lists the correlations of one trace")
+    @DisplayName("перечисляет корреляции одного трейса")
     void given_operation_when_correlationsOf_then_onlyThatTrace() {
         BusinessOperation operation =
                 new BusinessOperation(IDP_LOGIN, new TreeSet<>(Set.of(T1, T2, T3)), LINKING, false);
@@ -80,7 +81,7 @@ class BusinessOperationTest {
     }
 
     @Test
-    @DisplayName("an operation without correlations is empty")
+    @DisplayName("операция без корреляций пуста")
     void given_noCorrelations_when_isEmpty_then_true() {
         assertThat(new BusinessOperation(IDP_LOGIN, new TreeSet<>(Set.of(T1)), List.of(), false).isEmpty())
                 .isTrue();
@@ -89,7 +90,7 @@ class BusinessOperationTest {
     }
 
     @Test
-    @DisplayName("traces and correlations cannot be changed")
+    @DisplayName("трейсы и корреляции изменить нельзя")
     void given_operation_when_collectionsChanged_then_rejected() {
         BusinessOperation operation = new BusinessOperation(IDP_LOGIN, new TreeSet<>(Set.of(T1)), LINKING, false);
 

@@ -20,7 +20,7 @@ class IndexedValuesTest {
     private static final int MAX_LENGTH = 256;
 
     @Test
-    @DisplayName("scalars have one canonical form each")
+    @DisplayName("у каждого скаляра одна каноническая форма")
     void given_scalars_when_indexed_then_canonicalForms() {
         assertThat(IndexedValues.of(new StringValue("as-777"), MAX_LENGTH)).containsExactly("as-777");
         assertThat(IndexedValues.of(new BoolValue(true), MAX_LENGTH)).containsExactly("true");
@@ -32,7 +32,7 @@ class IndexedValuesTest {
     }
 
     @Test
-    @DisplayName("an array gives the forms of its scalar elements in order; nested arrays and maps are skipped")
+    @DisplayName("массив даёт формы своих скалярных элементов по порядку; вложенные массивы и карты пропускаются")
     void given_array_when_indexed_then_scalarElementsOneLevel() {
         ArrayValue array = new ArrayValue(List.of(
                 new StringValue("a"),
@@ -45,7 +45,7 @@ class IndexedValuesTest {
     }
 
     @Test
-    @DisplayName("maps, bytes and empty values are not indexed")
+    @DisplayName("карты, байты и пустые значения не индексируются")
     void given_mapOrBytes_when_indexed_then_nothing() {
         assertThat(IndexedValues.of(
                         new KeyValueListValue(attributes().put("k", "v").build()), MAX_LENGTH))
@@ -57,7 +57,7 @@ class IndexedValuesTest {
     }
 
     @Test
-    @DisplayName("the length counts characters, so a character outside the basic plane counts once")
+    @DisplayName("длина считает символы, поэтому символ вне базовой плоскости считается один раз")
     void given_supplementaryCharacters_when_indexed_then_countedAsCharacters() {
         String threeEmoji = "\uD83D\uDE00\uD83D\uDE00\uD83D\uDE00";
 
@@ -66,7 +66,7 @@ class IndexedValuesTest {
     }
 
     @Test
-    @DisplayName("a form longer than the maximum length is dropped; one exactly that long is kept")
+    @DisplayName("форма длиннее предела отбрасывается; ровно предельная длина сохраняется")
     void given_longForms_when_indexed_then_tooLongDropped() {
         assertThat(IndexedValues.of(new StringValue("abcd"), 3)).isEmpty();
         assertThat(IndexedValues.of(new StringValue("abc"), 3)).containsExactly("abc");

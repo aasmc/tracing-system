@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 class SearchableKeysTest {
 
     @Test
-    @DisplayName("keys declared by the producer and configured keys are both searchable; others are not")
+    @DisplayName("ключи продюсера и настроенные ключи поисковые, остальные — нет")
     void given_declaredAndConfigured_when_of_then_union() {
         SearchableKeys keys =
                 SearchableKeys.of(List.of("user_id", "idp.auth_session_id"), List.of("tenant", "user_id"));
@@ -20,7 +20,7 @@ class SearchableKeysTest {
     }
 
     @Test
-    @DisplayName("either side may be empty")
+    @DisplayName("любая сторона может быть пустой")
     void given_emptyInputs_when_of_then_otherSideOrNothing() {
         assertThat(SearchableKeys.of(List.of(), List.of("tenant")).keys()).containsExactly("tenant");
         assertThat(SearchableKeys.of(List.of("user_id"), List.of()).keys()).containsExactly("user_id");

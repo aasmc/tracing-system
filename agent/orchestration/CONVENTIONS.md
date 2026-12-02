@@ -26,8 +26,15 @@ Violations of this file are review findings. It complements `CLAUDE.md` (KISS/DR
 - SQL lives only in the persistence adapters and the changelog/partition functions.
 - **`NamedParameterJdbcTemplate` only.** Raw `JdbcTemplate` / `JdbcOperations` is forbidden in production code.
 - **Named parameters only** (`:name`) — no `?` placeholders in SQL, and no bare `jdbc.execute(...)`: every statement goes through the named-parameter template with a parameter source.
+- **`queryForObject` returns nullable** — never rely on implicit unboxing of its result. Handle the null case explicitly: `Objects.requireNonNull(…, "message")` when the query must return a row, or `Optional.ofNullable`.
 - All timestamps UTC end to end; no reliance on JVM default time zone.
 - Batch writes are idempotent; every constraint violation a caller can hit is mapped to a typed exception, documented in Javadoc.
+
+## Code style
+
+- Multi-line strings (SQL, messages) are Java text blocks (`"""`), never `+` concatenation.
+- `@DisplayName` is written in **Russian**, plain language, no test ids (T11 unchanged otherwise).
+- Every non-obvious decision is documented where a reader will trip over it: schema decisions in the changelog, query mechanics in the adapter Javadoc.
 
 ## Language
 

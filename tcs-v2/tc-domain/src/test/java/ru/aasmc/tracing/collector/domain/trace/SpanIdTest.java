@@ -20,7 +20,7 @@ class SpanIdTest {
     private static final String HEX = "00f067aa0ba902b7";
 
     @Test
-    @DisplayName("reads OTLP's 8 bytes and prints them as 16 lowercase hex characters")
+    @DisplayName("читает 8 байт OTLP и печатает их 16 строчными hex-символами")
     void given_eightBytes_when_fromBytes_then_sameBitsAsHex() {
         SpanId id = SpanId.fromBytes(HexFormat.of().parseHex(HEX));
 
@@ -31,19 +31,19 @@ class SpanIdTest {
 
     @ParameterizedTest
     @ValueSource(ints = {0, 7, 9, 16})
-    @DisplayName("rejects bytes of any length but 8")
+    @DisplayName("отклоняет байты любой длины, кроме 8")
     void given_wrongByteCount_when_fromBytes_then_invalidSpanId(int length) {
         assertViolation(ViolationCode.INVALID_SPAN_ID, () -> SpanId.fromBytes(new byte[length]));
     }
 
     @Test
-    @DisplayName("rejects 8 zero bytes")
+    @DisplayName("отклоняет 8 нулевых байт")
     void given_zeroBytes_when_fromBytes_then_invalidSpanId() {
         assertViolation(ViolationCode.INVALID_SPAN_ID, () -> SpanId.fromBytes(new byte[8]));
     }
 
     @Test
-    @DisplayName("a missing array or text is a programming error")
+    @DisplayName("отсутствующий массив или текст — ошибка программиста")
     void given_null_when_readOrParsed_then_nullPointerException() {
         assertThatThrownBy(() -> SpanId.fromBytes(null)).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> SpanId.parentFromBytes(null)).isInstanceOf(NullPointerException.class);
@@ -51,21 +51,21 @@ class SpanIdTest {
     }
 
     @Test
-    @DisplayName("a root span's parent, sent as no bytes or as 8 zero bytes, is empty")
+    @DisplayName("родитель корневого спана — пустые или 8 нулевых байт — читается как отсутствующий")
     void given_emptyOrZeroParent_when_parentFromBytes_then_empty() {
         assertThat(SpanId.parentFromBytes(new byte[0])).isEmpty();
         assertThat(SpanId.parentFromBytes(new byte[8])).isEmpty();
     }
 
     @Test
-    @DisplayName("any other parent is read like a span id, so a broken one is rejected")
+    @DisplayName("любой другой родитель читается как идентификатор спана, поэтому битый отклоняется")
     void given_parentBytes_when_parentFromBytes_then_readLikeSpanId() {
         assertThat(SpanId.parentFromBytes(HexFormat.of().parseHex(HEX))).contains(DomainIds.spanId(HEX));
         assertViolation(ViolationCode.INVALID_SPAN_ID, () -> SpanId.parentFromBytes(new byte[3]));
     }
 
     @Test
-    @DisplayName("parses lower- and upper-case hex; ids from 8000000000000000 up are negative longs")
+    @DisplayName("разбирает hex обоих регистров; идентификаторы от 8000000000000000 — отрицательные long")
     void given_hexInEitherCase_when_parse_then_sameId() {
         assertThat(SpanId.parse(HEX)).isEqualTo(DomainIds.spanId(HEX));
         assertThat(SpanId.parse(HEX.toUpperCase(Locale.ROOT))).isEqualTo(DomainIds.spanId(HEX));
@@ -83,19 +83,19 @@ class SpanIdTest {
                 "+0f067aa0ba902b7",
                 "0000000000000000"
             })
-    @DisplayName("rejects a wrong length, a non-hex character and the zero id")
+    @DisplayName("отклоняет неверную длину, не-hex символ и нулевой идентификатор")
     void given_invalidHex_when_parse_then_invalidSpanId(String hex) {
         assertViolation(ViolationCode.INVALID_SPAN_ID, () -> SpanId.parse(hex));
     }
 
     @Test
-    @DisplayName("rejects zero when built from bits")
+    @DisplayName("отклоняет ноль при сборке из битов")
     void given_zero_when_constructed_then_invalidSpanId() {
         assertViolation(ViolationCode.INVALID_SPAN_ID, () -> new SpanId(0));
     }
 
     @Test
-    @DisplayName("orders ids as unsigned numbers")
+    @DisplayName("упорядочивает идентификаторы как беззнаковые числа")
     void given_ids_when_sorted_then_unsignedOrder() {
         List<SpanId> ascending =
                 List.of(new SpanId(1), new SpanId(Long.MAX_VALUE), new SpanId(Long.MIN_VALUE), new SpanId(-1));

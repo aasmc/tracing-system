@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
 import ru.aasmc.tracing.collector.testmodel.domain.DomainIds;
+import ru.aasmc.tracing.testinfra.TestRoles;
 
 @PersistenceIT
 class AttributeKeyRepositoryIT {
@@ -44,7 +45,7 @@ class AttributeKeyRepositoryIT {
     }
 
     @Test
-    @DisplayName("the keys seen are the distinct indexed keys, sorted, without the non-searchable ones")
+    @DisplayName("видимые ключи — различные проиндексированные ключи по порядку, без непоисковых")
     void given_indexedAndPlainAttributes_when_keysSeen_then_distinctSortedIndexedKeys() {
         TestRoles.asIngester();
         new TestPartitions(partitions).ensure(DAY, DAY.plus(Duration.ofHours(1)), WIDTH);

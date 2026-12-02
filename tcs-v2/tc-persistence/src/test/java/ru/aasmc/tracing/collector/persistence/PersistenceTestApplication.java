@@ -5,6 +5,7 @@ import com.zaxxer.hikari.HikariDataSource;
 import javax.sql.DataSource;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
+import ru.aasmc.tracing.testinfra.RoleSwitchingDataSource;
 import ru.aasmc.tracing.testinfra.TcContainers;
 
 /**

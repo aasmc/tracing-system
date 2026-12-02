@@ -31,14 +31,14 @@ class MutableClockIT {
     }
 
     @Test
-    @DisplayName("the context's Clock bean is the mutable test clock, in UTC")
+    @DisplayName("бин Clock контекста — изменяемые тестовые часы в UTC")
     void given_context_when_injectingClock_then_mutableClock() {
         assertThat(clock).isSameAs(mutableClock);
         assertThat(clock.getZone().getId()).isEqualTo("Z");
     }
 
     @Test
-    @DisplayName("setting and advancing the clock changes what production code observes, over real HTTP")
+    @DisplayName("установка и продвижение часов меняет то, что видит боевой код, через настоящий HTTP")
     void given_clockSetAndAdvanced_when_endpointReadsClock_then_seesTestTime() {
         Instant t0 = Instant.parse("2026-11-21T23:59:59Z");
         mutableClock.setInstant(t0);

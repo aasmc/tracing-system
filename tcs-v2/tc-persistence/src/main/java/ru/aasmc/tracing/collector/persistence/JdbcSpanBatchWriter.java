@@ -74,11 +74,12 @@ public class JdbcSpanBatchWriter implements SpanBatchWriter {
         }
         jdbc.update(
                 RESOURCE_UPSERT,
-                new MapSqlParameterSource()
-                        .addValue("hashes", JdbcArrays.of("bigint", mapped(rows, ResourceRow::hash)))
-                        .addValue("seenAt", JdbcArrays.of("timestamptz", mapped(rows, row -> at(row.seenAt()))))
-                        .addValue("schemaUrls", JdbcArrays.of("text", mapped(rows, ResourceRow::schemaUrl)))
-                        .addValue("attributes", JdbcArrays.of("text", mapped(rows, ResourceRow::attributesJson))));
+                new Columns<>(rows)
+                        .add("hashes", "bigint", ResourceRow::hash)
+                        .add("seenAt", "timestamptz", row -> at(row.seenAt()))
+                        .add("schemaUrls", "text", ResourceRow::schemaUrl)
+                        .add("attributes", "text", ResourceRow::attributesJson)
+                        .parameters());
     }
 
     private void insertSpans(List<SpanRow> rows) {
@@ -87,28 +88,29 @@ public class JdbcSpanBatchWriter implements SpanBatchWriter {
         }
         jdbc.update(
                 SPAN_INSERT,
-                new MapSqlParameterSource()
-                        .addValue("receivedAt", JdbcArrays.of("timestamptz", mapped(rows, row -> at(row.receivedAt()))))
-                        .addValue("startTime", JdbcArrays.of("timestamptz", mapped(rows, row -> at(row.startTime()))))
-                        .addValue("spanId", JdbcArrays.of("bigint", mapped(rows, SpanRow::spanId)))
-                        .addValue("durationNs", JdbcArrays.of("bigint", mapped(rows, SpanRow::durationNanos)))
-                        .addValue("parentSpanId", JdbcArrays.of("bigint", mapped(rows, SpanRow::parentSpanId)))
-                        .addValue("resourceHash", JdbcArrays.of("bigint", mapped(rows, SpanRow::resourceHash)))
-                        .addValue("traceId", JdbcArrays.of("uuid", mapped(rows, SpanRow::traceId)))
-                        .addValue("flags", JdbcArrays.of("int", mapped(rows, SpanRow::flags)))
-                        .addValue("kind", JdbcArrays.of("smallint", mapped(rows, SpanRow::kind)))
-                        .addValue("statusCode", JdbcArrays.of("smallint", mapped(rows, SpanRow::statusCode)))
-                        .addValue("serviceName", JdbcArrays.of("text", mapped(rows, SpanRow::serviceName)))
-                        .addValue("name", JdbcArrays.of("text", mapped(rows, SpanRow::name)))
-                        .addValue("scopeName", JdbcArrays.of("text", mapped(rows, SpanRow::scopeName)))
-                        .addValue("scopeVersion", JdbcArrays.of("text", mapped(rows, SpanRow::scopeVersion)))
-                        .addValue("statusMessage", JdbcArrays.of("text", mapped(rows, SpanRow::statusMessage)))
-                        .addValue("traceState", JdbcArrays.of("text", mapped(rows, SpanRow::traceState)))
-                        .addValue("droppedCounts", JdbcArrays.of("text", mapped(rows, SpanRow::droppedCountsJson)))
-                        .addValue("scopeAttributes", JdbcArrays.of("text", mapped(rows, SpanRow::scopeAttributesJson)))
-                        .addValue("attributes", JdbcArrays.of("text", mapped(rows, SpanRow::attributesJson)))
-                        .addValue("events", JdbcArrays.of("text", mapped(rows, SpanRow::eventsJson)))
-                        .addValue("links", JdbcArrays.of("text", mapped(rows, SpanRow::linksJson))));
+                new Columns<>(rows)
+                        .add("receivedAt", "timestamptz", row -> at(row.receivedAt()))
+                        .add("startTime", "timestamptz", row -> at(row.startTime()))
+                        .add("spanId", "bigint", SpanRow::spanId)
+                        .add("durationNs", "bigint", SpanRow::durationNanos)
+                        .add("parentSpanId", "bigint", SpanRow::parentSpanId)
+                        .add("resourceHash", "bigint", SpanRow::resourceHash)
+                        .add("traceId", "uuid", SpanRow::traceId)
+                        .add("flags", "int", SpanRow::flags)
+                        .add("kind", "smallint", SpanRow::kind)
+                        .add("statusCode", "smallint", SpanRow::statusCode)
+                        .add("serviceName", "text", SpanRow::serviceName)
+                        .add("name", "text", SpanRow::name)
+                        .add("scopeName", "text", SpanRow::scopeName)
+                        .add("scopeVersion", "text", SpanRow::scopeVersion)
+                        .add("statusMessage", "text", SpanRow::statusMessage)
+                        .add("traceState", "text", SpanRow::traceState)
+                        .add("droppedCounts", "text", SpanRow::droppedCountsJson)
+                        .add("scopeAttributes", "text", SpanRow::scopeAttributesJson)
+                        .add("attributes", "text", SpanRow::attributesJson)
+                        .add("events", "text", SpanRow::eventsJson)
+                        .add("links", "text", SpanRow::linksJson)
+                        .parameters());
     }
 
     private void insertAttributes(List<AttributeRow> rows) {
@@ -117,13 +119,34 @@ public class JdbcSpanBatchWriter implements SpanBatchWriter {
         }
         jdbc.update(
                 ATTRIBUTE_INSERT,
-                new MapSqlParameterSource()
-                        .addValue("receivedAt", JdbcArrays.of("timestamptz", mapped(rows, row -> at(row.receivedAt()))))
-                        .addValue("startTime", JdbcArrays.of("timestamptz", mapped(rows, row -> at(row.startTime()))))
-                        .addValue("spanId", JdbcArrays.of("bigint", mapped(rows, AttributeRow::spanId)))
-                        .addValue("traceId", JdbcArrays.of("uuid", mapped(rows, AttributeRow::traceId)))
-                        .addValue("key", JdbcArrays.of("text", mapped(rows, AttributeRow::key)))
-                        .addValue("value", JdbcArrays.of("text", mapped(rows, AttributeRow::value))));
+                new Columns<>(rows)
+                        .add("receivedAt", "timestamptz", row -> at(row.receivedAt()))
+                        .add("startTime", "timestamptz", row -> at(row.startTime()))
+                        .add("spanId", "bigint", AttributeRow::spanId)
+                        .add("traceId", "uuid", AttributeRow::traceId)
+                        .add("key", "text", AttributeRow::key)
+                        .add("value", "text", AttributeRow::value)
+                        .parameters());
+    }
+
+    /** Именованные массивы-колонки одного оператора: по одному {@code add} на колонку списка {@code unnest}. */
+    private static final class Columns<T> {
+
+        private final List<T> rows;
+        private final MapSqlParameterSource parameters = new MapSqlParameterSource();
+
+        Columns(List<T> rows) {
+            this.rows = rows;
+        }
+
+        Columns<T> add(String name, String elementType, Function<T, ?> column) {
+            parameters.addValue(name, JdbcArrays.of(elementType, mapped(rows, column)));
+            return this;
+        }
+
+        MapSqlParameterSource parameters() {
+            return parameters;
+        }
     }
 
     /**

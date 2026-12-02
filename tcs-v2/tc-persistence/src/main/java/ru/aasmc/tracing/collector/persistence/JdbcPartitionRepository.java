@@ -4,6 +4,7 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -41,34 +42,39 @@ public class JdbcPartitionRepository implements PartitionRepository {
     public boolean tryLock() {
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException(
-                    "tryLock must run inside a transaction: the advisory lock is transaction-scoped and would be"
-                            + " released as soon as the statement commits");
+                    "tryLock must run inside a transaction: the advisory lock is transaction-scoped");
         }
         return Boolean.TRUE.equals(jdbc.queryForObject(TRY_LOCK, Map.of("key", LOCK_KEY), Boolean.class));
     }
 
     @Override
     public int ensure(Instant from, Instant until, Duration width) {
-        return jdbc.queryForObject(
-                ENSURE,
-                Map.of(
-                        "from", Timestamp.from(from),
-                        "until", Timestamp.from(until),
-                        "widthSeconds", seconds(width)),
-                Integer.class);
+        return Objects.requireNonNull(
+                jdbc.queryForObject(
+                        ENSURE,
+                        Map.of(
+                                "from", Timestamp.from(from),
+                                "until", Timestamp.from(until),
+                                "widthSeconds", seconds(width)),
+                        Integer.class),
+                "ensure_partitions returned no row");
     }
 
     @Override
     public int dropEndingBefore(Instant bound, Duration lockTimeout) {
-        return jdbc.queryForObject(
-                DROP,
-                Map.of("bound", Timestamp.from(bound), "lockTimeoutSeconds", seconds(lockTimeout)),
-                Integer.class);
+        return Objects.requireNonNull(
+                jdbc.queryForObject(
+                        DROP,
+                        Map.of("bound", Timestamp.from(bound), "lockTimeoutSeconds", seconds(lockTimeout)),
+                        Integer.class),
+                "drop_partitions_ending_before returned no row");
     }
 
     @Override
     public int deleteResourcesLastSeenBefore(Instant bound) {
-        return jdbc.queryForObject(DELETE_RESOURCES, Map.of("bound", Timestamp.from(bound)), Integer.class);
+        return Objects.requireNonNull(
+                jdbc.queryForObject(DELETE_RESOURCES, Map.of("bound", Timestamp.from(bound)), Integer.class),
+                "delete_resources_last_seen_before returned no row");
     }
 
     @Override

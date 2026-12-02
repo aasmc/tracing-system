@@ -19,6 +19,7 @@ import ru.aasmc.tracing.collector.domain.trace.SpanWithService;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 import ru.aasmc.tracing.collector.persistence.AttributeRow;
 import ru.aasmc.tracing.collector.persistence.IngestBatch;
+import ru.aasmc.tracing.collector.persistence.OtlpJson;
 import ru.aasmc.tracing.collector.persistence.ResourceRow;
 import ru.aasmc.tracing.collector.persistence.SpanRow;
 

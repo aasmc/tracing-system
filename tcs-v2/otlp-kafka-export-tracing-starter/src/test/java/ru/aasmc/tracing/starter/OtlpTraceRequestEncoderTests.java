@@ -37,7 +37,7 @@ class OtlpTraceRequestEncoderTests {
     private static final HexFormat HEX = HexFormat.of();
 
     @Test
-    @DisplayName("every field of a span survives encoding as an OTLP export request")
+    @DisplayName("каждое поле спана переживает кодирование в запрос экспорта OTLP")
     void given_spanWithEveryField_when_encoded_then_decodedRequestEqualsInput() throws Exception {
         ExportTraceServiceRequest request = ExportTraceServiceRequest.parseFrom(
                 OtlpTraceRequestEncoder.encode(List.of(SpanDataFixtures.rootSpanWithEveryField())));
@@ -106,7 +106,7 @@ class OtlpTraceRequestEncoderTests {
     }
 
     @Test
-    @DisplayName("spans are grouped by resource and, within a resource, by instrumentation scope")
+    @DisplayName("спаны группируются по ресурсу, а внутри ресурса — по области видимости")
     void given_spansOfTwoResourcesAndTwoScopes_when_encoded_then_groupedByResourceThenScope() throws Exception {
         SpanData root = SpanDataFixtures.rootSpanWithEveryField();
         SpanData child = SpanDataFixtures.span(
@@ -135,7 +135,7 @@ class OtlpTraceRequestEncoderTests {
     }
 
     @Test
-    @DisplayName("no spans encode as an empty export request")
+    @DisplayName("отсутствие спанов кодируется пустым запросом экспорта")
     void given_noSpans_when_encoded_then_emptyRequest() throws Exception {
         byte[] bytes = OtlpTraceRequestEncoder.encode(List.of());
 

@@ -15,7 +15,7 @@ class QueryApiApplicationIT {
     JdbcTemplate jdbc;
 
     @Test
-    @DisplayName("the application starts with its production configuration and reaches PostgreSQL")
+    @DisplayName("приложение стартует с боевой конфигурацией и подключается к PostgreSQL")
     void given_productionConfiguration_when_contextStarts_then_databaseConnected() {
         assertThat(jdbc.queryForObject("SELECT current_database()", String.class))
                 .isEqualTo(TcContainers.DATABASE);

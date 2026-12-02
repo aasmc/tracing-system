@@ -11,13 +11,13 @@ class SpanKindTest {
 
     @ParameterizedTest
     @EnumSource(SpanKind.class)
-    @DisplayName("every kind round-trips through its OTLP code")
+    @DisplayName("каждый вид проходит туда-обратно через свой код OTLP")
     void given_kind_when_codeRoundTrip_then_sameKind(SpanKind kind) {
         assertThat(SpanKind.fromCode(kind.code())).isEqualTo(kind);
     }
 
     @Test
-    @DisplayName("uses the OTLP codes")
+    @DisplayName("использует коды OTLP")
     void given_kinds_when_code_then_otlpCodes() {
         assertThat(SpanKind.UNSPECIFIED.code()).isZero();
         assertThat(SpanKind.SERVER.code()).isEqualTo(2);
@@ -25,7 +25,7 @@ class SpanKindTest {
     }
 
     @Test
-    @DisplayName("a code this version does not know is UNSPECIFIED, so the span is still stored")
+    @DisplayName("неизвестный этой версии код вида становится UNSPECIFIED, и спан всё равно сохраняется")
     void given_unknownCode_when_fromCode_then_unspecified() {
         assertThat(SpanKind.fromCode(6)).isEqualTo(SpanKind.UNSPECIFIED);
         assertThat(SpanKind.fromCode(-1)).isEqualTo(SpanKind.UNSPECIFIED);

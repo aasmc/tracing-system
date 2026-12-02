@@ -1,4 +1,4 @@
-package ru.aasmc.tracing.collector.testmodel.db;
+package ru.aasmc.tracing.collector.persistence;
 
 import java.time.format.DateTimeFormatter;
 import java.util.Base64;
@@ -10,10 +10,10 @@ import ru.aasmc.tracing.collector.domain.trace.SpanEvent;
 import ru.aasmc.tracing.collector.domain.trace.SpanLink;
 
 /**
- * Кодирует доменные значения в JSON, который хранится в {@code jsonb}-колонках таблицы спанов, чтобы тесты
- * строили строки и ожидаемые значения без JSON-библиотеки. Значения атрибутов сохраняют свои типы JSON: целые —
- * целыми числами, double — числами с дробной частью или экспонентой, {@code NaN} и бесконечности — строками,
- * массивы байт — как {@code {"$bytes": "<base64>"}}, а значение OTLP без установленного поля — как {@code null}.
+ * Кодирует доменные значения в JSON, который хранится в {@code jsonb}-колонках таблицы спанов. Значения
+ * атрибутов сохраняют свои типы JSON: целые — целыми числами, double — числами с дробной частью или экспонентой,
+ * {@code NaN} и бесконечности — строками, массивы байт — как {@code {"$bytes": "<base64>"}}, а значение OTLP без
+ * установленного поля — как {@code null}. Энкодер без JSON-библиотеки: формы зафиксированы тестами кодировок.
  */
 public final class OtlpJson {
 

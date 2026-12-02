@@ -30,6 +30,7 @@ import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
 import ru.aasmc.tracing.testinfra.JdbcProbe;
 import ru.aasmc.tracing.testinfra.LiquibaseMigrations;
 import ru.aasmc.tracing.testinfra.TcContainers;
+import ru.aasmc.tracing.testinfra.TestRoles;
 
 /**
  * Каждый тест работает в своём дне (а для удаления — в своём месяце далёкого прошлого), чтобы партиции общей
@@ -66,7 +67,7 @@ class PartitionRepositoryIT {
     }
 
     @Test
-    @DisplayName("ensure creates aligned partitions for both tables up to the bound, records them, and is idempotent")
+    @DisplayName("ensure создаёт выровненные партиции обеих таблиц до границы, записывает их и идемпотентен")
     void given_noPartitions_when_ensure_then_bothTablesCoveredAndRecorded() {
         Instant day = Instant.parse("2031-03-01T00:00:00Z");
         int missing = missingPartitions(day, 4);
@@ -91,7 +92,7 @@ class PartitionRepositoryIT {
     }
 
     @Test
-    @DisplayName("ensure after a width change keeps the covered ranges and continues without overlap")
+    @DisplayName("ensure после смены ширины сохраняет покрытые диапазоны и продолжает без пересечений")
     void given_partitionsOfAnOlderWidth_when_ensureWithNewWidth_then_noOverlap() {
         Instant day = Instant.parse("2031-03-02T00:00:00Z");
         testPartitions().ensure(day, day.plus(Duration.ofMinutes(30)), WIDTH);
@@ -118,7 +119,7 @@ class PartitionRepositoryIT {
     }
 
     @Test
-    @DisplayName("ensure recreates a partition whose table was dropped by hand")
+    @DisplayName("ensure пересоздаёт партицию, чья таблица удалена вручную")
     void given_partitionDroppedByHand_when_ensure_then_rangeCreatedAgain() {
         Instant day = Instant.parse("2031-03-03T00:00:00Z");
         testPartitions().ensure(day, day.plus(Duration.ofMinutes(20)), WIDTH);
@@ -137,7 +138,7 @@ class PartitionRepositoryIT {
     }
 
     @Test
-    @DisplayName("ensure fills a gap between existing partitions without overlapping the neighbours")
+    @DisplayName("ensure заполняет разрыв между партициями, не пересекая соседей")
     void given_gapBetweenPartitions_when_ensure_then_gapFilledWithoutOverlap() {
         Instant day = Instant.parse("2031-03-04T00:00:00Z");
         testPartitions().ensure(day, day.plus(Duration.ofMinutes(10)), WIDTH);
@@ -155,7 +156,7 @@ class PartitionRepositoryIT {
     }
 
     @Test
-    @DisplayName("ensure completes while another transaction reads the parent and holds an open insert")
+    @DisplayName("ensure завершается, пока другая транзакция читает родителя и держит открытую вставку")
     void given_openReadAndInsertOnParent_when_ensure_then_completes() throws Exception {
         Instant day = Instant.parse("2031-03-05T00:00:00Z");
         testPartitions().ensure(day, day.plus(Duration.ofMinutes(10)), WIDTH);
@@ -185,7 +186,7 @@ class PartitionRepositoryIT {
     }
 
     @Test
-    @DisplayName("dropEndingBefore drops exactly the partitions ending at or before the bound and returns the count")
+    @DisplayName("dropEndingBefore удаляет ровно партиции, заканчивающиеся не позже границы, и возвращает их число")
     void given_partitionsAroundTheBound_when_drop_then_onlyOlderDropped() {
         Instant month = Instant.parse("2020-01-01T00:00:00Z");
         testPartitions().ensure(month, month.plus(Duration.ofMinutes(30)), WIDTH);
@@ -202,7 +203,7 @@ class PartitionRepositoryIT {
     }
 
     @Test
-    @DisplayName("dropEndingBefore gives up with 55P03 within the lock timeout when the parent is locked")
+    @DisplayName("dropEndingBefore сдаётся с 55P03 по таймауту блокировки, когда родитель заблокирован")
     void given_parentLocked_when_drop_then_lockTimeoutError() throws Exception {
         Instant month = Instant.parse("2020-02-01T00:00:00Z");
         testPartitions().ensure(month, month.plus(Duration.ofMinutes(20)), WIDTH);
@@ -232,7 +233,7 @@ class PartitionRepositoryIT {
     }
 
     @Test
-    @DisplayName("two instances trying the maintenance lock at the same time: exactly one gets it")
+    @DisplayName("два экземпляра берут блокировку обслуживания одновременно: получает ровно один")
     void given_oneInstanceHoldsTheLock_when_anotherTries_then_onlyTheHolderLocks() throws Exception {
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
         CountDownLatch held = new CountDownLatch(1);
@@ -265,7 +266,7 @@ class PartitionRepositoryIT {
     }
 
     @Test
-    @DisplayName("deleteResourcesLastSeenBefore deletes only resources last seen before the bound")
+    @DisplayName("deleteResourcesLastSeenBefore удаляет только ресурсы, виденные раньше границы")
     void given_oldAndNewResources_when_delete_then_onlyOldRemoved() {
         long oldHash = -20200101000001L;
         long newHash = -20200101000002L;
@@ -286,7 +287,7 @@ class PartitionRepositoryIT {
     }
 
     @Test
-    @DisplayName("analyzeTables as the ingester role leaves planner statistics for the parents and every partition")
+    @DisplayName("analyzeTables под ролью ingester'а оставляет статистику планировщика для родителей и каждой партиции")
     void given_partitionsWithRows_when_analyzeAsIngester_then_statisticsExist() throws Exception {
         Instant day = Instant.parse("2031-03-06T00:00:00Z");
         testPartitions().ensure(day, day.plus(Duration.ofMinutes(10)), WIDTH);
@@ -340,7 +341,7 @@ class PartitionRepositoryIT {
     }
 
     @Test
-    @DisplayName("tryLock outside a transaction fails fast instead of releasing the lock at once")
+    @DisplayName("tryLock вне транзакции падает сразу вместо немедленного освобождения блокировки")
     void given_noTransaction_when_tryLock_then_illegalState() {
         assertThatThrownBy(() -> partitions.tryLock())
                 .isInstanceOf(IllegalStateException.class)
@@ -348,7 +349,7 @@ class PartitionRepositoryIT {
     }
 
     @Test
-    @DisplayName("coveredUntil is the instant up to which both parents have partitions")
+    @DisplayName("coveredUntil — момент, до которого у обоих родителей есть партиции")
     void given_partitions_when_coveredUntil_then_smallerOfThePerParentMaxima() {
         Instant day = Instant.parse("2031-03-07T00:00:00Z");
         testPartitions().ensure(day, day.plus(Duration.ofMinutes(20)), WIDTH);

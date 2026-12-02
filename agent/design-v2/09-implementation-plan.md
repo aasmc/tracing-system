@@ -244,13 +244,13 @@ Results and deviations are in §10.1. The spike was a throw-away Maven project o
 
 ### 5.1 Step a — API
 
-- [ ] **3a-1** `tc-ingester`: `OtlpRecordDecoder`, `IngestBatchBuilder`, `ResourceWriteCache`, `IngestService`, `DeadLetterPublisher` (interface level), `IngesterProperties`.
-- [ ] **3a-2** `tc-query-api`: `TraceAssembler`, `AttributeSearch` (+ `SearchCriteria`, `Cursor`), `BusinessOperationService`, `BusinessOperationProperties`, `QueryProperties`.
+- [x] **3a-1** `tc-ingester`: `OtlpRecordDecoder`, `IngestBatchBuilder`, `ResourceWriteCache`, `IngestService`, `DeadLetterPublisher` (interface level), `IngesterProperties`.
+- [x] **3a-2** `tc-query-api`: `TraceAssembler`, `AttributeSearch` (+ `SearchCriteria`, `Cursor`), `BusinessOperationService`, `BusinessOperationProperties`, `QueryProperties`.
 
 ### 5.2 Step b — Test model
 
-- [ ] **3b-1** `OtlpRecords`: builds Kafka records (`ConsumerRecord<String, byte[]>`) from the starter's real encoder output (Phase S), with headers and timestamps; golden files for one IdP record per service, regenerated when the starter version changes (a diff fails the build).
-- [ ] **3b-2** Invalid record factory: garbage bytes, v1 JSON, 15-byte trace id, zero span id, `end < start`.
+- [x] **3b-1** `OtlpRecords`: builds Kafka records (`ConsumerRecord<String, byte[]>`) from the starter's real encoder output (Phase S), with headers and timestamps; golden files for one IdP record per service, regenerated when the starter version changes (a diff fails the build).
+- [x] **3b-2** Invalid record factory: garbage bytes, v1 JSON, 15-byte trace id, zero span id, `end < start`.
 
 ### 5.3 Step c — Tests (red)
 
@@ -271,8 +271,8 @@ Results and deviations are in §10.1. The spike was a throw-away Maven project o
 
 ### 5.4 Steps d, e
 
-- [ ] **3d-1** Ingester services (A-01…A-07). **3d-2** Query services (A-08…A-12).
-- [ ] **3e-1** Gate.
+- [x] **3d-1** Ingester services (A-01…A-07). **3d-2** Query services (A-08…A-12).
+- [x] **3e-1** Gate.
 
 ---
 
@@ -447,3 +447,25 @@ Results and deviations are in §10.1. The spike was a throw-away Maven project o
 6. **Language/JDBC rules (user).** All comments/Javadoc in Russian; `NamedParameterJdbcTemplate` with named parameters only — both added to `agent/orchestration/CONVENTIONS.md` and CLAUDE.md, applied to the whole reactor.
 
 **Deferred.** T12 ArchUnit rule "DDL only in changelogs and the partition functions" (substance holds; the only DDL in Java is a test fixture). SQLSTATE 57014 (statement timeout) is exercised in Phase 5 (`QueryTimeoutIT`), P0001 (non-positive width) has no caller.
+
+### 10.5 Phase 3 (2026-12-02)
+
+**As built.**
+
+- **tc-ingester.** `OtlpRecordDecoder` (OTLP protobuf parsing, whole-record rejection with `RejectionReason`, µs truncation), `IngestBatchBuilder` (resource hash over raw bytes, searchable keys = headers ∪ configured, caps, in-batch dedup), `ResourceWriteCache` (record-time staleness, after-commit recording via transaction synchronization, retention-window eviction), `IngestService` (`@Transactional` batch flow: expired skip+count, future/poison → DLQ before any write, DLQ outage fails the batch), `PartitionMaintainer` (`runOnce()`: advisory-locked ensure → drop → cleanup+analyze, each in its own transaction). `IngestResult` carries `expired`/`deadLettered` counts for the Phase-4 metrics. Test model: golden records encoded by the starter's real `KafkaSpanExporter` (committed `golden/*.bin`, build-failing diff via `IdpGoldenRecordsTest`), `InvalidRecords` factory (incl. null value/header tombstones), `RecordingDeadLetterPublisher`.
+- **tc-query-api.** `TraceAssemblerImpl`, `AttributeSearchImpl` (criteria parsing with clamping warnings, opaque base64url cursor, empty-page short-circuit for fully-expired ranges), `BusinessOperationServiceImpl` (domain `OperationLinker` over `TraceAttributeLinks`), `QueryTransactions` (read-only tx with transaction-scoped `statement_timeout` via `set_config`, SQLSTATE 57014 → `QueryTimeoutException`), validated `BusinessOperationProperties`/`QueryProperties`/`RetentionSettings`. ITs run under the production roles (`tc_query` reads, `tc_ingester` fixtures) via `TestRoles`/`RoleSwitchingDataSource` (moved to tc-test-infra).
+- **Shared.** `OtlpJson` promoted to tc-persistence main (the storage JSON encoding, used by both the writer and the ingester).
+- **Tests.** 25 ingester ITs + 2 golden tests (A-01…A-07), 36 query ITs (A-08…A-12 + coverage tests); 295 tests in the reactor, all green. Coverage gates (`jacoco:check` 0.85/0.75) added to both modules: ingester 98.1 %/85.1 %, query-api 97.9 %/85.1 %.
+- **Doc deviations ("Deviation (Phase 3)").** 03 §3.10: `runOnce()` shape, `recordOnCommit`, scheduling/metrics deferred to Phase 4. 03 §4.4: `empty` attribute type; per-transaction statement timeout; query-side `tcs.retention.window`; nullable operation start/end; a fully-expired valid range returns an empty page with the clamp warning instead of a 400.
+
+**Review addendum (subagent review + acceptance, fixed before hand-over).**
+
+1. **Poison-record hole (critical).** A null record value or null header value escaped the rejection path as an NPE and would have wedged the consumer partition (deterministic failure on every retry, never reaching the DLQ). Both are now explicit rejections/skips, covered by `InvalidRecords` entries and A-01/A-04.
+2. **Unbounded cache.** `ResourceWriteCache` never evicted; entries older than the retention window are now swept on commit (eviction test included after a report/verify discrepancy was caught at acceptance).
+3. **Misleading error.** A valid range entirely before the retention window returned `INVALID_TIME_RANGE` describing input the client never sent; now an empty page with the clamp warning (deviation note in 03 §4.4).
+4. **Smaller fixes.** `IngestResult` expired/deadLettered counts (Phase-4 metrics need them), `NO_TIMESTAMP` explicit branch, rejection mapped by violation code, `Indexing`/`Retention` validation, single hash computation per resource group, `GoldenFiles` regeneration guard against CWD-relative stray writes, A-04 asserts DLQ details.
+5. **Conventions sweep (user rules).** `requireNonNull` on nullable `queryForObject` returns; text blocks instead of `+` concatenation; all `@DisplayName` in Russian (251 translated); `Columns` helper in the span writer for readability. Recorded in `agent/orchestration/CONVENTIONS.md`.
+
+**Accepted rule-letter deviations.** `IdpGoldenRecordsTest` is a plain JUnit test in tc-ingester (in-memory byte comparison needs no context; T13's spirit). `BusinessOperationPropertiesIT`/`QueryPropertiesIT` use `ApplicationContextRunner` because a start-up failure cannot be observed from a running context.
+
+**Deferred to Phase 4.** Kafka listener/container, real `DeadLetterPublisher`, `@Scheduled` maintainer + start-up ordering, metrics from `IngestResult`, moving `IngesterTestConfiguration` wiring into main config, T12 ArchUnit ingest/query separation rule (currently enforced by module boundaries).

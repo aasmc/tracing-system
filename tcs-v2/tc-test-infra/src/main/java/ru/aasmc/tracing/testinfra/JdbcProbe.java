@@ -55,17 +55,19 @@ public final class JdbcProbe {
 
     /** Строки индекса атрибутов трейсов с данным идентификатором трейса, упорядоченные по ключу и значению. */
     public List<Map<String, Object>> attributeRows(UUID traceId) {
-        return jdbc.queryForList(
-                "SELECT received_at, start_time, span_id, trace_id, key, value FROM tc.trace_attribute"
-                        + " WHERE trace_id = ? ORDER BY key, value",
-                traceId);
+        return jdbc.queryForList("""
+                SELECT received_at, start_time, span_id, trace_id, key, value FROM tc.trace_attribute
+                WHERE trace_id = ? ORDER BY key, value
+                """, traceId);
     }
 
     /** Партиции таблицы данных, записанные в {@code tc.data_partition}, от старых к новым. */
     public List<Partition> partitions(String parent) {
         return jdbc.query(
-                "SELECT partition_name, lower_bound, upper_bound FROM tc.data_partition WHERE parent_table = ?"
-                        + " ORDER BY lower_bound",
+                """
+                SELECT partition_name, lower_bound, upper_bound FROM tc.data_partition
+                WHERE parent_table = ? ORDER BY lower_bound
+                """,
                 (row, index) -> new Partition(
                         row.getString("partition_name"),
                         row.getTimestamp("lower_bound").toInstant(),
@@ -75,10 +77,10 @@ public final class JdbcProbe {
 
     /** Строка {@code tc.resource} с данным хешем или {@code null}, если её нет. */
     public Map<String, Object> resource(long hash) {
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT resource_hash, first_seen_at, last_seen_at, schema_url, attributes FROM tc.resource"
-                        + " WHERE resource_hash = ?",
-                hash);
+        List<Map<String, Object>> rows = jdbc.queryForList("""
+                SELECT resource_hash, first_seen_at, last_seen_at, schema_url, attributes
+                FROM tc.resource WHERE resource_hash = ?
+                """, hash);
         return rows.isEmpty() ? null : rows.getFirst();
     }
 

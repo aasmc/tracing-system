@@ -23,6 +23,7 @@ import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
 import ru.aasmc.tracing.collector.testmodel.domain.AttributesBuilder;
 import ru.aasmc.tracing.collector.testmodel.domain.DomainIds;
 import ru.aasmc.tracing.testinfra.JdbcProbe;
+import ru.aasmc.tracing.testinfra.TestRoles;
 
 /**
  * Кодировки хранения идентификаторов и значений атрибутов.
@@ -60,7 +61,8 @@ class EncodingsIT {
     }
 
     @Test
-    @DisplayName("a trace id with the high bit set round-trips through uuid, a span id through a negative bigint")
+    @DisplayName(
+            "идентификатор трейса со старшим битом проходит через uuid, идентификатор спана — через отрицательный bigint")
     void given_highBitIds_when_written_then_uuidAndSignedBigintRoundTrip() {
         write();
 
@@ -78,7 +80,7 @@ class EncodingsIT {
     }
 
     @Test
-    @DisplayName("int and double attribute values keep their distinct JSON forms, int64 extremes stay exact")
+    @DisplayName("целые и double значения атрибутов сохраняют разные JSON-формы, крайние int64 остаются точными")
     void given_numberAttributes_when_written_then_jsonNumberFormsSurvive() {
         write();
         UUID traceUuid = TRACE_ID.toUuid();
@@ -99,7 +101,7 @@ class EncodingsIT {
     }
 
     @Test
-    @DisplayName("an empty attribute value is stored as JSON null, a link without flags has no flags member")
+    @DisplayName("пустое значение атрибута хранится как JSON null, у ссылки без флагов нет члена flags")
     void given_emptyValueAndLink_when_written_then_settledJsonForms() {
         write();
         UUID traceUuid = TRACE_ID.toUuid();

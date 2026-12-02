@@ -10,7 +10,7 @@ import ru.aasmc.tracing.collector.domain.attribute.Attributes;
 class ResourceTest {
 
     @Test
-    @DisplayName("the service name is the service.name attribute")
+    @DisplayName("имя сервиса — атрибут service.name")
     void given_serviceNameAttribute_when_serviceName_then_itsValue() {
         Resource resource = new Resource(
                 attributes()
@@ -23,7 +23,7 @@ class ResourceTest {
     }
 
     @Test
-    @DisplayName("without a usable service.name the service is unknown_service")
+    @DisplayName("без пригодного service.name сервис — unknown_service")
     void given_noUsableServiceName_when_serviceName_then_unknownService() {
         assertThat(new Resource(Attributes.empty(), "").serviceName()).isEqualTo("unknown_service");
         assertThat(new Resource(attributes().put("service.name", "").build(), "").serviceName())

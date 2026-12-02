@@ -22,6 +22,7 @@ import ru.aasmc.tracing.collector.domain.trace.TraceId;
 import ru.aasmc.tracing.collector.domain.trace.TraceSummary;
 import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
 import ru.aasmc.tracing.collector.testmodel.domain.DomainIds;
+import ru.aasmc.tracing.testinfra.TestRoles;
 
 @PersistenceIT
 class TraceSummaryRepositoryIT {
@@ -51,7 +52,7 @@ class TraceSummaryRepositoryIT {
     }
 
     @Test
-    @DisplayName("summaries computed in the database equal the domain summary of the same spans, partial traces too")
+    @DisplayName("сводки, вычисленные в базе, равны доменным для тех же спанов, включая частичные трейсы")
     void given_fullAndPartialTraces_when_summaries_then_equalDomainSummaries() {
         TestRoles.asIngester();
         new TestPartitions(partitions).ensure(DAY, DAY.plus(Duration.ofHours(1)), WIDTH);
@@ -113,7 +114,7 @@ class TraceSummaryRepositoryIT {
     }
 
     @Test
-    @DisplayName("between parentless spans starting together, the smaller unsigned span id is the root")
+    @DisplayName("среди безродительских спанов с одним временем начала корень — с меньшим беззнаковым идентификатором")
     void given_parentlessSpansTiedOnStart_when_summaries_then_unsignedSpanIdTieBreak() {
         Instant day = Instant.parse("2035-02-01T00:00:00Z");
         TestRoles.asIngester();

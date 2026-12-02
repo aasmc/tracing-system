@@ -28,7 +28,7 @@ class PersistenceArchitectureTest {
             .importPackages("ru.aasmc.tracing.collector.persistence");
 
     @Test
-    @DisplayName("no field is an Optional and no method takes an Optional parameter")
+    @DisplayName("ни одно поле не Optional и ни один метод не принимает Optional параметром")
     void given_mainCode_when_analysed_then_optionalOnlyAsReturnType() {
         noFields()
                 .should()
@@ -42,7 +42,8 @@ class PersistenceArchitectureTest {
     }
 
     @Test
-    @DisplayName("main code never uses raw JdbcTemplate or JdbcOperations, only the named-parameter template")
+    @DisplayName(
+            "основной код не использует сырые JdbcTemplate и JdbcOperations — только шаблон с именованными параметрами")
     void given_mainCode_when_analysed_then_noRawJdbcTemplate() {
         noFields()
                 .should()

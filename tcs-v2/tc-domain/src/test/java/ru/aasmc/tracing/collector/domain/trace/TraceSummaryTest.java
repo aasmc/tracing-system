@@ -49,7 +49,7 @@ class TraceSummaryTest {
             new SpanWithService("idp-auth-service", AUDIT));
 
     @Test
-    @DisplayName("summarises root, time bounds, counts and services of a complete trace")
+    @DisplayName("сводит корень, границы времени, счётчики и сервисы полного трейса")
     void given_completeTrace_when_summarised_then_rootBoundsCountsServices() {
         TraceSummary summary = TraceSummary.of(TRACE);
 
@@ -65,7 +65,7 @@ class TraceSummaryTest {
     }
 
     @Test
-    @DisplayName("gives the same summary for every order of the spans")
+    @DisplayName("даёт одну и ту же сводку при любом порядке спанов")
     void given_anyOrder_when_summarised_then_sameSummary() {
         TraceSummary expected = TraceSummary.of(TRACE);
 
@@ -74,7 +74,7 @@ class TraceSummaryTest {
     }
 
     @Test
-    @DisplayName("without its root, the earliest span stands in and the root is marked as not found")
+    @DisplayName("без корня его заменяет самый ранний спан, и корень помечается ненайденным")
     void given_partialTrace_when_summarised_then_earliestSpanStandsIn() {
         TraceSummary summary = TraceSummary.of(
                 List.of(new SpanWithService("idp-auth-service", AUDIT), new SpanWithService("idp-auth-service", AUTH)));
@@ -86,7 +86,7 @@ class TraceSummaryTest {
     }
 
     @Test
-    @DisplayName("of several spans without a parent, the earliest is the root")
+    @DisplayName("из нескольких спанов без родителя корень — самый ранний")
     void given_severalParentlessSpans_when_summarised_then_earliestIsRoot() {
         Span lateOrphan = aSpan().traceId(ROOT.traceId())
                 .spanId("0000000000000001")
@@ -101,7 +101,7 @@ class TraceSummaryTest {
     }
 
     @Test
-    @DisplayName("between roots starting at the same time, the smaller unsigned span id wins")
+    @DisplayName("среди корней с одним временем начала побеждает меньший беззнаковый идентификатор спана")
     void given_rootsStartingTogether_when_summarised_then_smallerUnsignedSpanIdWins() {
         Span high = aSpan().spanId("ffffffffffffffff").name("high").start(START).build();
         Span low = aSpan().spanId("0000000000000002").name("low").start(START).build();
@@ -112,7 +112,7 @@ class TraceSummaryTest {
     }
 
     @Test
-    @DisplayName("rejects no spans and spans of several traces")
+    @DisplayName("отклоняет пустой список спанов и спаны разных трейсов")
     void given_noSpansOrMixedTraces_when_summarised_then_invalidTraceSummary() {
         Span otherTrace = aSpan().traceId(DomainIds.traceId("4bf92f3577b34da6a3ce929d0e0e4736"))
                 .build();
@@ -124,7 +124,7 @@ class TraceSummaryTest {
     }
 
     @Test
-    @DisplayName("the service names cannot be changed")
+    @DisplayName("имена сервисов изменить нельзя")
     void given_summary_when_serviceNamesChanged_then_rejected() {
         assertThatThrownBy(() -> TraceSummary.of(TRACE).serviceNames().add("x"))
                 .isInstanceOf(UnsupportedOperationException.class);

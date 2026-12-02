@@ -1,0 +1,5 @@
+tc:
+  test:
+    postgres:
+      # datasource регистрирует QueryApiTestDataSourceConfiguration, чтобы соединения принимали роль TestRoles
+      service-connection: false

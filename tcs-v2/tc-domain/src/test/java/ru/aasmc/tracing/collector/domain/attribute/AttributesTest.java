@@ -13,7 +13,7 @@ import ru.aasmc.tracing.collector.domain.attribute.AttributeValue.StringValue;
 class AttributesTest {
 
     @Test
-    @DisplayName("keeps the producer's order and is a copy that cannot change")
+    @DisplayName("хранит порядок продюсера и является неизменяемой копией")
     void given_orderedMap_when_built_then_orderKeptAndCopied() {
         SequencedMap<String, AttributeValue> values = new LinkedHashMap<>();
         values.put("z", new StringValue("last-alphabetically"));
@@ -28,7 +28,7 @@ class AttributesTest {
     }
 
     @Test
-    @DisplayName("looks a value up by key")
+    @DisplayName("находит значение по ключу")
     void given_attributes_when_get_then_valueOrEmpty() {
         SequencedMap<String, AttributeValue> values = new LinkedHashMap<>();
         values.put("user_id", new StringValue("u-42"));
@@ -40,7 +40,7 @@ class AttributesTest {
     }
 
     @Test
-    @DisplayName("rejects null keys and values")
+    @DisplayName("отклоняет null-ключи и значения")
     void given_nullKeyOrValue_when_built_then_rejected() {
         SequencedMap<String, AttributeValue> nullKey = new LinkedHashMap<>();
         nullKey.put(null, new IntValue(1));

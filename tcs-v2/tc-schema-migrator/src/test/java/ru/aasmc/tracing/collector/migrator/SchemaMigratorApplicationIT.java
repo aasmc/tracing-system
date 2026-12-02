@@ -18,7 +18,7 @@ class SchemaMigratorApplicationIT {
     JdbcTemplate jdbc;
 
     @Test
-    @DisplayName("the migrator runs the master changelog in schema tc, logged in as tc_migrator acting as tc_owner")
+    @DisplayName("мигратор применяет главный чейнджлог в схеме tc, входя как tc_migrator и действуя как tc_owner")
     void given_productionConfiguration_when_contextStarts_then_liquibaseRanAsOwner() {
         assertThat(liquibase.getChangeLog()).isEqualTo("classpath:db/changelog/db.changelog-master.yaml");
         assertThat(liquibase.getDefaultSchema()).isEqualTo("tc");

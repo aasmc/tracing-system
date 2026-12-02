@@ -4,9 +4,10 @@ Last updated: 2026-12-02 (orchestrator session 1)
 
 ## Position
 
-- **Current phase:** Phase 2 — Data: ACCEPTED by work-acceptance-reviewer (2026-12-02). Plan §4 checkboxes ticked, §10.4 written.
-- **Pending before commit:** translation sweep of pre-Phase-2 modules to Russian comments (agent-6 running).
-- **Next task packet after commit:** Phase 3 — Application (3a-1 ingester services API, 3a-2 query services API).
+- **Current phase:** Phase 3 — Application: ACCEPTED (2026-12-02, acceptor agent-11). Plan §5 ticked, §10.5 written.
+- **Previous phases:** 0, S, 1, 2 — done and committed.
+- **Next task packet:** Phase 4 — Messaging and scheduling (4a-1 Kafka config/listener/scheduler, 4b-1 KafkaProbe/KafkaTopicsFixture, then M-01…M-08).
+- **Knowledge base:** `docs/knowledge-base/index.html` built by agent-9 (skill `.agents/skills/tcs-knowledge-base`); refresh after each accepted phase.
 
 ## Baseline verification (2026-12-02)
 
@@ -26,4 +27,8 @@ Last updated: 2026-12-02 (orchestrator session 1)
 
 | Agent | Type | Layer/task | Status |
 |---|---|---|---|
-| agent-0 | coder | Phase 2 implementer (steps a–e) | 2a done; signature decisions recorded in `reports/2a.md` (coveredUntil → Optional, SearchCursor/TraceMatch/SpanMatch nested records, criteria reuse domain KeyValue) |
+| agent-0 | coder | ingester-side implementer (Phases 2–3) | Phase 3 done; standing implementer |
+| agent-7 | coder | query-api implementer (Phase 3) | Phase 3 done; standing implementer |
+| agent-9 | coder | knowledge-base agent | v1 built; resume for post-phase refreshes |
+| agent-10 | reviewer | Phase 3 review | APPROVE after fixes |
+| agent-11 | acceptor | Phase 3 gate | ACCEPT |

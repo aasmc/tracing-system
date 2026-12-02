@@ -31,7 +31,7 @@ class OtlpKafkaTracingAutoConfigurationTests {
             .withPropertyValues("tcs.tracing.kafka.bootstrap-servers=" + UNREACHABLE_BROKER);
 
     @Test
-    @DisplayName("the exporter and the advisor are registered; producer settings bind to tcs.tracing.kafka")
+    @DisplayName("экспортёр и advisor зарегистрированы; настройки продюсера привязываются к tcs.tracing.kafka")
     void given_defaults_when_contextStarts_then_exporterAdvisorAndProducerSettings() {
         contextRunner
                 .withPropertyValues(
@@ -55,7 +55,7 @@ class OtlpKafkaTracingAutoConfigurationTests {
     }
 
     @Test
-    @DisplayName("the metadata wait while the broker is unreachable can be configured")
+    @DisplayName("ожидание метаданных при недоступном брокере настраивается")
     void given_maxBlockConfigured_when_contextStarts_then_configuredValueUsed() {
         contextRunner
                 .withPropertyValues("tcs.tracing.kafka.producer.properties[max.block.ms]=1000")
@@ -66,7 +66,7 @@ class OtlpKafkaTracingAutoConfigurationTests {
     }
 
     @Test
-    @DisplayName("configured keys and baggage tag fields are searchable from the start")
+    @DisplayName("настроенные ключи и поля baggage с самого старта поисковые")
     void given_configuredKeysAndBaggageTagFields_when_contextStarts_then_allSearchable() {
         contextRunner
                 .withPropertyValues(
@@ -83,7 +83,7 @@ class OtlpKafkaTracingAutoConfigurationTests {
     }
 
     @Test
-    @DisplayName("with export disabled there is no exporter, but annotations still set attributes")
+    @DisplayName("с выключенным экспортом экспортёра нет, но аннотации всё равно ставят атрибуты")
     void given_exportDisabled_when_contextStarts_then_noExporterButAdvisorAndKeys() {
         contextRunner.withPropertyValues("tcs.tracing.enabled=false").run(context -> {
             assertThat(context).doesNotHaveBean(KafkaSpanExporter.class);
@@ -93,7 +93,7 @@ class OtlpKafkaTracingAutoConfigurationTests {
     }
 
     @Test
-    @DisplayName("beans defined by the application win over the starter's")
+    @DisplayName("бины приложения побеждают бины стартера")
     void given_userBeans_when_contextStarts_then_starterBacksOff() {
         contextRunner.withUserConfiguration(UserBeans.class).run(context -> {
             assertThat(context.getBean(SearchableAttributeKeys.class)).isSameAs(UserBeans.KEYS);
@@ -103,7 +103,7 @@ class OtlpKafkaTracingAutoConfigurationTests {
     }
 
     @Test
-    @DisplayName("Spring Boot's batch span processor feeds the exporter: a finished span becomes a Kafka record")
+    @DisplayName("пакетный процессор спанов Spring Boot питает экспортёр: завершённый спан становится записью Kafka")
     void given_bootTracingAutoConfiguration_when_spanEnds_then_exportedThroughBootsProcessor() {
         RecordingKafkaTemplate kafka = RecordingKafkaTemplate.create();
         new ApplicationContextRunner()

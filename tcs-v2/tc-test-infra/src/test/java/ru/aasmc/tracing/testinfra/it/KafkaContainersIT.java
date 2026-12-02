@@ -33,7 +33,7 @@ class KafkaContainersIT {
     KafkaAdmin kafkaAdmin;
 
     @Test
-    @DisplayName("the cluster is reachable with its fixed id, and the context points at it")
+    @DisplayName("кластер доступен со своим фиксированным id, и контекст указывает на него")
     void given_cluster_when_describing_then_reachableAndContextConnected() throws Exception {
         assertThat(clusterId(TcContainers.kafka().getBootstrapServers())).isEqualTo(TcContainers.TCS_CLUSTER_ID);
         assertThat(kafkaAdmin.getConfigurationProperties().get(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG))
@@ -42,7 +42,7 @@ class KafkaContainersIT {
     }
 
     @Test
-    @DisplayName("topic auto-creation is disabled: producing to an unknown topic fails and creates nothing")
+    @DisplayName("автосоздание топиков выключено: запись в неизвестный топик падает и ничего не создаёт")
     void given_autoCreateDisabled_when_producingToUnknownTopic_then_failsAndNoTopic() {
         String unknown = TestIds.topic("unknown");
         KafkaProbe probe = KafkaProbe.tcs();
@@ -60,7 +60,7 @@ class KafkaContainersIT {
 
     @Test
     @DisplayName(
-            "KafkaTopicsFixture creates the standard topics idempotently; KafkaProbe round-trips a record with headers")
+            "KafkaTopicsFixture идемпотентно создаёт стандартные топики; KafkaProbe гоняет запись с заголовками туда-обратно")
     void given_fixture_when_creatingTopics_then_topicsExistAndRecordsRoundTrip() {
         KafkaTopicsFixture.tcs().createStandardTopics().createStandardTopics(); // идемпотентно
         String topic = TestIds.topic("round-trip");

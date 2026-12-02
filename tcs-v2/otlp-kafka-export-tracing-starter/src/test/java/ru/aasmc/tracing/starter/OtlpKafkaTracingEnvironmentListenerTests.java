@@ -16,7 +16,7 @@ class OtlpKafkaTracingEnvironmentListenerTests {
     private final OtlpKafkaTracingEnvironmentListener listener = new OtlpKafkaTracingEnvironmentListener();
 
     @Test
-    @DisplayName("while the starter exports, Boot's OTLP export is off and every trace is sampled by default")
+    @DisplayName("пока экспортирует стартер, OTLP-экспорт Boot выключен, и по умолчанию сэмплируются все трейсы")
     void given_exportEnabled_when_environmentPrepared_then_bootExportOffAndFullSampling() {
         StandardEnvironment environment = environment(Map.of());
 
@@ -29,7 +29,7 @@ class OtlpKafkaTracingEnvironmentListenerTests {
     }
 
     @Test
-    @DisplayName("explicit application properties win over the starter's defaults")
+    @DisplayName("явные свойства приложения побеждают умолчания стартера")
     void given_explicitBootProperties_when_environmentPrepared_then_explicitValuesKept() {
         StandardEnvironment environment = environment(Map.of(
                 "management.tracing.export.otlp.enabled", "true", "management.tracing.sampling.probability", "0.5"));
@@ -43,7 +43,7 @@ class OtlpKafkaTracingEnvironmentListenerTests {
     }
 
     @Test
-    @DisplayName("with the starter's export disabled, Boot's configuration is left alone")
+    @DisplayName("с выключенным экспортом стартера конфигурация Boot не трогается")
     void given_exportDisabled_when_environmentPrepared_then_nothingAdded() {
         StandardEnvironment environment = environment(Map.of("tcs.tracing.enabled", "false"));
 
@@ -56,7 +56,7 @@ class OtlpKafkaTracingEnvironmentListenerTests {
     }
 
     @Test
-    @DisplayName("the defaults are added once even if the event is published again")
+    @DisplayName("умолчания добавляются один раз, даже если событие опубликовано повторно")
     void given_eventTwice_when_environmentPrepared_then_onePropertySource() {
         StandardEnvironment environment = environment(Map.of());
 

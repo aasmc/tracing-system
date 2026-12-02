@@ -47,7 +47,7 @@ class OperationLinkerTest {
 
     @ParameterizedTest(name = "from {0}")
     @MethodSource("idpStarts")
-    @DisplayName("finds all three traces of the IdP login from any of its values or traces")
+    @DisplayName("находит все три трейса входа IdP из любого его значения или трейса")
     void given_idpLogin_when_linkedFromAnyStart_then_allThreeTraces(String name, WalkStart start) {
         BusinessOperation operation = linker(IdpScenario.allStored()).link(IDP_LOGIN, start);
 
@@ -57,7 +57,7 @@ class OperationLinkerTest {
     }
 
     @Test
-    @DisplayName("the result does not depend on the order in which the lookup returns rows")
+    @DisplayName("результат не зависит от порядка строк, возвращаемых поиском")
     void given_shuffledLookups_when_linked_then_sameOperation() {
         BusinessOperation expected = idpLogin(IdpScenario.allStored(), T1, T2, T3);
 
@@ -75,7 +75,7 @@ class OperationLinkerTest {
     }
 
     @Test
-    @DisplayName("while the second-factor trace is not stored yet, each side finds only its own traces")
+    @DisplayName("пока трейс второго фактора не сохранён, каждая сторона находит только свои трейсы")
     void given_t3StoredBeforeT2_when_linked_then_onlyReachableTraces() {
         OperationLinker linker = linker(IdpScenario.t3BeforeT2());
 
@@ -88,7 +88,7 @@ class OperationLinkerTest {
     }
 
     @Test
-    @DisplayName("after the first-factor trace expired, the rest is still linked and keeps the session id")
+    @DisplayName("после истечения трейса первого фактора остальные всё ещё связаны и хранят идентификатор сессии")
     void given_t1Expired_when_linkedFromT3_then_t2AndT3WithSessionId() {
         BusinessOperation operation = linker(IdpScenario.t1Expired()).link(IDP_LOGIN, new WalkStart.FromTrace(T3));
 
@@ -97,7 +97,7 @@ class OperationLinkerTest {
     }
 
     @Test
-    @DisplayName("follows only the definition's keys, even when other searchable values are shared")
+    @DisplayName("преследует только ключи определения, даже когда другие поисковые значения общие")
     void given_sharedValuesOfOtherKeys_when_linked_then_notFollowed() {
         BusinessOperationDefinition sessionOnly =
                 new BusinessOperationDefinition("idp.session", "", List.of(SESSION_KEY));
@@ -110,7 +110,7 @@ class OperationLinkerTest {
     }
 
     @Test
-    @DisplayName("two definitions never mix, even when they share a key")
+    @DisplayName("два определения никогда не смешиваются, даже с общим ключом")
     void given_twoDefinitionsSharingAKey_when_linked_then_eachFollowsOnlyItsOwnKeys() {
         BusinessOperationDefinition sessions = new BusinessOperationDefinition("sessions", "", List.of(SESSION_KEY));
         BusinessOperationDefinition codes =
@@ -124,7 +124,7 @@ class OperationLinkerTest {
     }
 
     @Test
-    @DisplayName("a cycle of shared values ends once every trace is known")
+    @DisplayName("цикл общих значений завершается, когда все трейсы уже известны")
     void given_cycle_when_linked_then_terminatesWithAllTraces() {
         BusinessOperationDefinition definition = new BusinessOperationDefinition("cycle", "", List.of("a", "b"));
         List<Correlation> rows = List.of(
@@ -142,7 +142,7 @@ class OperationLinkerTest {
     }
 
     @Test
-    @DisplayName("a value shared by too many traces stops at the trace limit and marks the operation truncated")
+    @DisplayName("значение, общее для слишком многих трейсов, упирается в лимит трейсов, и операция обрезается")
     void given_hubValue_when_linked_then_truncatedAtMaxTraces() {
         BusinessOperationDefinition definition = new BusinessOperationDefinition("client", "", List.of("client_id"));
         List<Correlation> rows = IntStream.rangeClosed(1, 10)
@@ -169,7 +169,7 @@ class OperationLinkerTest {
     }
 
     @Test
-    @DisplayName("a chain longer than the round limit stops there and marks the operation truncated")
+    @DisplayName("цепочка длиннее лимита раундов обрывается на нём, и операция помечается обрезанной")
     void given_longChain_when_linkedWithFewRounds_then_truncatedAtMaxRounds() {
         BusinessOperationDefinition definition = new BusinessOperationDefinition("chain", "", List.of("k"));
         List<Correlation> rows = new ArrayList<>();
@@ -191,7 +191,7 @@ class OperationLinkerTest {
     }
 
     @Test
-    @DisplayName("the round limit allows the same walk whether it starts from a trace or from a value")
+    @DisplayName("лимит раундов даёт один и тот же обход из трейса и из значения")
     void given_twoRounds_when_linkedFromTraceOrValue_then_sameOperation() {
         OperationLinker linker =
                 new OperationLinker(new InMemoryCorrelationLookup(IdpScenario.allStored()), new WalkLimits(200, 2));
@@ -203,7 +203,7 @@ class OperationLinkerTest {
     }
 
     @Test
-    @DisplayName("a walk that found everything within the round limit is not truncated")
+    @DisplayName("обход, нашедший всё в пределах лимита раундов, не обрезан")
     void given_singleTraceWithTwoValues_when_linkedWithOneRound_then_notTruncated() {
         BusinessOperationDefinition definition = new BusinessOperationDefinition("pair", "", List.of("a", "b"));
         List<Correlation> rows = List.of(row(1, "a", "1"), row(1, "b", "2"));
@@ -216,7 +216,7 @@ class OperationLinkerTest {
     }
 
     @Test
-    @DisplayName("rejects a starting value whose key is not one of the definition's keys")
+    @DisplayName("отклоняет стартовое значение с ключом не из определения")
     void given_foreignKey_when_linked_then_keyNotInDefinition() {
         assertViolation(
                 ViolationCode.KEY_NOT_IN_DEFINITION,
@@ -225,7 +225,7 @@ class OperationLinkerTest {
     }
 
     @Test
-    @DisplayName("a trace without values of the definition, or a value no trace has, gives an empty operation")
+    @DisplayName("трейс без значений определения или значение, которого нет ни у одного трейса, дают пустую операцию")
     void given_nothingToFollow_when_linked_then_emptyOperation() {
         OperationLinker linker = linker(IdpScenario.allStored());
 
@@ -241,7 +241,7 @@ class OperationLinkerTest {
     }
 
     @Test
-    @DisplayName("each round asks only about values and traces not seen before")
+    @DisplayName("каждый раунд спрашивает только о новых значениях и трейсах")
     void given_idpLogin_when_linked_then_eachLookupOnlyForNewValuesAndTraces() {
         InMemoryCorrelationLookup fromValue = new InMemoryCorrelationLookup(IdpScenario.allStored());
         InMemoryCorrelationLookup fromTrace = new InMemoryCorrelationLookup(IdpScenario.allStored());
@@ -256,7 +256,7 @@ class OperationLinkerTest {
     }
 
     @Test
-    @DisplayName("a missing definition or start is a programming error and asks the lookup nothing")
+    @DisplayName("отсутствующее определение или старт — ошибка программиста, и поиск при этом не вызывается")
     void given_nulls_when_linked_then_nullPointerExceptionBeforeAnyLookup() {
         InMemoryCorrelationLookup lookup = new InMemoryCorrelationLookup(IdpScenario.allStored());
         OperationLinker linker = new OperationLinker(lookup, LIMITS);

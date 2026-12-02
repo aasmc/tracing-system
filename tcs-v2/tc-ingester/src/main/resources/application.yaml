@@ -5,3 +5,22 @@ spring:
     hikari:
       # каждое соединение TCS работает в UTC; опция JDBC URL не побеждает зону JVM по умолчанию
       connection-init-sql: SET TIME ZONE 'UTC'
+tcs:
+  ingest:
+    topic: otlp-traces
+    dead-letter-topic: otlp-traces.dlq
+    dead-letter-send-timeout: 10s
+    retry-max-interval: 30s
+    future-timestamp-tolerance: 5m
+  indexing:
+    additional-keys: []
+    max-value-length: 256
+    max-values-per-span: 64
+  retention:
+    window: 1h
+    partition-width: 10m
+    partitions-ahead: 30m
+    drop-grace: 1m
+    drop-lock-timeout: 2s
+    maintenance-interval: 1m
+    resource-refresh-interval: 10m

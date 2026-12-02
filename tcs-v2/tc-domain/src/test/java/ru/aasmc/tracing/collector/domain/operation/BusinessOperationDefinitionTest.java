@@ -19,7 +19,7 @@ class BusinessOperationDefinitionTest {
     private static final List<String> KEYS = List.of("idp.auth_session_id", "oauth.authorization_code");
 
     @Test
-    @DisplayName("the first key is the primary key; the keys are an immutable copy")
+    @DisplayName("первый ключ — первичный; ключи — неизменяемая копия")
     void given_keys_when_constructed_then_firstIsPrimaryAndCopied() {
         List<String> keys = new ArrayList<>(KEYS);
         BusinessOperationDefinition definition = new BusinessOperationDefinition("idp.login", "login", keys);
@@ -32,7 +32,7 @@ class BusinessOperationDefinitionTest {
     }
 
     @Test
-    @DisplayName("knows its keys")
+    @DisplayName("знает свои ключи")
     void given_definition_when_hasKey_then_onlyItsKeys() {
         BusinessOperationDefinition definition = new BusinessOperationDefinition("idp.login", "", KEYS);
 
@@ -41,7 +41,7 @@ class BusinessOperationDefinitionTest {
     }
 
     @Test
-    @DisplayName("a missing name, description, key list or key is a programming error")
+    @DisplayName("отсутствующее имя, описание, список ключей или ключ — ошибка программиста")
     void given_nulls_when_constructed_then_nullPointerException() {
         assertThatThrownBy(() -> new BusinessOperationDefinition(null, "", KEYS))
                 .isInstanceOf(NullPointerException.class);
@@ -56,14 +56,14 @@ class BusinessOperationDefinitionTest {
     @ParameterizedTest
     @EmptySource
     @ValueSource(strings = {" ", "\t"})
-    @DisplayName("rejects a blank name")
+    @DisplayName("отклоняет пустое имя")
     void given_blankName_when_constructed_then_invalidDefinition(String name) {
         assertViolation(
                 ViolationCode.INVALID_OPERATION_DEFINITION, () -> new BusinessOperationDefinition(name, "", KEYS));
     }
 
     @Test
-    @DisplayName("rejects an empty key list, blank keys and repeated keys")
+    @DisplayName("отклоняет пустой список ключей, пустые и повторные ключи")
     void given_badKeys_when_constructed_then_invalidDefinition() {
         assertViolation(
                 ViolationCode.INVALID_OPERATION_DEFINITION, () -> new BusinessOperationDefinition("op", "", List.of()));

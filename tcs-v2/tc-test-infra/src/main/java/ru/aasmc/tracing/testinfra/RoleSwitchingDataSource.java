@@ -1,4 +1,4 @@
-package ru.aasmc.tracing.collector.persistence;
+package ru.aasmc.tracing.testinfra;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -10,9 +10,9 @@ import org.springframework.jdbc.datasource.DelegatingDataSource;
  * Принимает роль {@link TestRoles} текущего потока на каждом выданном соединении, поэтому соединения из пула
  * никогда не проносят роль одного теста в другой; без роли сессионная роль сбрасывается на пользователя входа.
  */
-final class RoleSwitchingDataSource extends DelegatingDataSource {
+public final class RoleSwitchingDataSource extends DelegatingDataSource {
 
-    RoleSwitchingDataSource(DataSource target) {
+    public RoleSwitchingDataSource(DataSource target) {
         super(target);
     }
 

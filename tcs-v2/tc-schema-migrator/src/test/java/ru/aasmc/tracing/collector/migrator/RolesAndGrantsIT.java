@@ -22,7 +22,7 @@ class RolesAndGrantsIT {
     private final JdbcProbe probe = JdbcProbe.superuser();
 
     @Test
-    @DisplayName("the ingester may insert data and run the four functions, but not read spans or delete resources")
+    @DisplayName("ingester может вставлять данные и вызывать четыре функции, но не читать спаны и не удалять ресурсы")
     void given_migratedSchema_when_checkingIngester_then_writeAndFunctionGrantsOnly() {
         assertSchemaExists();
 
@@ -54,7 +54,7 @@ class RolesAndGrantsIT {
     }
 
     @Test
-    @DisplayName("the query role may only select, and PUBLIC has no table or function privileges at all")
+    @DisplayName("роль запросов может только читать, а у PUBLIC нет прав на таблицы и функции вовсе")
     void given_migratedSchema_when_checkingQueryAndPublic_then_readOnlyAndNothingPublic() {
         assertSchemaExists();
 

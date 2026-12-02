@@ -28,7 +28,7 @@ class RetentionWindowTest {
     private static final Instant NOW = Instant.parse("2026-11-28T10:47:00Z");
 
     @Test
-    @DisplayName("the expiry boundary is the start of the partition containing now minus the window")
+    @DisplayName("граница истечения — начало партиции, содержащей текущий момент минус окно")
     void given_now_when_expiryBoundary_then_startOfPartitionOfNowMinusWindow() {
         assertThat(DEFAULTS.expiryBoundary(NOW)).isEqualTo(Instant.parse("2026-11-28T09:40:00Z"));
         assertThat(DEFAULTS.expiryBoundary(Instant.parse("2026-11-28T10:40:00Z")))
@@ -38,7 +38,7 @@ class RetentionWindowTest {
     }
 
     @Test
-    @DisplayName("partition bounds count from 2000-01-01T00:00Z, also for widths that do not divide an hour")
+    @DisplayName("границы партиций отсчитываются от 2000-01-01T00:00Z, в том числе для ширин, не делящих час")
     void given_widthNotDividingAnHour_when_expiryBoundary_then_alignedToGridOrigin() {
         Duration width = Duration.ofMinutes(7);
         RetentionWindow window = new RetentionWindow(WINDOW, width, AHEAD, GRACE, TOLERANCE);
@@ -49,7 +49,7 @@ class RetentionWindowTest {
     }
 
     @Test
-    @DisplayName("records received before the expiry boundary are expired; from the boundary on they are kept")
+    @DisplayName("записи, принятые до границы истечения, просрочены; с границы — хранятся")
     void given_receivedTimes_when_isExpired_then_beforeBoundaryOnly() {
         Instant boundary = DEFAULTS.expiryBoundary(NOW);
 
@@ -59,7 +59,8 @@ class RetentionWindowTest {
     }
 
     @Test
-    @DisplayName("a received time up to the tolerance after now is accepted; later is too far in the future")
+    @DisplayName(
+            "время приёма в пределах допуска после текущего момента принимается; дальше — слишком далеко в будущем")
     void given_futureReceivedTimes_when_isTooFarInFuture_then_beyondToleranceOnly() {
         assertThat(DEFAULTS.isTooFarInFuture(NOW.plus(TOLERANCE), NOW)).isFalse();
         assertThat(DEFAULTS.isTooFarInFuture(NOW.plus(TOLERANCE).plusNanos(1), NOW))
@@ -67,7 +68,7 @@ class RetentionWindowTest {
     }
 
     @Test
-    @DisplayName("partitions may be dropped once they ended window plus grace ago, but never after the expiry boundary")
+    @DisplayName("партиции удаляются, когда закончились окно плюс запас назад, но никогда позже границы истечения")
     void given_now_when_dropBoundary_then_windowPlusGraceAgoCappedAtExpiryBoundary() {
         RetentionWindow longGrace = new RetentionWindow(WINDOW, WIDTH, AHEAD, Duration.ofMinutes(15), TOLERANCE);
 
@@ -76,13 +77,13 @@ class RetentionWindowTest {
     }
 
     @Test
-    @DisplayName("partitions must exist up to now plus the configured lead")
+    @DisplayName("партиции должны существовать до текущего момента плюс настроенный запас")
     void given_now_when_coverUntil_then_nowPlusAhead() {
         assertThat(DEFAULTS.coverUntil(NOW)).isEqualTo(Instant.parse("2026-11-28T11:17:00Z"));
     }
 
     @Test
-    @DisplayName("for any now and configuration, every droppable partition ends at or before the expiry boundary")
+    @DisplayName("при любом текущем моменте и настройке каждая удаляемая партиция кончается не позже границы истечения")
     void given_manyNowsAndConfigurations_when_droppablePartitionCompared_then_notAfterExpiryBoundary() {
         Random random = new Random(20261128);
         List<Duration> widths = List.of(
@@ -118,7 +119,7 @@ class RetentionWindowTest {
     }
 
     @Test
-    @DisplayName("a partition created with an earlier width is not dropped while it still accepts records")
+    @DisplayName("партиция, созданная с прежней шириной, не удаляется, пока принимает записи")
     void given_partitionOfEarlierWidth_when_dropBoundary_then_notDroppableWhileAccepting() {
         Instant partitionEnd = Instant.parse("2026-11-28T09:43:00Z");
         Instant receivedInIt = Instant.parse("2026-11-28T09:41:00Z");
@@ -128,14 +129,14 @@ class RetentionWindowTest {
     }
 
     @Test
-    @DisplayName("before the grid origin, bounds are floored, not rounded towards the origin")
+    @DisplayName("до начала сетки границы округляются вниз, а не к началу")
     void given_nowBeforeGridOrigin_when_expiryBoundary_then_floored() {
         assertThat(DEFAULTS.expiryBoundary(Instant.parse("1999-12-31T23:55:00Z")))
                 .isEqualTo(Instant.parse("1999-12-31T22:50:00Z"));
     }
 
     @Test
-    @DisplayName("a zero drop grace is allowed")
+    @DisplayName("нулевой запас перед удалением допустим")
     void given_zeroGrace_when_constructed_then_accepted() {
         RetentionWindow window = new RetentionWindow(WINDOW, WIDTH, AHEAD, Duration.ZERO, TOLERANCE);
         Instant onGrid = Instant.parse("2026-11-28T10:40:00Z");
@@ -166,7 +167,7 @@ class RetentionWindowTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("invalidConfigurations")
-    @DisplayName("rejects invalid configurations")
+    @DisplayName("отклоняет неверные конфигурации")
     void given_invalidConfiguration_when_constructed_then_invalidRetentionWindow(String name, Duration[] values) {
         assertViolation(
                 ViolationCode.INVALID_RETENTION_WINDOW,
@@ -174,7 +175,7 @@ class RetentionWindowTest {
     }
 
     @Test
-    @DisplayName("rejects a missing duration")
+    @DisplayName("отклоняет отсутствующую длительность")
     void given_nullDuration_when_constructed_then_rejected() {
         assertThatThrownBy(() -> new RetentionWindow(WINDOW, null, AHEAD, GRACE, TOLERANCE))
                 .isInstanceOf(NullPointerException.class);

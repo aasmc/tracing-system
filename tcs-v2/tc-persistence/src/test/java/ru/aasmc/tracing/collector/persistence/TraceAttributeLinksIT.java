@@ -26,6 +26,7 @@ import ru.aasmc.tracing.collector.testmodel.domain.AttributesBuilder;
 import ru.aasmc.tracing.collector.testmodel.domain.DomainIds;
 import ru.aasmc.tracing.collector.testmodel.domain.IdpScenario;
 import ru.aasmc.tracing.collector.testmodel.domain.SpanBuilder;
+import ru.aasmc.tracing.testinfra.TestRoles;
 
 /**
  * Сценарий IdP приходит по одному спану на трейс, сохранённому с идентификаторами трейсов и спанов, значениями и
@@ -61,7 +62,7 @@ class TraceAttributeLinksIT {
     }
 
     @Test
-    @DisplayName("tracesWith finds the traces carrying any of the values, smallest ids first when limited")
+    @DisplayName("tracesWith находит трейсы с любым из значений, при лимите — с наименьшими идентификаторами")
     void given_idpTraces_when_tracesWith_then_matchingTraces() {
         writeIdpTraces();
 
@@ -79,7 +80,7 @@ class TraceAttributeLinksIT {
     }
 
     @Test
-    @DisplayName("valuesOf returns exactly the asked keys' correlations of the asked traces")
+    @DisplayName("valuesOf возвращает ровно корреляции запрошенных ключей запрошенных трейсов")
     void given_idpTraces_when_valuesOf_then_onlyAskedKeys() {
         writeIdpTraces();
 
@@ -104,7 +105,7 @@ class TraceAttributeLinksIT {
     }
 
     @Test
-    @DisplayName("the operation linker over the real port connects the three IdP traces")
+    @DisplayName("компоновщик операций над настоящим портом связывает три трейса IdP")
     void given_idpTraces_when_linkFromSessionValue_then_allThreeTracesConnected() {
         writeIdpTraces();
         OperationLinker linker = new OperationLinker(links, new WalkLimits(10, 8));

@@ -20,7 +20,7 @@ class IngesterApplicationIT {
     KafkaAdmin kafkaAdmin;
 
     @Test
-    @DisplayName("the application starts with its production configuration and reaches PostgreSQL and Kafka")
+    @DisplayName("приложение стартует с боевой конфигурацией и достаёт до PostgreSQL и Kafka")
     void given_productionConfiguration_when_contextStarts_then_databaseAndKafkaConnected() {
         assertThat(jdbc.queryForObject("SELECT current_database()", String.class))
                 .isEqualTo(TcContainers.DATABASE);

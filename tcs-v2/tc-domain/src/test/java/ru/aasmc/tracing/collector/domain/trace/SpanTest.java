@@ -19,7 +19,7 @@ import ru.aasmc.tracing.collector.testmodel.domain.DomainIds;
 class SpanTest {
 
     @Test
-    @DisplayName("the duration is end minus start in nanoseconds; a zero duration is allowed")
+    @DisplayName("длительность — конец минус начало в наносекундах; нулевая допустима")
     void given_startAndEnd_when_durationNanos_then_difference() {
         assertThat(aSpan().duration(Duration.ofNanos(1_500_000_123)).build().durationNanos())
                 .isEqualTo(1_500_000_123L);
@@ -27,7 +27,7 @@ class SpanTest {
     }
 
     @Test
-    @DisplayName("rejects a span that ends before it starts")
+    @DisplayName("отклоняет спан, заканчивающийся раньше начала")
     void given_endBeforeStart_when_constructed_then_invalidTime() {
         assertViolation(
                 ViolationCode.INVALID_TIME,
@@ -35,7 +35,7 @@ class SpanTest {
     }
 
     @Test
-    @DisplayName("rejects a span that is its own parent")
+    @DisplayName("отклоняет спан, который сам себе родитель")
     void given_ownParent_when_constructed_then_invalidSpan() {
         assertViolation(
                 ViolationCode.INVALID_SPAN,
@@ -45,7 +45,7 @@ class SpanTest {
     }
 
     @Test
-    @DisplayName("a span without a parent is a root; a child is not")
+    @DisplayName("спан без родителя — корень; дочерний — нет")
     void given_rootAndChild_when_isRoot_then_onlyRootIs() {
         Span root = aSpan().build();
 
@@ -54,14 +54,14 @@ class SpanTest {
     }
 
     @Test
-    @DisplayName("only status ERROR is an error")
+    @DisplayName("ошибкой считается только статус ERROR")
     void given_statuses_when_isError_then_onlyError() {
         assertThat(aSpan().error().build().isError()).isTrue();
         assertThat(aSpan().build().isError()).isFalse();
     }
 
     @Test
-    @DisplayName("events and links are copied, so later changes to the given lists do not show")
+    @DisplayName("события и ссылки копируются, поэтому поздние изменения списков не видны")
     void given_mutableLists_when_constructed_then_copied() {
         Span template = aSpan().build();
         List<SpanEvent> events = new ArrayList<>();

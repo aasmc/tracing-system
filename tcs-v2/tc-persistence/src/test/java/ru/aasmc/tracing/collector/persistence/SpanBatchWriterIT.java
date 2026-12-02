@@ -29,11 +29,11 @@ import ru.aasmc.tracing.collector.domain.trace.SpanStatus;
 import ru.aasmc.tracing.collector.domain.trace.StatusCode;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 import ru.aasmc.tracing.collector.testmodel.db.IngestBatchBuilder;
-import ru.aasmc.tracing.collector.testmodel.db.OtlpJson;
 import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
 import ru.aasmc.tracing.collector.testmodel.domain.DomainIds;
 import ru.aasmc.tracing.collector.testmodel.domain.TestTime;
 import ru.aasmc.tracing.testinfra.JdbcProbe;
+import ru.aasmc.tracing.testinfra.TestRoles;
 
 @PersistenceIT
 class SpanBatchWriterIT {
@@ -64,7 +64,7 @@ class SpanBatchWriterIT {
     }
 
     @Test
-    @DisplayName("a written batch stores resources, spans and attribute rows with every value intact")
+    @DisplayName("записанный пакет сохраняет ресурсы, спаны и строки атрибутов со всеми значениями без потерь")
     void given_batchWithEveryValueKind_when_write_then_rowsRoundTrip() {
         Instant received = Instant.parse("2032-01-01T00:05:00Z");
         new TestPartitions(partitions).ensure(received.minus(WIDTH), received.plus(Duration.ofHours(1)), WIDTH);
@@ -200,7 +200,8 @@ class SpanBatchWriterIT {
     }
 
     @Test
-    @DisplayName("writing the same batch again inserts nothing, and an older batch never moves last_seen_at back")
+    @DisplayName(
+            "повторная запись того же пакета ничего не вставляет, а более старый пакет не двигает last_seen_at назад")
     void given_batchAlreadyWritten_when_replayAndOlderBatch_then_noDuplicatesAndMonotonicLastSeen() {
         Instant earlier = Instant.parse("2032-02-01T00:00:00Z");
         Instant later = Instant.parse("2032-02-01T01:00:00Z");
@@ -242,7 +243,7 @@ class SpanBatchWriterIT {
     }
 
     @Test
-    @DisplayName("a row whose receive time has no partition fails with 23514 and writes nothing")
+    @DisplayName("строка без партиции для её времени приёма падает с 23514 и ничего не записывает")
     void given_noPartitionForTheBatch_when_write_then_dataIntegrityViolation() {
         Instant received = Instant.parse("2040-06-01T00:00:00Z");
         TraceId traceId = DomainIds.traceId("cc090000000000000000000000000001");
@@ -266,7 +267,7 @@ class SpanBatchWriterIT {
     }
 
     @Test
-    @DisplayName("sessions run in UTC and microsecond timestamps survive, whatever the JVM default zone is")
+    @DisplayName("сессии работают в UTC, и микросекундные метки выживают при любой зоне JVM по умолчанию")
     void given_nonUtcJvmDefault_when_writeAndRead_then_sessionUtcAndTimestampsExact() {
         TimeZone previous = TimeZone.getDefault();
         TimeZone.setDefault(TimeZone.getTimeZone("Pacific/Kiritimati"));

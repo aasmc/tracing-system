@@ -31,7 +31,7 @@ class WireMockIT {
     String issuerUriProperty;
 
     @Test
-    @DisplayName("the OIDC discovery document and the JWKS are served and registered as properties")
+    @DisplayName("OIDC discovery-документ и JWKS отдаются и зарегистрированы как свойства")
     void given_issuer_when_fetchingDiscoveryAndJwks_then_served() throws Exception {
         HttpResponse<String> discovery = get(issuer.issuerUri() + "/.well-known/openid-configuration");
         HttpResponse<String> jwks = get(issuer.jwkSetUri());
@@ -44,7 +44,7 @@ class WireMockIT {
     }
 
     @Test
-    @DisplayName("a JWT minted by TestJwtIssuer validates with Spring's Nimbus decoder built from the issuer")
+    @DisplayName("JWT от TestJwtIssuer проходит проверку декодером Nimbus, собранным по issuer'у")
     void given_mintedToken_when_decodedViaIssuerLocation_then_validWithScope() {
         JwtDecoder decoder = JwtDecoders.fromIssuerLocation(issuer.issuerUri());
 
@@ -55,7 +55,7 @@ class WireMockIT {
     }
 
     @Test
-    @DisplayName("expired, wrong-issuer and unknown-key tokens are rejected")
+    @DisplayName("просроченные токены, токены с чужим issuer'ом и неизвестным ключом отклоняются")
     void given_invalidTokens_when_decoded_then_rejected() {
         JwtDecoder decoder = JwtDecoders.fromIssuerLocation(issuer.issuerUri());
 

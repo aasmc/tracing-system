@@ -58,7 +58,7 @@ class TraceAttributeInterceptorTests {
     }
 
     @Test
-    @DisplayName("a single annotation sets the attribute from the return value")
+    @DisplayName("одна аннотация ставит атрибут из возвращаемого значения")
     void given_singleAnnotation_when_methodReturns_then_attributeFromResult() {
         CONTEXT.run(context -> {
             Attributes attributes = attributesSetDuring(
@@ -70,7 +70,7 @@ class TraceAttributeInterceptorTests {
     }
 
     @Test
-    @DisplayName("each call evaluates the expressions against its own arguments and return value")
+    @DisplayName("каждый вызов вычисляет выражения по своим аргументам и возвращаемому значению")
     void given_twoCallsWithDifferentValues_when_methodsReturn_then_eachSpanGetsItsOwnValues() {
         CONTEXT.run(context -> {
             SecondFactorService secondFactor = context.getBean(SecondFactorService.class);
@@ -95,7 +95,7 @@ class TraceAttributeInterceptorTests {
     }
 
     @Test
-    @DisplayName("the container and the repeated form set the same attributes from result and arguments")
+    @DisplayName("контейнер и повторная форма ставят одни атрибуты из результата и аргументов")
     void given_containerAndRepeatedForms_when_methodsReturn_then_sameAttributes() {
         CONTEXT.run(context -> {
             Attributes container = attributesSetDuring(
@@ -114,8 +114,7 @@ class TraceAttributeInterceptorTests {
     }
 
     @Test
-    @DisplayName(
-            "arguments are available by name, as #p and #a by position, and as #args; the result as #result and root")
+    @DisplayName("аргументы доступны по имени, по позиции как #p и #a и как #args; результат — как #result и корень")
     void given_everyKindOfReference_when_methodReturns_then_eachResolved() {
         CONTEXT.run(context -> {
             Attributes attributes = attributesSetDuring(
@@ -131,7 +130,7 @@ class TraceAttributeInterceptorTests {
     }
 
     @Test
-    @DisplayName("with a null or void result, argument expressions apply and result expressions are skipped quietly")
+    @DisplayName("с null- или void-результатом выражения аргументов работают, а выражения результата тихо пропускаются")
     void given_nullAndVoidResults_when_methodsReturn_then_argumentAttributesOnlyAndNoWarning(CapturedOutput output) {
         CONTEXT.run(context -> {
             TokenService tokens = context.getBean(TokenService.class);
@@ -148,8 +147,7 @@ class TraceAttributeInterceptorTests {
     }
 
     @Test
-    @DisplayName(
-            "strings, enums, booleans, integral and floating-point numbers keep their type; other values become text")
+    @DisplayName("строки, перечисления, булевы и числа сохраняют тип; прочие значения становятся текстом")
     void given_valuesOfEveryType_when_methodReturns_then_typedAttributes() {
         CONTEXT.run(context -> {
             Attributes attributes = attributesSetDuring(
@@ -168,7 +166,7 @@ class TraceAttributeInterceptorTests {
 
     @Test
     @DisplayName(
-            "a failing expression is logged with key, expression and method, and the other attributes are still set")
+            "падающее выражение логируется с ключом, выражением и методом, а остальные атрибуты всё равно ставятся")
     void given_brokenExpression_when_methodReturns_then_warningAndOtherAttributesAndResult(CapturedOutput output) {
         CONTEXT.run(context -> {
             FirstFactorResult[] result = new FirstFactorResult[1];
@@ -186,7 +184,7 @@ class TraceAttributeInterceptorTests {
     }
 
     @Test
-    @DisplayName("an expression that cannot be parsed is logged once and skipped; the method runs once per call")
+    @DisplayName("непарсящееся выражение логируется один раз и пропускается; метод выполняется по разу на вызов")
     void given_unparsableExpression_when_calledTwice_then_skippedLoggedOnceAndResultReturned(CapturedOutput output) {
         CONTEXT.run(context -> {
             TokenService tokens = context.getBean(TokenService.class);
@@ -204,7 +202,7 @@ class TraceAttributeInterceptorTests {
     }
 
     @Test
-    @DisplayName("when the method throws, no attribute is set and the exception propagates unchanged")
+    @DisplayName("когда метод бросает исключение, атрибуты не ставятся, а исключение пробрасывается без изменений")
     void given_methodThrows_when_called_then_noAttributesAndSameException() {
         CONTEXT.run(context -> {
             TokenService tokens = context.getBean(TokenService.class);
@@ -219,7 +217,7 @@ class TraceAttributeInterceptorTests {
     }
 
     @Test
-    @DisplayName("keys of searchable attributes are registered, keys with searchable = false are not")
+    @DisplayName("ключи поисковых атрибутов регистрируются, ключи с searchable = false — нет")
     void given_searchableAndNonSearchableAttributes_when_methodReturns_then_onlySearchableKeysRegistered() {
         CONTEXT.run(context -> {
             SearchableAttributeKeys keys = context.getBean(SearchableAttributeKeys.class);
@@ -243,7 +241,7 @@ class TraceAttributeInterceptorTests {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("proxyFlavours")
-    @DisplayName("annotations declared on an interface method apply to the implementation")
+    @DisplayName("аннотации, объявленные на методе интерфейса, действуют на реализацию")
     void given_annotationsOnInterface_when_implementationCalled_then_attributesSet(
             String flavour, ApplicationContextRunner runner) {
         runner.run(context -> {

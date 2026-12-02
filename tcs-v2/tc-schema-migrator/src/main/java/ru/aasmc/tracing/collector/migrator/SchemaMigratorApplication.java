@@ -1,6 +1,7 @@
 package ru.aasmc.tracing.collector.migrator;
 
 import java.util.Map;
+import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationRunner;
@@ -17,6 +18,12 @@ public class SchemaMigratorApplication {
 
     private static final Logger log = LoggerFactory.getLogger(SchemaMigratorApplication.class);
 
+    private static final String ENSURE_FIRST_PARTITIONS = """
+            SELECT tc.ensure_partitions(now() - make_interval(secs => :windowSeconds),
+                                        now() + make_interval(secs => :aheadSeconds),
+                                        make_interval(secs => :widthSeconds))
+            """;
+
     public static void main(String[] args) {
         SpringApplication.run(SchemaMigratorApplication.class, args);
     }
@@ -28,14 +35,15 @@ public class SchemaMigratorApplication {
     @Bean
     ApplicationRunner firstPartitions(NamedParameterJdbcTemplate jdbc, RetentionSettings retention) {
         return args -> {
-            Integer created = jdbc.queryForObject(
-                    "SELECT tc.ensure_partitions(now() - make_interval(secs => :windowSeconds),"
-                            + " now() + make_interval(secs => :aheadSeconds), make_interval(secs => :widthSeconds))",
-                    Map.of(
-                            "windowSeconds", retention.window().toMillis() / 1000.0,
-                            "aheadSeconds", retention.partitionsAhead().toMillis() / 1000.0,
-                            "widthSeconds", retention.partitionWidth().toMillis() / 1000.0),
-                    Integer.class);
+            Integer created = Objects.requireNonNull(
+                    jdbc.queryForObject(
+                            ENSURE_FIRST_PARTITIONS,
+                            Map.of(
+                                    "windowSeconds", retention.window().toMillis() / 1000.0,
+                                    "aheadSeconds", retention.partitionsAhead().toMillis() / 1000.0,
+                                    "widthSeconds", retention.partitionWidth().toMillis() / 1000.0),
+                            Integer.class),
+                    "ensure_partitions returned no row");
             log.info("First partitions after migration: {} created", created);
         };
     }

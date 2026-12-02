@@ -19,6 +19,7 @@ import ru.aasmc.tracing.collector.testmodel.db.IngestBatchBuilder;
 import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
 import ru.aasmc.tracing.collector.testmodel.domain.DomainIds;
 import ru.aasmc.tracing.testinfra.JdbcProbe;
+import ru.aasmc.tracing.testinfra.TestRoles;
 
 @PersistenceIT
 class TraceReaderIT {
@@ -50,7 +51,7 @@ class TraceReaderIT {
     }
 
     @Test
-    @DisplayName("a trace spread over two partitions is read back in start order, with a limit and its resources")
+    @DisplayName("трейс из двух партиций читается в порядке начала, с лимитом и своими ресурсами")
     void given_traceAcrossPartitions_when_read_then_orderedLimitedWithResources() {
         TestRoles.asIngester();
         new TestPartitions(partitions).ensure(DAY, DAY.plus(Duration.ofHours(1)), WIDTH);
@@ -108,7 +109,7 @@ class TraceReaderIT {
     }
 
     @Test
-    @DisplayName("a span id shared by two traces finds both, newest first, and honours the limit")
+    @DisplayName("идентификатор спана из двух трейсов находит оба, новые первыми, с учётом лимита")
     void given_sameSpanIdInTwoTraces_when_findBySpanId_then_newestFirstAndLimited() {
         TestRoles.asIngester();
         new TestPartitions(partitions).ensure(DAY, DAY.plus(Duration.ofHours(1)), WIDTH);

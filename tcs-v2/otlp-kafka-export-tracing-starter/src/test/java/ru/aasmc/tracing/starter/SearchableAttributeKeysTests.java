@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 class SearchableAttributeKeysTests {
 
     @Test
-    @DisplayName("initial keys are searchable, other keys are not")
+    @DisplayName("начальные ключи поисковые, остальные — нет")
     void given_initialKeys_when_queried_then_onlyThoseContained() {
         SearchableAttributeKeys keys = new SearchableAttributeKeys(List.of("user_id", "idp.auth_session_id"));
 
@@ -23,7 +23,7 @@ class SearchableAttributeKeysTests {
     }
 
     @Test
-    @DisplayName("added keys become searchable; adding a key twice is harmless")
+    @DisplayName("добавленные ключи становятся поисковыми; повторное добавление безвредно")
     void given_noKeys_when_keyAddedTwice_then_contained() {
         SearchableAttributeKeys keys = new SearchableAttributeKeys(List.of());
 
@@ -34,7 +34,7 @@ class SearchableAttributeKeysTests {
     }
 
     @Test
-    @DisplayName("keys added from many threads at once are all kept")
+    @DisplayName("ключи, добавленные из многих потоков одновременно, все сохраняются")
     void given_concurrentAdds_when_allFinished_then_everyKeyContained() {
         SearchableAttributeKeys keys = new SearchableAttributeKeys(List.of());
         try (ExecutorService pool = Executors.newFixedThreadPool(8)) {

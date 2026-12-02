@@ -28,7 +28,7 @@ class MigrationsIT {
     }
 
     @Test
-    @DisplayName("the changelog creates the data tables and the partition functions in schema tc")
+    @DisplayName("чейнджлог создаёт таблицы данных и функции партиций в схеме tc")
     void given_emptySchema_when_migratorRan_then_tablesAndFunctionsExist() {
         List<String> tables = jdbc.queryForList(
                 "SELECT tablename FROM pg_tables WHERE schemaname = 'tc' AND tablename IN"
@@ -51,7 +51,7 @@ class MigrationsIT {
     }
 
     @Test
-    @DisplayName("running the migrator again applies nothing new, and the grants changeset is recorded")
+    @DisplayName("повторный запуск мигратора ничего не применяет, а чейнджсет прав записан")
     void given_appliedChangelog_when_migratorRunsAgain_then_noOp() throws Exception {
         List<String> before = appliedChangesets();
 
@@ -66,7 +66,7 @@ class MigrationsIT {
     }
 
     @Test
-    @DisplayName("after the migration the first partitions exist and cover the current time")
+    @DisplayName("после миграции первые партиции существуют и покрывают текущий момент")
     void given_migratorRan_when_checkingPartitions_then_firstPartitionsCoverNow() {
         for (String parent : List.of("span", "trace_attribute")) {
             List<JdbcProbe.Partition> partitions = JdbcProbe.superuser().partitions(parent);

@@ -13,19 +13,19 @@ class EpochNanosTest {
     private static final long NANOS = 1_795_857_302_130_456_789L;
 
     @Test
-    @DisplayName("converts to the exact instant")
+    @DisplayName("преобразуется в точный момент времени")
     void given_nanos_when_toInstant_then_exact() {
         assertThat(new EpochNanos(NANOS).toInstant()).isEqualTo(Instant.parse("2026-11-28T09:15:02.130456789Z"));
     }
 
     @Test
-    @DisplayName("for storage, cuts the nanoseconds down to whole microseconds instead of rounding")
+    @DisplayName("для хранения наносекунды усекаются до целых микросекунд, а не округляются")
     void given_nanos_when_toMicrosInstant_then_cutNotRounded() {
         assertThat(new EpochNanos(NANOS).toMicrosInstant()).isEqualTo(Instant.parse("2026-11-28T09:15:02.130456Z"));
     }
 
     @Test
-    @DisplayName("rejects a time before the epoch")
+    @DisplayName("отклоняет время до эпохи")
     void given_negative_when_constructed_then_invalidTime() {
         assertViolation(ViolationCode.INVALID_TIME, () -> new EpochNanos(-1));
     }

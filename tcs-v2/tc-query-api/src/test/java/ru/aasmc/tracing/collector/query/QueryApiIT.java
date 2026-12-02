@@ -5,11 +5,24 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import org.springframework.context.annotation.Import;
+import org.springframework.core.annotation.AliasFor;
 import ru.aasmc.tracing.testinfra.TcIntegrationTest;
 
-/** Вариант {@link TcIntegrationTest} для этого модуля: каждый тестовый класс {@code tc-query-api} использует его. */
+/**
+ * Вариант {@link TcIntegrationTest} для этого модуля: каждый тестовый класс {@code tc-query-api} использует его.
+ * Сервисное подключение суперпользователя выключено в {@code application-it.yaml}:
+ * {@link QueryApiTestDataSourceConfiguration} регистрирует datasource сам, чтобы тесты шли под настоящими
+ * ролями (см. {@code TestRoles}).
+ */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
 @Documented
 @TcIntegrationTest
-public @interface QueryApiIT {}
+@Import(QueryApiTestDataSourceConfiguration.class)
+public @interface QueryApiIT {
+
+    /** Свойства на один тестовый класс, например свой лимит спанов; см. {@link TcIntegrationTest#properties()}. */
+    @AliasFor(annotation = TcIntegrationTest.class, attribute = "properties")
+    String[] properties() default {};
+}

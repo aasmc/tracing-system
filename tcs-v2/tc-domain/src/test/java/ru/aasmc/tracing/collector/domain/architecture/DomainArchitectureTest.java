@@ -17,7 +17,7 @@ class DomainArchitectureTest {
             .importPackages("ru.aasmc.tracing.collector.domain");
 
     @Test
-    @DisplayName("domain main code has no Spring, JDBC, Kafka or Jackson dependency")
+    @DisplayName("основной код домена не зависит от Spring, JDBC, Kafka и Jackson")
     void given_domainMainCode_when_analysed_then_noFrameworkDependencies() {
         ArchRule rule = noClasses()
                 .that()

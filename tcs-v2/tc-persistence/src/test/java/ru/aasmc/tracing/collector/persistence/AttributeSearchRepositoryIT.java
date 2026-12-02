@@ -27,6 +27,7 @@ import ru.aasmc.tracing.collector.persistence.AttributeSearchRepository.TraceMat
 import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
 import ru.aasmc.tracing.collector.testmodel.domain.DomainIds;
 import ru.aasmc.tracing.testinfra.JdbcProbe;
+import ru.aasmc.tracing.testinfra.TestRoles;
 
 @PersistenceIT
 class AttributeSearchRepositoryIT {
@@ -61,7 +62,7 @@ class AttributeSearchRepositoryIT {
     }
 
     @Test
-    @DisplayName("a search finds traces whose spans together carry every criterion, filtered by time")
+    @DisplayName("поиск находит трейсы, чьи спаны вместе несут каждый критерий, с фильтром по времени")
     void given_criteriaAcrossSpans_when_search_then_onlyTracesWithAllCriteria() {
         writeSearchFixture(DAY);
 
@@ -84,7 +85,7 @@ class AttributeSearchRepositoryIT {
     }
 
     @Test
-    @DisplayName("cursor paging walks the matches without gaps or duplicates")
+    @DisplayName("курсорная постраничность обходит совпадения без пропусков и дубликатов")
     void given_moreMatchesThanOnePage_when_paging_then_noGapsOrDuplicates() {
         Instant day = Instant.parse("2034-03-01T00:00:00Z");
         writeSearchFixture(day);
@@ -112,7 +113,7 @@ class AttributeSearchRepositoryIT {
     }
 
     @Test
-    @DisplayName("the repository's search query uses the attribute index and prunes partitions at execution time")
+    @DisplayName("поисковый запрос репозитория использует индекс атрибутов и отсекает партиции при исполнении")
     void given_partitionsBelowTheReceiveBound_when_explainRepositoryQuery_then_indexScanAndExecutionPruning() {
         Instant day = Instant.parse("2034-02-01T00:00:00Z");
         TestRoles.asIngester();

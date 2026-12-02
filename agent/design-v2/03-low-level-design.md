@@ -621,6 +621,8 @@ private int underLock(IntSupplier step) {                       // 0 when anothe
 - **Deviation (Phase 0 spikes 0-13, 0-16).** The drop holds `ACCESS EXCLUSIVE` on both parents until its transaction commits, and the `lock_timeout` it sets stays in force until then, so the three steps commit separately (each takes the advisory lock again). Resources are deleted only after a successful drop, so a drop that timed out never leaves live spans without their resource. `tc_ingester` cannot `ANALYZE` the tables (PostgreSQL only warns and skips them; `MAINTAIN` on the parents does not cover the partitions), so `analyzeTables()` calls the `SECURITY DEFINER` function `tc.analyze_data_tables()` (04 §4.2), which also analyzes every partition. That matters because auto-analyze is off together with autovacuum.
 - It also runs once at start-up, before the listener container starts (`SmartLifecycle` phase), so a fresh database gets partitions before the first insert.
 - `OtlpRecordListener` catches SQLSTATE `23514` ("no partition of relation … found for row"), calls `ensure` through the same `underLock` step and rethrows so the batch is retried. Concurrent `ensure` calls from several pods would otherwise race on the same partition name. Spring maps `23514` to `DataIntegrityViolationException`, like every other `23xxx` state, so the listener checks the SQLSTATE of the cause, not the exception type (spike 0-14).
+- **Deviation (Phase 3).** The maintainer exposes `boolean runOnce()` (true when this instance held the advisory lock and worked) instead of the sketched `maintain()`; the `@Scheduled` wiring, the start-up run and the metrics of §3.11 are added by the consumer configuration in Phase 4. The cache method of §3.8 is `recordOnCommit(map)`: it registers the after-commit synchronization itself and fails outside a transaction.
+
 - `dropEndingBefore` uses `RetentionWindow.dropBoundary`: `now − window − dropGrace`, capped at the expiry boundary so that a partition created with an earlier width, whose end may fall off the current grid, is never dropped while it still accepts records. `RetentionWindow.isExpired` rejects records older than the start of the partition containing `now − window`, so every partition that may be dropped ends at or before the expiry boundary and an insert never races a drop (04 §7.2, 05 §3.5).
 
 ### 3.11 Metrics
@@ -734,6 +736,13 @@ public record BusinessOperationView(
     }
 }
 ```
+
+**Deviation (Phase 3).** Small precisions from the application-layer implementation:
+- `AttributeView.type` gains `empty` for an OTLP value with no field set (stored as JSON `null`, 04 §5.2). `NaN` and infinite doubles are stored as JSON strings, so they read back as type `string`.
+- The statement timeout of §4.10 is applied per read transaction with `set_config('statement_timeout', …, true)`, the parameterized form of `SET LOCAL`; SQLSTATE `57014` maps to `QueryTimeoutException`.
+- `from` clamping needs the retention window on the query side; it binds the ingester's `tcs.retention.window` setting.
+- `BusinessOperationView.start`/`end` are `null` when no stored trace belongs to the operation (UC-09 answers 200 with empty `traces`).
+- A valid `from`/`to` range lying entirely before the retention window is not a client error (§4.7 pins only the clamping of `from`): it yields an empty page with the clamp warning; `INVALID_TIME_RANGE` is reserved for input the client actually inverted (explicit `from` not before explicit `to`).
 
 ### 4.5 Trace by id (`TraceAssembler`)
 

@@ -18,7 +18,7 @@ import ru.aasmc.tracing.collector.domain.attribute.AttributeValue.StringValue;
 class AttributeValueTest {
 
     @Test
-    @DisplayName("bytes are equal by content and print as hex")
+    @DisplayName("байты равны по содержимому и печатаются hex'ом")
     void given_equalBytes_when_compared_then_equal() {
         BytesValue value = new BytesValue(new byte[] {1, 2, (byte) 0xff});
 
@@ -29,7 +29,7 @@ class AttributeValueTest {
     }
 
     @Test
-    @DisplayName("bytes are copied in and out, so the value cannot change")
+    @DisplayName("байты копируются на входе и выходе, поэтому значение измениться не может")
     void given_bytes_when_arraysChanged_then_valueUnchanged() {
         byte[] input = {1, 2, 3};
         BytesValue value = new BytesValue(input);
@@ -41,7 +41,7 @@ class AttributeValueTest {
     }
 
     @Test
-    @DisplayName("an array is an immutable copy of its elements")
+    @DisplayName("массив — неизменяемая копия своих элементов")
     void given_mutableList_when_arrayBuilt_then_copied() {
         List<AttributeValue> elements = new ArrayList<>(List.of(new StringValue("a"), new IntValue(1)));
         ArrayValue array = new ArrayValue(elements);
@@ -53,7 +53,7 @@ class AttributeValueTest {
     }
 
     @Test
-    @DisplayName("null strings, array elements and maps are rejected")
+    @DisplayName("null-строки, элементы массивов и карты отклоняются")
     void given_nulls_when_built_then_rejected() {
         assertThatThrownBy(() -> new StringValue(null)).isInstanceOf(NullPointerException.class);
         assertThatThrownBy(() -> new ArrayValue(Arrays.asList(new IntValue(1), null)))
@@ -63,7 +63,7 @@ class AttributeValueTest {
     }
 
     @Test
-    @DisplayName("doubles are kept as sent, including NaN")
+    @DisplayName("double хранятся как присланы, включая NaN")
     void given_nan_when_built_then_kept() {
         assertThat(new DoubleValue(Double.NaN).value()).isNaN();
     }

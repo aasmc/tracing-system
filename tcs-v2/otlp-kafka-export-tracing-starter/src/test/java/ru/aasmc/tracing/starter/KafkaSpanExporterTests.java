@@ -34,7 +34,8 @@ class KafkaSpanExporterTests {
     private final KafkaSpanExporter exporter = new KafkaSpanExporter(kafka, TOPIC, searchableKeys);
 
     @Test
-    @DisplayName("a batch with two traces becomes two records keyed by trace id, each holding only its own spans")
+    @DisplayName(
+            "пакет с двумя трейсами становится двумя записями с ключом — идентификатором трейса, каждая со своими спанами")
     void given_batchWithTwoTraces_when_exported_then_oneRecordPerTraceKeyedByTraceId() throws Exception {
         List<SpanData> batch = List.of(
                 SpanDataFixtures.span(TRACE_FIRST_FACTOR, ROOT_SPAN, Attributes.empty()),
@@ -57,7 +58,7 @@ class KafkaSpanExporterTests {
     }
 
     @Test
-    @DisplayName("a record names each searchable key present in its spans once; other keys get no header")
+    @DisplayName("запись называет каждый поисковый ключ из своих спанов один раз; прочие ключи заголовков не дают")
     void given_spansWithSearchableAndOtherKeys_when_exported_then_oneHeaderPerSearchableKeyPresent() {
         exporter.export(List.of(
                 SpanDataFixtures.span(
@@ -85,7 +86,7 @@ class KafkaSpanExporterTests {
     }
 
     @Test
-    @DisplayName("a key registered after start-up is named in the records exported afterwards")
+    @DisplayName("ключ, зарегистрированный после старта, попадает в заголовки позже экспортированных записей")
     void given_keyAddedLater_when_exported_then_headerPresent() {
         searchableKeys.add("client_id");
 
@@ -98,7 +99,7 @@ class KafkaSpanExporterTests {
     }
 
     @Test
-    @DisplayName("a failed send fails the export result")
+    @DisplayName("неудачная отправка делает результат экспорта неуспешным")
     void given_sendFails_when_exported_then_resultFails() {
         CompletableResultCode result =
                 exporter.export(List.of(SpanDataFixtures.span(TRACE_FIRST_FACTOR, ROOT_SPAN, Attributes.empty())));
@@ -109,7 +110,7 @@ class KafkaSpanExporterTests {
     }
 
     @Test
-    @DisplayName("when one of two traces fails, the batch fails and one warning names the count")
+    @DisplayName("когда падает один из двух трейсов, пакет падает, и одно предупреждение называет число")
     void given_oneOfTwoSendsFails_when_exported_then_batchFailsWithOneWarning(CapturedOutput output) {
         CompletableResultCode result = exporter.export(List.of(
                 SpanDataFixtures.span(TRACE_FIRST_FACTOR, ROOT_SPAN, Attributes.empty()),
@@ -127,7 +128,7 @@ class KafkaSpanExporterTests {
     }
 
     @Test
-    @DisplayName("an empty batch succeeds without sending anything")
+    @DisplayName("пустой пакет завершается успешно, ничего не отправляя")
     void given_emptyBatch_when_exported_then_successAndNoRecord() {
         CompletableResultCode result = exporter.export(List.of());
 
@@ -136,7 +137,7 @@ class KafkaSpanExporterTests {
     }
 
     @Test
-    @DisplayName("shutdown flushes and closes the producer once and rejects later exports")
+    @DisplayName("shutdown сбрасывает и закрывает продюсер один раз и отклоняет поздние экспорты")
     void given_shutdown_when_exportingOrShuttingDownAgain_then_rejectedAndProducerClosedOnce() {
         assertThat(exporter.shutdown().isSuccess()).isTrue();
         assertThat(exporter.shutdown().isSuccess()).isTrue();
@@ -151,7 +152,7 @@ class KafkaSpanExporterTests {
     }
 
     @Test
-    @DisplayName("flush flushes the producer")
+    @DisplayName("flush сбрасывает продюсер")
     void given_exporter_when_flushed_then_producerFlushed() {
         assertThat(exporter.flush().isSuccess()).isTrue();
 
