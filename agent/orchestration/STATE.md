@@ -4,10 +4,10 @@ Last updated: 2026-12-03 (orchestrator session 2)
 
 ## Position
 
-- **Current activity:** Phase 4 — **ACCEPTED** (`reports/4-acceptance.md`). Plan §6 and result §10.7 are updated; knowledge-base refresh and phase commits are in progress.
+- **Current activity:** Phase 4 — **ACCEPTED** (`reports/4-acceptance.md`), code/docs committed as `e5fa722`; knowledge-base refresh is complete and browser-verified. Phase 4 hand-over is complete.
 - **Previous phases:** 0, S, 1, 2, 3 — done and committed through `e311d97`; their review corrections and knowledge-base redesign are `53ea330` and `677be5d`.
-- **Next task packet:** Phase 5 — REST API, NOT STARTED. Do not dispatch until the Phase 4 code/knowledge-base commits and hand-over are complete.
-- **Knowledge base:** agent-9 is updating the accepted Phase 4 flows. Footer commit placeholder is replaced with the Phase 4 code commit hash before the separate page commit.
+- **Next task packet:** Phase 5 — REST API, NOT STARTED; awaits the user's go-ahead after the Phase 4 hand-over.
+- **Knowledge base:** agent-9 updated the accepted Phase 4 flows and verified desktop/mobile Chromium behaviour. Footer reflects code commit `e5fa72274626d6b89a0d0ff6cd1dd0cfb693c2fd`.
 
 ## Phase 4 verification
 
@@ -33,7 +33,7 @@ Last updated: 2026-12-03 (orchestrator session 2)
 |---|---|---|---|
 | agent-0 | coder | ingester-side implementer | Phase 4 implementation and all review corrections done; full reactor green |
 | agent-7 | coder | query-api implementer (Phase 3) | Phase 3 done; standing implementer |
-| agent-9 | coder | knowledge-base agent | updating accepted Phase 4 flows and verifying the page |
+| agent-9 | coder | knowledge-base agent | Phase 4 flows updated; desktop/mobile Chromium verification green |
 | agent-10 | reviewer | Phase 3 review | APPROVE after fixes |
 | agent-11 | acceptor | phase gates | Phase 3 ACCEPT; Phase 4 ACCEPT |
 | agent-14 | reviewer | independent reviews | Phases 0–3 findings corrected; Phase 4 final APPROVE |

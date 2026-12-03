@@ -167,6 +167,7 @@
     <a href="#ingester">tc-ingester</a>
     <a href="#ingester-flow" class="lvl2">Потоки данных</a>
     <a href="#ingester-db" class="lvl2">Работа с БД</a>
+    <a href="#ingester-metrics" class="lvl2">Метрики</a>
     <a href="#query">tc-query-api</a>
     <a href="#query-flow" class="lvl2">Потоки данных</a>
     <a href="#query-db" class="lvl2">Работа с БД</a>
@@ -191,12 +192,11 @@
     <code>tc.trace_attribute</code> → сервисы <code>tc-query-api</code> (поиск, сводки, представления).
     Отклонённые записи предназначены для мёртвой очереди <code>otlp-traces.dlq</code>; партиции создаются
     заранее и удаляются по окну хранения функциями схемы.</div>
-  <p><strong>Что уже работает, а что впереди.</strong> Прикладные сервисы приёма и чтения реализованы и покрыты
-  интеграционными тестами, но их транспортные адаптеры ещё не написаны: Kafka-консьюмер, который будет вызывать
-  приём, реальная публикация в мёртвую очередь, фиксация смещений и расписание обслуживания партиций, а также
-  HTTP-контроллеры API чтения — <span class="badge-planned">запланировано</span>. Сейчас сервисы вызываются
-  тестами и другими вызывающими; на диаграммах такие границы показаны пунктиром и с пометкой
-  «запланировано».</p>
+  <p><strong>Что уже работает, а что впереди.</strong> Путь трейса от топика до базы работает целиком: пакетный
+  Kafka-консьюмер с фиксацией смещений после коммита транзакции, реальная мёртвая очередь, обслуживание партиций
+  при старте и по расписанию, метрики приёма. Чтение реализовано сервисным слоем и покрыто интеграционными
+  тестами; HTTP-контроллеры API чтения — <span class="badge-planned">запланировано</span>, на диаграмме такая
+  граница показана пунктиром с пометкой «запланировано».</p>
   <p>Реактор <code>tcs-v2</code> состоит из модулей: стартер (<code>otlp-kafka-export-tracing-starter</code>),
   домен (<code>tc-domain</code>), доступ к данным (<code>tc-persistence</code>), приём
   (<code>tc-ingester</code>), чтение (<code>tc-query-api</code>), схема БД (<code>tc-schema-changelog</code> +
@@ -453,7 +453,11 @@
       ключом, только внутри транзакции (блокировка транзакционная). Интервалы передаются фиксированным числом
       секунд, вычисленным как <code>getSeconds() + getNano() / 1e9</code>, — субмиллисекундная точность
       <code>Duration</code> не теряется (через <code>toMillis()</code> ширина меньше миллисекунды обнулялась бы),
-      а календарные месяцы рассогласовали бы сетку.</li>
+      а календарные месяцы рассогласовали бы сетку. <code>countEndingBefore</code> считает по учётной таблице
+      партиции, подлежащие удалению с той же границей, в разрезе родительских таблиц; вызывается в той же
+      транзакции непосредственно перед удалением — реестр партиций меняют только функции обслуживания под той же
+      advisory-блокировкой, поэтому карта совпадает с фактически удалённым (сама функция удаления возвращает лишь
+      общее число, а метрике <code>tcs.partitions.dropped{table=…}</code> нужен разрез).</li>
   </ul>
 
   <h3 id="persistence-flow">Потоки данных: запись пакета</h3>
@@ -556,24 +560,25 @@
   <h2>tc-ingester</h2>
 
   <h3>Назначение</h3>
-  <p>Прикладной слой приёма: обрабатывает пакет записей топика <code>otlp-traces</code> и пишет трейсы в
-  PostgreSQL. Один пакет обрабатывается одной транзакцией базы. Отклонённые записи предназначены для мёртвой
-  очереди <code>otlp-traces.dlq</code> с причиной. Отдельный цикл обслуживает партиции и ресурсы. Повторная
-  обработка безопасна: запись идемпотентна (<code>ON CONFLICT DO NOTHING</code>).</p>
-  <p><strong>Граница модулей честно:</strong> Kafka-консьюмер, который будет вызывать приём и фиксировать смещения
-  после коммита, реализация публикации в мёртвую очередь и расписание обслуживания партиций —
-  <span class="badge-planned">запланировано</span>. Сейчас <code>IngestService</code> и
-  <code>PartitionMaintainer</code> — обычные классы, которые собирают и вызывают интеграционные тесты;
-  <code>DeadLetterPublisher</code> — порт (в тестах — записывающая заглушка).</p>
+  <p>Сервис приёма: пакетный Kafka-консьюмер читает топик <code>otlp-traces</code>, слушатель делегирует пакет
+  <code>IngestService</code>, который пишет трейсы в PostgreSQL одной транзакцией. Контейнер фиксирует смещения
+  (<code>AckMode.BATCH</code>) только после возврата слушателя, то есть после коммита транзакции базы: строки
+  всегда записаны раньше смещений, а сбой между ними даёт идемпотентный повтор, а не потерю. Отклонённые записи
+  синхронно публикуются в мёртвую очередь <code>otlp-traces.dlq</code> с причиной. Партиции и ресурсы
+  обслуживаются один раз при старте (до первого опроса Kafka) и дальше по расписанию. Повторная обработка
+  безопасна: запись идемпотентна (<code>ON CONFLICT DO NOTHING</code>).</p>
 
   <h3>Как устроен</h3>
   <ul>
-    <li><code>IngestService</code> (<span class="path">tc-ingester/src/main/java/ru/aasmc/tracing/collector/ingest/IngestService.java:41</span>) —
+    <li><code>IngestService</code> (<span class="path">tc-ingester/src/main/java/ru/aasmc/tracing/collector/ingest/IngestService.java:47</span>) —
       оркестратор пакета: метка записи → разбор → построение пакета → фильтр кеша ресурсов → запись → запоминание
       в кеш после коммита. Записи без метки времени (<code>NO_TIMESTAMP</code>) явно считаются просроченными:
       возраст не проверить, а хранить без времени приёма некуда. Заголовки поисковых ключей с пустым значением
-      пропускаются. Итог (<code>IngestResult</code>: записей/спанов/строк атрибутов + счётчики просроченных
-      <code>expired</code> и отправленных в мёртвую очередь <code>deadLettered</code>) — вход метрик.</li>
+      пропускаются. Ключу записи не доверяют: идентификаторы берутся из полезной нагрузки, а расхождение ключа
+      лишь считается (<code>keyMismatches</code>). Метод не касается метрик: итог
+      (<code>IngestResult</code>: записей/спанов/строк атрибутов + <code>expired</code>, <code>deadLettered</code>,
+      <code>keyMismatches</code>, <code>tooLongValues</code>) возвращается через прокси транзакции, и счётчики
+      записывает слушатель уже после коммита — иначе повтор пакета после сбоя задваивал бы их.</li>
     <li><code>OtlpRecordDecoder</code> (<span class="path">.../ingest/decode/OtlpRecordDecoder.java:42</span>) —
       разбирает значение записи как <code>ExportTraceServiceRequest</code> и валидирует инварианты OTLP (они
       зафиксированы в коде, а не в настройках): <code>trace_id</code> ровно 16 байт и не нулевой,
@@ -590,8 +595,11 @@
       остаётся точной в наносекундах), атрибуты/события/ссылки кодируются <code>OtlpJson</code>. Строки индекса —
       только для ключей <code>SearchableKeys</code> записи (заголовки продюсера + настроенные), канонические
       формы — <code>IndexedValues</code>, значения длиннее предела не индексируются, число значений на спан
-      ограничено. Дубликаты внутри пакета удаляются: ресурсы сводятся по хешу с наибольшим временем приёма,
-      повторный спан — вместе со своими строками атрибутов.</li>
+      ограничено. Результат — <code>BuiltBatch</code>: пакет плюс <code>tooLongValues</code> — число поисковых
+      форм, отброшенных по длине (считает доменный <code>IndexedValues.tooLong</code>,
+      <span class="path">tc-domain/.../attribute/IndexedValues.java:54</span>); оно идёт в метрику
+      <code>tcs.ingest.attributes.too.long</code>. Дубликаты внутри пакета удаляются: ресурсы сводятся по хешу с
+      наибольшим временем приёма, повторный спан — вместе со своими строками атрибутов.</li>
     <li><code>ResourceWriteCache</code> (<span class="path">.../ingest/write/ResourceWriteCache.java:24</span>) —
       память о недавно записанных ресурсах: upsert ресурса не чаще раза в интервал обновления. Кеш сравнивает
       времена приёма, а не настенные часы, поэтому догоняющий потребитель всё равно обновляет
@@ -599,15 +607,42 @@
       <code>TransactionSynchronization</code>: откатившийся пакет никогда не оставляет в кеше хеш без строки в базе.
       При каждом коммите записи старше окна хранения вытесняются — их ресурсы уже удалены очисткой, поэтому кеш не
       растёт бесконечно (проход дешевле отдельного расписания: карта мала — различные ресурсы одного окна).</li>
-    <li><code>DeadLetterPublisher</code> (<span class="path">.../ingest/kafka/DeadLetterPublisher.java:18</span>) —
-      порт мёртвой очереди: исходные ключ и значение без изменений + заголовки <code>tcs-dlq-reason</code>,
-      <code>tcs-dlq-exception</code>, координаты записи. Контракт отправки синхронный, с таймаутом:
-      недоступность DLQ должна ронять весь пакет (он будет повторён), а не терять отравленную запись.
-      Реализация — <span class="badge-planned">запланировано</span>; в тестах используется записывающая
-      заглушка.</li>
-    <li><code>PartitionMaintainer</code> (<span class="path">.../ingest/partition/PartitionMaintainer.java:26</span>) —
-      один цикл обслуживания (см. «Работа с БД»); расписание и запуск при старте подключит конфигурация
-      консьюмера — <span class="badge-planned">запланировано</span>, сейчас цикл вызывают тесты.</li>
+    <li><code>DeadLetterPublisher</code> — порт мёртвой очереди; боевая реализация
+      <code>KafkaDeadLetterPublisher</code> (<span class="path">.../ingest/kafka/KafkaDeadLetterPublisher.java:23</span>)
+      публикует исходные ключ и значение без изменений плюс заголовки <code>tcs-dlq-reason</code>,
+      <code>tcs-dlq-exception</code> и координаты записи (<code>tcs-dlq-source-partition</code>,
+      <code>tcs-dlq-source-offset</code>). Отправка синхронная с таймаутом
+      <code>tcs.ingest.dead-letter-send-timeout</code>: его истечение или ошибка брокера роняет весь пакет (он
+      будет повторён и может опубликовать запись второй раз — потребители мёртвой очереди обязаны это терпеть),
+      а не теряет отравленную запись.</li>
+    <li><code>OtlpRecordListener</code> (<span class="path">.../ingest/kafka/OtlpRecordListener.java:27</span>) —
+      пакетный слушатель <code>otlp-traces</code>: делегирует пакет <code>IngestService</code> и фиксирует метрики
+      после возврата транзакционного вызова (коммит к этому моменту состоялся). Единственный сбой, который он
+      обрабатывает сам, — SQLSTATE <code>23514</code> («нет партиции для строки»): вызывает
+      <code>PartitionMaintainer.ensureNow()</code> и пробрасывает исключение, чтобы обработчик ошибок контейнера
+      повторил пакет уже в созданные партиции.</li>
+    <li><code>IngesterKafkaConfiguration</code> (<span class="path">.../ingest/kafka/IngesterKafkaConfiguration.java:30</span>) —
+      фабрика контейнера: пакетный слушатель, <code>AckMode.BATCH</code>, свойства консьюмера и параллельность из
+      <code>spring.kafka.*</code> (production: <code>concurrency: 8</code> — по потребителю на партицию топика,
+      <code>max-poll-records: 500</code>, <code>read_committed</code>). Обработчик ошибок —
+      <code>DefaultErrorHandler</code> с экспоненциальным back-off от 500 мс (×2) до
+      <code>tcs.ingest.retry-max-interval</code>: инфраструктурные сбои повторяются бесконечно, а отравленные
+      записи до обработчика не доходят — они уходят в мёртвую очередь внутри сервиса.</li>
+    <li><code>IngestMetrics</code> (<span class="path">.../ingest/IngestMetrics.java:22</span>) — метрики приёма
+      (см. «Метрики» ниже); записываются только для закоммиченных пакетов.</li>
+    <li><code>PartitionMaintainer</code> (<span class="path">.../ingest/partition/PartitionMaintainer.java:37</span>) —
+      один цикл обслуживания (см. «Работа с БД») и <code>ensureNow()</code> — немедленное создание партиций под
+      той же advisory-блокировкой. Запуск: <code>StartupPartitionMaintenance</code>
+      (<span class="path">.../partition/StartupPartitionMaintenance.java:11</span>) — <code>SmartLifecycle</code>
+      фазы 0, поэтому его прогон завершается раньше, чем контейнеры слушателей (фаза по умолчанию — наибольшая)
+      начинают опрос: свежая база получает партиции до первой вставки; и
+      <code>PartitionMaintenanceScheduler</code> (<span class="path">.../partition/PartitionMaintenanceScheduler.java:11</span>) —
+      <code>@Scheduled</code> с периодом <code>tcs.retention.maintenance-interval</code>, первая постановка через
+      интервал после старта (немедленный повторный прогон не нужен — стартовый уже был).</li>
+    <li><code>IngesterConfiguration</code> (<span class="path">.../ingest/IngesterConfiguration.java:33</span>) —
+      боевая сборка: бины декодера, построителя пакетов, кеша ресурсов, сервиса, мёртвой очереди и обслуживания;
+      <code>@EnableScheduling</code>. Адаптеры персистентности регистрируются явным <code>@Import</code>, а не
+      сканированием — та же причина, что у tc-query-api.</li>
     <li><code>IngesterProperties</code> (<span class="path">.../ingest/IngesterProperties.java:18</span>) — все
       пределы в настройках <code>tcs.*</code> (приём, индексирование, хранение), а не в коде или CHECK-ограничениях;
       <code>retentionWindow()</code> собирает доменный <code>RetentionWindow</code>.</li>
@@ -615,21 +650,20 @@
 
   <h3 id="ingester-flow">Потоки данных: путь одного пакета записей</h3>
   <figure class="flow" data-flow="ingestPipeline">
-    <svg viewBox="0 0 980 330" role="img" aria-label="Четыре записи проходят ворота окна хранения, разбор, сборку пакета, кеш и запись">
-      <g class="node planned" id="ig-consumer"><rect x="14" y="30" width="140" height="58" rx="8"/><text x="84" y="54" text-anchor="middle">Kafka-</text><text class="small" x="84" y="72" text-anchor="middle">консьюмер</text></g>
-      <g class="badge" id="ig-consumer-badge"><rect x="19" y="18" width="130" height="17" rx="8"/><text x="84" y="30" text-anchor="middle">запланировано</text></g>
-      <g class="node" id="ig-tests"><rect x="14" y="210" width="140" height="58" rx="8"/><text x="84" y="234" text-anchor="middle">Тесты /</text><text class="small" x="84" y="252" text-anchor="middle">вызывающие (сейчас)</text></g>
+    <svg viewBox="0 0 980 400" role="img" aria-label="Четыре записи проходят ворота окна хранения, разбор, сборку пакета, кеш и запись; сбой уходит в обработчик ошибок с повтором">
+      <g class="node" id="ig-consumer"><rect x="14" y="30" width="150" height="58" rx="8"/><text x="89" y="54" text-anchor="middle">Kafka-консьюмер</text><text class="small" x="89" y="72" text-anchor="middle">concurrency 8 · batch</text></g>
+      <g class="node" id="ig-tests"><rect x="14" y="210" width="150" height="58" rx="8"/><text x="89" y="234" text-anchor="middle">Тесты /</text><text class="small" x="89" y="252" text-anchor="middle">вызывающие</text></g>
       <g class="node" id="ig-gate"><rect x="214" y="30" width="170" height="58" rx="8"/><text x="299" y="54" text-anchor="middle">RetentionWindow</text><text class="small" x="299" y="72" text-anchor="middle">метка записи vs окно</text></g>
       <g class="node" id="ig-decode"><rect x="424" y="30" width="150" height="58" rx="8"/><text x="499" y="54" text-anchor="middle">OtlpRecord-</text><text class="small" x="499" y="72" text-anchor="middle">Decoder</text></g>
       <g class="node" id="ig-build"><rect x="614" y="30" width="150" height="58" rx="8"/><text x="689" y="54" text-anchor="middle">IngestBatch-</text><text class="small" x="689" y="72" text-anchor="middle">Builder</text></g>
       <g class="node" id="ig-cache"><rect x="804" y="30" width="140" height="58" rx="8"/><text x="874" y="54" text-anchor="middle">ResourceWrite-</text><text class="small" x="874" y="72" text-anchor="middle">Cache</text></g>
-      <g class="node danger planned" id="ig-dlq"><rect x="424" y="210" width="150" height="58" rx="8"/><text x="499" y="234" text-anchor="middle">otlp-traces.dlq</text><text class="small" x="499" y="252" text-anchor="middle">порт DeadLetterPublisher</text></g>
-      <g class="badge" id="ig-dlq-badge"><rect x="419" y="198" width="160" height="17" rx="8"/><text x="499" y="210" text-anchor="middle">реализация запланирована</text></g>
+      <g class="node danger" id="ig-dlq"><rect x="424" y="210" width="150" height="58" rx="8"/><text x="499" y="234" text-anchor="middle">otlp-traces.dlq</text><text class="small" x="499" y="252" text-anchor="middle">KafkaDeadLetterPublisher</text></g>
       <g class="node" id="ig-skip"><rect x="214" y="210" width="170" height="58" rx="8"/><text x="299" y="234" text-anchor="middle">Пропуск</text><text class="small" x="299" y="252" text-anchor="middle">IngestResult.expired</text></g>
       <g class="node" id="ig-writer"><rect x="614" y="210" width="150" height="58" rx="8"/><text x="689" y="234" text-anchor="middle">JdbcSpan-</text><text class="small" x="689" y="252" text-anchor="middle">BatchWriter</text></g>
-      <g class="node store" id="ig-commit"><rect x="804" y="210" width="140" height="58" rx="8"/><text x="874" y="234" text-anchor="middle">Коммит</text><text class="small" x="874" y="252" text-anchor="middle">смещения — запланир.</text></g>
-      <path class="edge" d="M154 59 H214"/>
-      <path class="edge" d="M154 239 C 210 239, 245 150, 262 92"/>
+      <g class="node store" id="ig-commit"><rect x="804" y="210" width="140" height="58" rx="8"/><text x="874" y="234" text-anchor="middle">Коммит + метрики</text><text class="small" x="874" y="252" text-anchor="middle">смещения: AckMode.BATCH</text></g>
+      <g class="node danger" id="ig-retry"><rect x="424" y="320" width="330" height="58" rx="8"/><text x="589" y="344" text-anchor="middle">DefaultErrorHandler</text><text class="small" x="589" y="362" text-anchor="middle">back-off 500 мс → retry-max-interval, бесконечно</text></g>
+      <path class="edge" d="M164 59 H214"/>
+      <path class="edge" d="M164 239 C 215 239, 250 150, 267 92"/>
       <path class="edge" d="M384 59 H424"/>
       <path class="edge" d="M574 59 H614"/>
       <path class="edge" d="M764 59 H804"/>
@@ -640,6 +674,9 @@
       <path class="edge" d="M764 239 H804"/>
       <path class="edge" d="M804 225 C 782 200, 790 125, 810 92" stroke-dasharray="4 3"/>
       <text class="edge-label" x="776" y="160" text-anchor="end">recordOnCommit</text>
+      <path class="edge" d="M689 268 V320" stroke-dasharray="4 3"/>
+      <path class="edge" d="M424 349 C 260 349, 235 180, 262 92" stroke-dasharray="4 3"/>
+      <text class="edge-label" x="296" y="336" text-anchor="middle">повтор пакета</text>
       <g class="token hidden" id="ig-t1"><circle r="8" fill="#1d4ed8"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">1</text></g>
       <g class="token hidden" id="ig-t2"><circle r="8" fill="#b3372f"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">2</text></g>
       <g class="token hidden" id="ig-t3"><circle r="8" fill="#8a5a0b"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">3</text></g>
@@ -661,18 +698,47 @@
     <li><strong>Обслуживание.</strong> <code>PartitionMaintainer.runOnce()</code> выполняет цикл шагами, каждый в
       отдельной транзакции и под advisory-блокировкой (<code>pg_try_advisory_xact_lock</code>): экземпляр, не
       взявший блокировку, пропускает шаг — цикл выполняет тот, кто её взял. Порядок: создать партиции до
-      <code>now + partitionsAhead</code> (<code>tc.ensure_partitions</code>); удалить партиции, закончившиеся не
-      позже границы удаления (<code>tc.drop_partitions_ending_before</code> с таймаутом блокировки); и только
-      после успешного удаления — удалить ресурсы, невиданные дольше интервала обновления
+      <code>now + partitionsAhead</code> (<code>tc.ensure_partitions</code>); подсчитать подлежащие удалению
+      партиции по таблицам (<code>countEndingBefore</code>) и тут же удалить их
+      (<code>tc.drop_partitions_ending_before</code> с таймаутом блокировки) — подсчёт и удаление идут в одной
+      транзакции под блокировкой, а реестр партиций меняют только функции обслуживания под той же блокировкой,
+      поэтому карта совпадает с фактически удалённым (сама функция удаления возвращает лишь общее число); и
+      только после успешного удаления — удалить ресурсы, невиданные дольше интервала обновления
       (<code>tc.delete_resources_last_seen_before</code>) и собрать статистику
       (<code>tc.analyze_data_tables</code>). Шаги коммитятся по отдельности, потому что удаление держит свои
       блокировки до коммита; сбой по таймауту (<code>55P03</code>) пробрасывается, следующий цикл пробует снова.
-      Периодический запуск цикла — <span class="badge-planned">запланировано</span> (подключится вместе с
-      консьюмером); сейчас цикл вызывают тесты.</li>
+      Цикл запускается при старте до первого опроса Kafka (<code>StartupPartitionMaintenance</code>, фаза 0) и
+      дальше по расписанию (<code>PartitionMaintenanceScheduler</code>).</li>
     <li><strong>Границы.</strong> Все границы считаются доменным <code>RetentionWindow</code> от бина
       <code>Clock</code>: окно хранения, ширина партиции, запас на удаление и допуск будущего — настройки
       <code>tcs.retention.*</code> и <code>tcs.ingest.future-timestamp-tolerance</code>.</li>
   </ul>
+
+  <h3 id="ingester-metrics">Метрики</h3>
+  <p>Метрики приёма записывает слушатель и только после возврата транзакционного
+  <code>IngestService.ingest</code> — к этому моменту коммит базы состоялся. Семантика счётчиков —
+  <strong>at-least-once обработка</strong>: они измеряют успешно закоммиченные попытки доставки, а не уникальные
+  вставленные строки. Упавшая транзакционная попытка не считается вовсе (поэтому <code>IngestService</code>
+  метрик не касается — счётчики внутри транзакции при откате и повторе посчитали бы один логический пакет
+  дважды); намеренный повтор — например, после сброса консьюмер-группы — считается как новая попытка, хотя
+  запись в базу остаётся идемпотентной.</p>
+  <ul>
+    <li><code>tcs.ingest.records{outcome=accepted|expired|dead_letter}</code>, <code>tcs.ingest.spans</code>,
+      <code>tcs.ingest.attributes</code> — записи по исходам, записанные спаны и строки поискового индекса;</li>
+    <li><code>tcs.ingest.key.mismatch</code> — принятые записи, чей ключ не совпал ни с одним идентификатором
+      трейса полезной нагрузки (ключу не доверяют — расхождение только считается);
+      <code>tcs.ingest.attributes.too.long</code> — поисковые формы, отброшенные по пределу длины;</li>
+    <li><code>tcs.ingest.batch.duration</code> и <code>tcs.ingest.batch.size</code> — только для закоммиченных
+      пакетов: таймер измеряет полезную работу приёма, а не ожидание базы во время сбоев с повторами;</li>
+    <li><code>tcs.partitions.ahead</code> — gauge запаса покрытия в секундах от текущего времени до
+      <code>coveredUntil()</code>; читается живьём при каждом опросе метрик, поэтому остановившееся обслуживание
+      видно как тающий запас. Исчерпанное покрытие и недоступная база прижимают его к нулю — отрицательный запас
+      не публикуется, и опрос метрик не падает вместе с базой;</li>
+    <li><code>tcs.partitions.dropped{table=…}</code> — реально удалённые партиции в разрезе родительских таблиц;
+      инкремент только после коммита шага удаления, по карте <code>countEndingBefore</code>.</li>
+  </ul>
+  <p>Самотрассировка выключена (<code>management.tracing.export.otlp.enabled=false</code>): иначе спаны самого
+  ingester'а ушли бы обратно в его же топик.</p>
 </section>
 
 <section id="query">
@@ -890,8 +956,8 @@
 
   <h3>Назначение</h3>
   <p>Общая инфраструктура интеграционных тестов всех модулей: контейнеры PostgreSQL и Kafka на всю JVM, OIDC-издатель
-  на WireMock, управляемые часы и пробы для утверждений. Именно здесь живут текущие точки входа в прикладные
-  сервисы приёма и чтения, пока транспортные адаптеры не написаны. Пакет намеренно вынесен из
+  на WireMock, управляемые часы и пробы для утверждений — в том числе прогоняющие настоящий Kafka-конвейер
+  ingester'а от записи в топик до закоммиченных смещений. Пакет намеренно вынесен из
   <code>ru.aasmc.tracing.collector</code>, чтобы сканирование компонентов сервисов никогда не подхватывало эти
   классы.</p>
 
@@ -916,9 +982,14 @@
       регистрируется только при наличии соответствующего модуля Spring Boot в classpath (у tc-query-api нет
       Kafka), а модули, входящие под конкретной ролью (мигратор — как <code>tc_migrator</code>), отключают
       подключение PostgreSQL свойством и настраивают <code>spring.datasource.*</code> сами.</li>
-    <li><code>KafkaTopicsFixture</code> / <code>KafkaProbe</code> — топики создаются через <code>Admin</code>,
-      как администраторы платформы (в тестах 3 партиции вместо продакшн 24, маршрутизация key = traceId та же);
-      проба шлёт сырые байты с заголовками и читает топик с начала.</li>
+    <li><code>KafkaTopicsFixture</code> / <code>KafkaProbe</code> (<span class="path">tc-test-infra/src/main/java/ru/aasmc/tracing/testinfra/KafkaProbe.java:34</span>) —
+      топики создаются через <code>Admin</code>, как администраторы платформы (в тестах 3 партиции вместо
+      продакшн 24, маршрутизация key = traceId та же; <code>createStandardTopics</code> — <code>otlp-traces</code>
+      и его DLQ). Проба шлёт записи со строковым или байтовым ключом и заголовками, читает топик с начала с
+      ограничением по времени (<code>readFromBeginning</code>), снимает концевые смещения
+      (<code>endOffsets</code>) и закоммиченные смещения консьюмер-группы (<code>committedOffsets</code>) и умеет
+      сбрасывать группу к началу (<code>resetToBeginning</code>, группа при этом должна быть неактивна) — этого
+      достаточно, чтобы проверять фиксацию смещений после коммита и повторную обработку пакетов.</li>
     <li><code>JdbcProbe</code> — утверждения под суперпользователем на соединениях вне пула приложения; сессии в
       UTC, чтобы отображаемые метки времени не зависели от зоны JVM.</li>
     <li><code>MutableClock</code> + <code>ClockTestConfiguration</code> — часы, которые тесты устанавливают и
@@ -956,7 +1027,7 @@
 
 </main>
 <footer>
-  База знаний TCS v2 · последнее обновление: 3 декабря 2026 · отражает коммит <code>53ea330c432aaa4650e7db6a0a1258537b4a4f60</code>
+  База знаний TCS v2 · последнее обновление: 3 декабря 2026 · отражает коммит <code>e5fa72274626d6b89a0d0ff6cd1dd0cfb693c2fd</code>
 </footer>
 
 <script>
@@ -1010,18 +1081,19 @@ const FLOWS = {
     ]
   },
   ingestPipeline: {
-    summary: "Итог: из четырёх записей одна пропущена как просроченная, две ушли в мёртвую очередь (из будущего и невалидная), одна записана — ресурсы, спаны и строки индекса одной транзакцией.",
+    summary: "Итог: из четырёх записей одна пропущена как просроченная, две ушли в мёртвую очередь (из будущего и невалидная), одна записана — одной транзакцией; смещения зафиксированы после коммита, метрики записаны по закоммиченному итогу.",
     steps: [
-      { move: { "ig-t1": [60, 239], "ig-t2": [73, 239], "ig-t3": [86, 239], "ig-t4": [99, 239] }, hl: ["ig-tests"], text: "Сейчас пакет записей в <code>IngestService.ingest</code> передают интеграционные тесты и другие вызывающие; Kafka-консьюмер, который будет опрашивать <code>otlp-traces</code> и фиксировать смещения после коммита, — <strong>запланирован</strong>. Контракт зафиксирован уже сейчас: вся пачка — одна транзакция базы." },
+      { move: { "ig-t1": [65, 59], "ig-t2": [78, 59], "ig-t3": [91, 59], "ig-t4": [104, 59] }, hl: ["ig-consumer"], text: "Пакетный контейнер опрашивает <code>otlp-traces</code> (production: <code>concurrency 8</code> — по потребителю на партицию, до 500 записей за опрос, <code>read_committed</code>) и передаёт пакет слушателю <code>OtlpRecordListener</code>, который делегирует его <code>IngestService</code>. Интеграционные тесты вызывают сервис напрямую — путь тот же. Контракт: вся пачка — одна транзакция базы." },
       { move: { "ig-t1": [275, 59], "ig-t2": [288, 59], "ig-t3": [301, 59], "ig-t4": [314, 59] }, hl: ["ig-gate"], text: "Судьба каждой записи решается по её метке Kafka (времени приёма) до разбора: <code>RetentionWindow</code> сравнивает её с окном хранения и допуском будущего. Записи без метки (<code>NO_TIMESTAMP</code>) сразу считаются просроченными." },
-      { move: { "ig-t4": [299, 239] }, hl: ["ig-skip"], text: "Запись 4 старше окна (как и любая запись без метки): партиции, куда её писать, уже удалены — пропуск и счётчик <code>IngestResult.expired</code>; смещение зафиксирует консьюмер, когда появится." },
-      { move: { "ig-t3": [499, 239] }, hl: ["ig-dlq"], text: "Запись 3 дальше допуска в будущем (часы продюсера сломаны): публикация в <code>otlp-traces.dlq</code> через порт <code>DeadLetterPublisher</code> с причиной <code>FUTURE_TIMESTAMP</code> и координатами записи. Реализация порта — <strong>запланирована</strong>; в тестах — записывающая заглушка." },
+      { move: { "ig-t4": [299, 239] }, hl: ["ig-skip"], text: "Запись 4 старше окна (как и любая запись без метки): партиции, куда её писать, уже удалены — пропуск и счётчик <code>IngestResult.expired</code>; смещение всё равно зафиксируется после коммита." },
+      { move: { "ig-t3": [499, 239] }, hl: ["ig-dlq"], text: "Запись 3 дальше допуска в будущем (часы продюсера сломаны): <code>KafkaDeadLetterPublisher</code> синхронно публикует её в <code>otlp-traces.dlq</code> — исходные ключ и значение без изменений плюс заголовки <code>tcs-dlq-reason</code> (<code>FUTURE_TIMESTAMP</code>), <code>tcs-dlq-exception</code> и координаты исходной записи. Недоступная DLQ роняет весь пакет, а не теряет запись." },
       { move: { "ig-t1": [485, 59], "ig-t2": [513, 59] }, hl: ["ig-decode"], text: "Остальные записи разбираются: protobuf → доменные типы с проверкой инвариантов OTLP (16/8-байтовые ненулевые идентификаторы, конец не раньше начала)." },
       { move: { "ig-t2": [499, 239] }, hl: ["ig-dlq"], text: "Запись 2 невалидна: запись отклоняется целиком (частичного принятия нет) и уходит в DLQ с причиной <code>UNDECODABLE</code>/<code>INVALID_ID</code>/<code>INVALID_TIME</code>; значение <code>null</code> (томбстоун) — тоже <code>UNDECODABLE</code>." },
-      { move: { "ig-t1": [689, 59] }, hl: ["ig-build"], text: "Принятые записи со штампом (receivedAt + поисковые ключи из заголовков <code>tcs-searchable-attribute</code> и настроек; заголовки с пустым значением пропускаются) собираются в <code>IngestBatch</code>: ресурсы по хешу, спаны с дедупликацией, строки индекса только для поисковых ключей." },
+      { move: { "ig-t1": [689, 59] }, hl: ["ig-build"], text: "Принятые записи со штампом (receivedAt + поисковые ключи из заголовков <code>tcs-searchable-attribute</code> и настроек) собираются в <code>IngestBatch</code>: ресурсы по хешу, спаны с дедупликацией, строки индекса только для поисковых ключей. Формы длиннее предела не индексируются и считаются (<code>tooLongValues</code>); ключ записи, не совпавший с payload, лишь считается (<code>keyMismatches</code>)." },
       { move: { "ig-t1": [874, 59] }, hl: ["ig-cache"], text: "<code>ResourceWriteCache</code>: ресурсы, записанные меньше интервала обновления назад (по времени приёма, не по настенным часам), исключаются из upsert'а." },
       { move: { "ig-t1": [689, 239] }, hl: ["ig-writer"], text: "<code>JdbcSpanBatchWriter</code> пишет пакет тремя операторами <code>INSERT … unnest</code> в объемлющей транзакции." },
-      { move: { "ig-t1": [874, 239] }, hl: ["ig-commit"], text: "Коммит: кеш запоминает хеши ресурсов (<code>recordOnCommit</code>) и вытесняет записи старше окна хранения. Любой сбой — база или DLQ — откатывает пакет целиком, и он повторяется: запись идемпотентна. Фиксация смещений появится вместе с консьюмером (<strong>запланировано</strong>)." }
+      { move: { "ig-t1": [874, 239] }, hl: ["ig-commit"], text: "Транзакция коммитится; кеш запоминает хеши ресурсов (<code>recordOnCommit</code>) и вытесняет записи старше окна хранения. После возврата слушателя контейнер фиксирует смещения (<code>AckMode.BATCH</code>), а метрики пакета записываются по <code>IngestResult</code> — упавшая попытка не считает ничего." },
+      { hl: ["ig-retry", "ig-consumer", "ig-gate"], text: "Сбой инфраструктуры (база, DLQ) откатывает пакет целиком: <code>DefaultErrorHandler</code> повторяет его бесконечно с экспоненциальным back-off от 500 мс до <code>tcs.ingest.retry-max-interval</code>. SQLSTATE <code>23514</code> («нет партиции для строки») слушатель обрабатывает сам: <code>ensureNow()</code> создаёт партиции — и пакет повторяется уже в них. Повторная запись идемпотентна; намеренный повтор (например, после сброса группы) считается метриками как новая попытка." }
     ]
   },
   querySearch: {
