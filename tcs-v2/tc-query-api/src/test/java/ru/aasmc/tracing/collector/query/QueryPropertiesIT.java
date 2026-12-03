@@ -25,6 +25,7 @@ class QueryPropertiesIT {
         "tcs.query.max-page-size=100",
         "tcs.query.clock-skew-allowance=1m",
         "tcs.query.attribute-keys-cache-ttl=30s",
+        "tcs.query.fallback-health-cache-ttl=5s",
         "tcs.retention.window=1h"
     };
 

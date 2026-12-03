@@ -18,6 +18,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param clockSkewAllowance допуск на расхождение часов продюсеров и брокера: нижняя граница времени приёма
  *     вычисляется как начало поиска минус этот допуск
  * @param attributeKeysCacheTtl как долго кэшируется список ключей атрибутов
+ * @param fallbackHealthCacheTtl как долго кэшируется результат проверки здоровья реплики, прежде чем чтения
+ *     пойдут на primary
  */
 @ConfigurationProperties("tcs.query")
 public record QueryProperties(
@@ -28,13 +30,15 @@ public record QueryProperties(
         int defaultPageSize,
         int maxPageSize,
         Duration clockSkewAllowance,
-        Duration attributeKeysCacheTtl) {
+        Duration attributeKeysCacheTtl,
+        Duration fallbackHealthCacheTtl) {
 
     public QueryProperties {
         requirePositive(statementTimeout, "statementTimeout");
         requireMillisecondResolution(statementTimeout, "statementTimeout");
         requirePositive(clockSkewAllowance, "clockSkewAllowance");
         requirePositive(attributeKeysCacheTtl, "attributeKeysCacheTtl");
+        requirePositive(fallbackHealthCacheTtl, "fallbackHealthCacheTtl");
         if (maxSpansPerTrace < 1 || maxSpanMatches < 1 || maxCriteria < 1 || defaultPageSize < 1 || maxPageSize < 1) {
             throw new IllegalArgumentException(
                     "query limits must be positive: max spans per trace " + maxSpansPerTrace + ", max span matches "

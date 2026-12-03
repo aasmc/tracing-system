@@ -4,24 +4,30 @@ Last updated: 2026-12-03 (orchestrator session 2)
 
 ## Position
 
-- **Current activity:** Phase 4 — **ACCEPTED** (`reports/4-acceptance.md`), code/docs committed as `e5fa722`; knowledge-base refresh is complete and browser-verified. Phase 4 hand-over is complete.
-- **Previous phases:** 0, S, 1, 2, 3 — done and committed through `e311d97`; their review corrections and knowledge-base redesign are `53ea330` and `677be5d`.
-- **Next task packet:** Phase 5 — REST API, NOT STARTED; awaits the user's go-ahead after the Phase 4 hand-over.
-- **Knowledge base:** agent-9 updated the accepted Phase 4 flows and verified desktop/mobile Chromium behaviour. Footer reflects code commit `e5fa72274626d6b89a0d0ff6cd1dd0cfb693c2fd`.
+- **Current activity:** Phase 5 — **ACCEPTED** (`reports/5-acceptance.md`). Plan §7 and result §10.8 are updated; knowledge-base refresh and phase commits are in progress.
+- **Previous phases:** 0, S, 1, 2, 3 — done through `e311d97` plus review `53ea330`/`677be5d`; Phase 4 ACCEPTED and committed as `e5fa722`/`14e18c4`.
+- **Next task packet:** Phase 6 — UI, NOT STARTED. Do not dispatch until the Phase 5 code/knowledge-base commits and hand-over are complete.
+- **Knowledge base:** agent-9 is updating the accepted REST/security/OpenAPI/fallback flows. Footer placeholder is replaced with the Phase 5 code commit hash before the separate page commit.
+
+## Phase 5 verification
+
+- Final independent review: **APPROVE** (`reports/5-final-review.md`); acceptance: **ACCEPT** (`reports/5-acceptance.md`). All four review findings, the R-03 full-verify failure and final text-block finding are closed.
+- Orchestrator and acceptor full `mvn verify`: **BUILD SUCCESS**, all 9 modules, 364 tests, zero failures/errors/skips, all JaCoCo gates green (query-api 97.0 % line / 80.8 % branch).
+- R-01…R-09 cover exact REST DTOs/errors, repeated/dotted criteria, stable paging/warnings, key TTL, business operations, production JWT/CORS/CIDRs, real DB timeout, byte+semantic OpenAPI parity and real replica-to-primary fallback.
 
 ## Phase 4 verification
 
-- Final independent review: **APPROVE** (`reports/4-final-review.md`); acceptance: **ACCEPT** (`reports/4-acceptance.md`). All seven original and two re-review findings are closed.
-- Final flake gate: **10/10 consecutive runs**, each with 14 M integration tests green; evidence in `reports/4-flake-gate.md`.
-- Orchestrator and acceptor full `mvn verify`: **BUILD SUCCESS**, all 9 modules, 327 tests, zero failures/errors/skips, all JaCoCo gates green (tc-ingester 97.4 % line / 84.0 % branch).
-- M-01…M-08 cover rows-before-offsets, real DLQ, replay, DB outage/recovery, missing partitions, lifecycle ordering/failure, real scheduler/counters and no self-tracing. Async listener/scheduler tests use `tc_ingester`.
+- Final review **APPROVE**; acceptance **ACCEPT**; all seven original and two re-review findings closed.
+- Final flake gate: **10/10 consecutive runs**, 14 M tests per run. Full reactor: 327 tests green; tc-ingester 97.4 % line / 84.0 % branch.
+- M-01…M-08 cover rows-before-offsets, real DLQ, replay, DB outage/recovery, missing partitions, lifecycle ordering/failure, scheduler/counters and no self-tracing. Async tests use `tc_ingester`.
 
 ## Deviations log
 
-- 2c → 04 §5.2: link JSON has no `flags` member (domain `SpanLink` has no flags); empty OTLP value stored as JSON `null`. Written into the doc.
-- Convention fix (2026-12-02): `Optional<SearchCursor>` parameter replaced by overloads; field injection removed from new test classes; `@Nullable` on optional `schemaUrl`. `CONVENTIONS.md` created and made binding for all briefs.
-- Review (2026-12-03): nullable `Span.parentSpanId` with `Optional parent()`; trace-id-only stable pagination; `$kvlist`; microsecond partition names; positive database timeouts below 1 ms and integer-max limits rejected. Details in plan §10.6.
-- Phase 4 (2026-12-03): scheduler initial delay equals the maintenance interval because SmartLifecycle phase 0 owns startup maintenance; metrics use explicit at-least-once processing semantics (committed attempts, not unique inserted rows); per-table dropped counters use count-before-drop in the same locked transaction and increment after commit. Details in plan §10.7 and docs 03/04.
+- 2c → 04 §5.2: link JSON has no `flags` member (domain `SpanLink` has no flags); empty OTLP value stored as JSON `null`.
+- Convention fix (2026-12-02): Optional parameters replaced by overloads; field injection removed; nullable schemaUrl annotated. `CONVENTIONS.md` is binding for all briefs.
+- Review (2026-12-03): nullable span parent with Optional accessor; trace-id-only pagination; `$kvlist`; microsecond partition names; sub-ms database timeouts and integer-max limits rejected. Details in plan §10.6.
+- Phase 4: lifecycle owns immediate maintenance, scheduler initial delay equals its interval; metrics count committed at-least-once processing attempts; per-table drop metrics count in the same locked transaction and increment after commit. Details in §10.7.
+- Phase 5: OpenAPI uses `x-attr-criteria` plus explicit ProblemDetail/error/Warning models; fallback health has a Clock-driven TTL and per-pool Hikari binding; Prometheus exposure and allowed CIDRs are configurable; CORS exposes Warning. Details in §10.8 and 03 §4.13.
 
 ## Blockers
 
@@ -31,9 +37,9 @@ Last updated: 2026-12-03 (orchestrator session 2)
 
 | Agent | Type | Layer/task | Status |
 |---|---|---|---|
-| agent-0 | coder | ingester-side implementer | Phase 4 implementation and all review corrections done; full reactor green |
-| agent-7 | coder | query-api implementer (Phase 3) | Phase 3 done; standing implementer |
-| agent-9 | coder | knowledge-base agent | Phase 4 flows updated; desktop/mobile Chromium verification green |
+| agent-0 | coder | ingester-side implementer | Phase 4 implementation and review corrections done |
+| agent-7 | coder | query-api implementer | Phase 5 REST/security/OpenAPI/fallback and all corrections done |
+| agent-9 | coder | knowledge-base agent | updating accepted Phase 5 flows and verifying the page |
 | agent-10 | reviewer | Phase 3 review | APPROVE after fixes |
-| agent-11 | acceptor | phase gates | Phase 3 ACCEPT; Phase 4 ACCEPT |
-| agent-14 | reviewer | independent reviews | Phases 0–3 findings corrected; Phase 4 final APPROVE |
+| agent-11 | acceptor | phase gates | Phase 3 ACCEPT; Phase 4 ACCEPT; Phase 5 ACCEPT |
+| agent-14 | reviewer | independent reviews | Phases 0–3 corrected; Phase 4 final APPROVE; Phase 5 final APPROVE |

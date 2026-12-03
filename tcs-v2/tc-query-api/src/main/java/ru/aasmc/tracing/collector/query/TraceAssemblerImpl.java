@@ -9,6 +9,7 @@ import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import ru.aasmc.tracing.collector.domain.trace.ResourceHash;
+import ru.aasmc.tracing.collector.domain.trace.SpanId;
 import ru.aasmc.tracing.collector.domain.trace.SpanKind;
 import ru.aasmc.tracing.collector.domain.trace.StatusCode;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
@@ -53,6 +54,19 @@ class TraceAssemblerImpl implements TraceAssembler {
     public TraceView assemble(TraceId traceId) {
         Objects.requireNonNull(traceId, "traceId");
         return transactions.read(() -> doAssemble(traceId));
+    }
+
+    @Override
+    public SpanMatches spanMatches(SpanId spanId) {
+        Objects.requireNonNull(spanId, "spanId");
+        return transactions.read(() -> {
+            List<SpanMatches.SpanMatch> matches =
+                    reader.tracesContainingSpan(spanId, properties.maxSpanMatches()).stream()
+                            .map(match -> new SpanMatches.SpanMatch(
+                                    match.traceId().toHex(), match.spanName(), match.serviceName(), match.start()))
+                            .toList();
+            return new SpanMatches(HEX.toHexDigits(spanId.value()), matches);
+        });
     }
 
     private TraceView doAssemble(TraceId traceId) {

@@ -1,0 +1,513 @@
+openapi: 3.1.0
+info:
+  title: TCS Query API
+  description: Поиск и чтение трейсов и бизнес-операций Trace Collector System
+  version: v2
+servers:
+- url: /
+security:
+- bearer: []
+paths:
+  /api/v2/traces:
+    get:
+      tags:
+      - search-controller
+      operationId: search
+      parameters:
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          headers:
+            Warning:
+              description: "RFC 7234 warning 299 emitted when a search parameter was\
+                \ relaxed (clamped from or limit); one header per warning, exposed\
+                \ to CORS clients"
+              schema:
+                type: string
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TraceSearchPage"
+        "400":
+          description: Invalid parameters; the code property names the violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "503":
+          description: The query exceeded the statement timeout; add a criterion or
+            narrow the time range
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+      x-attr-criteria:
+        prefix: attr.
+        valueSchema:
+          type: string
+        minItems: 1
+        repeatable: true
+        description: "Search criteria are repeated attr.<key>=<value> query parameters:\
+          \ at least one is required, every value of a repeated key is a separate\
+          \ criterion AND-ed across the trace's spans, exact duplicates count once"
+  /api/v2/traces/{traceId}:
+    get:
+      tags:
+      - trace-controller
+      operationId: trace
+      parameters:
+      - name: traceId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TraceView"
+        "400":
+          description: Invalid parameters; the code property names the violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "404":
+          description: Not found within the retention window
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "503":
+          description: The query exceeded the statement timeout; add a criterion or
+            narrow the time range
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+  /api/v2/traces/{traceId}/business-operations:
+    get:
+      tags:
+      - trace-controller
+      operationId: traceOperations
+      parameters:
+      - name: traceId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BusinessOperationView"
+        "400":
+          description: Invalid parameters; the code property names the violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "503":
+          description: The query exceeded the statement timeout; add a criterion or
+            narrow the time range
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+  /api/v2/spans/{spanId}:
+    get:
+      tags:
+      - trace-controller
+      operationId: span
+      parameters:
+      - name: spanId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/SpanMatches"
+        "400":
+          description: Invalid parameters; the code property names the violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "503":
+          description: The query exceeded the statement timeout; add a criterion or
+            narrow the time range
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+  /api/v2/business-operations/{definition}:
+    get:
+      tags:
+      - business-operation-controller
+      operationId: operation
+      parameters:
+      - name: definition
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: key
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: value
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/BusinessOperationView"
+        "400":
+          description: Invalid parameters; the code property names the violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "404":
+          description: Not found within the retention window
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "503":
+          description: The query exceeded the statement timeout; add a criterion or
+            narrow the time range
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+  /api/v2/business-operation-definitions:
+    get:
+      tags:
+      - business-operation-controller
+      operationId: definitions
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BusinessOperationDefinitionView"
+        "503":
+          description: The query exceeded the statement timeout; add a criterion or
+            narrow the time range
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+  /api/v2/attribute-keys:
+    get:
+      tags:
+      - search-controller
+      operationId: attributeKeys
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  type: string
+        "503":
+          description: The query exceeded the statement timeout; add a criterion or
+            narrow the time range
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+components:
+  schemas:
+    TraceSearchPage:
+      type: object
+      properties:
+        traces:
+          type: array
+          items:
+            $ref: "#/components/schemas/TraceSummaryView"
+        nextCursor:
+          type: string
+    TraceSummaryView:
+      type: object
+      properties:
+        traceId:
+          type: string
+        rootServiceName:
+          type: string
+        rootSpanName:
+          type: string
+        rootSpanFound:
+          type: boolean
+        start:
+          type: string
+          format: date-time
+        duration:
+          type: string
+        spanCount:
+          type: integer
+          format: int32
+        errorCount:
+          type: integer
+          format: int32
+        serviceNames:
+          type: array
+          items:
+            type: string
+    AttributeView:
+      type: object
+      properties:
+        key:
+          type: string
+        type:
+          type: string
+        value: {}
+    EventView:
+      type: object
+      properties:
+        name:
+          type: string
+        time:
+          type: string
+          format: date-time
+        attributes:
+          type: array
+          items:
+            $ref: "#/components/schemas/AttributeView"
+    LinkView:
+      type: object
+      properties:
+        traceId:
+          type: string
+        spanId:
+          type: string
+        traceState:
+          type: string
+        attributes:
+          type: array
+          items:
+            $ref: "#/components/schemas/AttributeView"
+    ResourceView:
+      type: object
+      properties:
+        schemaUrl:
+          type: string
+        attributes:
+          type: array
+          items:
+            $ref: "#/components/schemas/AttributeView"
+    ScopeView:
+      type: object
+      properties:
+        name:
+          type: string
+        version:
+          type: string
+    SpanView:
+      type: object
+      properties:
+        spanId:
+          type: string
+        parentSpanId:
+          type: string
+        name:
+          type: string
+        kind:
+          type: string
+        serviceName:
+          type: string
+        start:
+          type: string
+          format: date-time
+        durationNanos:
+          type: integer
+          format: int64
+        statusCode:
+          type: string
+        statusMessage:
+          type: string
+        attributes:
+          type: array
+          items:
+            $ref: "#/components/schemas/AttributeView"
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/EventView"
+        links:
+          type: array
+          items:
+            $ref: "#/components/schemas/LinkView"
+        resource:
+          type: string
+        scope:
+          $ref: "#/components/schemas/ScopeView"
+        receivedAt:
+          type: string
+          format: date-time
+    TraceView:
+      type: object
+      properties:
+        traceId:
+          type: string
+        summary:
+          $ref: "#/components/schemas/TraceSummaryView"
+        spans:
+          type: array
+          items:
+            $ref: "#/components/schemas/SpanView"
+        resources:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/ResourceView"
+        truncated:
+          type: boolean
+    BusinessOperationView:
+      type: object
+      properties:
+        definition:
+          type: string
+        primaryValues:
+          type: array
+          items:
+            type: string
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+        hasErrors:
+          type: boolean
+        truncated:
+          type: boolean
+        traces:
+          type: array
+          items:
+            $ref: "#/components/schemas/OperationTraceView"
+    LinkingValue:
+      type: object
+      properties:
+        key:
+          type: string
+        value:
+          type: string
+        spanId:
+          type: string
+    OperationTraceView:
+      type: object
+      properties:
+        summary:
+          $ref: "#/components/schemas/TraceSummaryView"
+        linkingValues:
+          type: array
+          items:
+            $ref: "#/components/schemas/LinkingValue"
+    SpanMatch:
+      type: object
+      properties:
+        traceId:
+          type: string
+        spanName:
+          type: string
+        serviceName:
+          type: string
+        start:
+          type: string
+          format: date-time
+    SpanMatches:
+      type: object
+      properties:
+        spanId:
+          type: string
+        matches:
+          type: array
+          items:
+            $ref: "#/components/schemas/SpanMatch"
+    BusinessOperationDefinitionView:
+      type: object
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        keys:
+          type: array
+          items:
+            $ref: "#/components/schemas/Key"
+    Key:
+      type: object
+      properties:
+        key:
+          type: string
+        seenInWindow:
+          type: boolean
+    ProblemDetail:
+      type: object
+      description: RFC 9457 problem detail with the stable machine-readable code property
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+          format: int32
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri
+        code:
+          type: string
+          description: "Stable error code, e.g. TRACE_NOT_FOUND"
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

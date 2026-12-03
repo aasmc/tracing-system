@@ -899,6 +899,13 @@ tcs:
 
 springdoc generates `/v3/api-docs`; the UI generates its client from it in the build (§6.4).
 
+**Deviation (Phase 5).** As built:
+- §4.10: the replica/primary routing is `ReplicaFirstDataSource` behind `tcs.query.fallback-datasource.url`; the replica pool binds `spring.datasource.hikari.*`, the primary pool `tcs.query.fallback-datasource.hikari.*`, and the router is the `@Primary` `DataSource`. The replica health check (connection validation) is cached for `tcs.query.fallback-health-cache-ttl` (default 5 s). The statement timeout is applied per read transaction with `set_config('statement_timeout', …, true)` (parameterized `SET LOCAL`).
+- §4.12: the prometheus restriction uses `tcs.security.prometheus-allowed-cidrs` (list of CIDRs; empty denies everyone, deployment sets the cluster networks); the endpoint is exposed via `management.endpoints.web.exposure.include: health,prometheus` with `micrometer-registry-prometheus`. CORS allows GET with `Authorization`/`Content-Type` headers from `tcs.security.cors-allowed-origins` and exposes the `Warning` header so cross-origin clients see search relaxations; a disallowed origin is rejected with 403 by the CORS filter.
+- §4.13: what springdoc cannot derive from code is added by an `OpenApiCustomizer`: the `x-attr-criteria` extension on `GET /traces` (prefix `attr.`, string value schema, at least one criterion, a repeated parameter value is a separate AND-ed criterion, exact duplicates count once), a shared `ProblemDetail` schema with the `code` property, the actual 400/404/503 responses per operation, and the `Warning` response header on search. The document pins a relative server URL `/` (the generated one would embed the random port) and is committed byte-for-byte at `tc-query-api/src/main/resources/openapi/tc-query-api.openapi.yaml`; a test fails on any drift.
+- Search criteria arrive as repeated `attr.<key>=<value>` query parameters; every value of every parameter becomes a criterion (values of one key are AND-ed across the trace's spans).
+- ProblemDetail responses carry `title` = the code and `detail` = the exception message.
+
 ---
 
 ## 5. `tc-schema-migrator`

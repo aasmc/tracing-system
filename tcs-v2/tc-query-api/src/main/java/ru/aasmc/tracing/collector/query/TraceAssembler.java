@@ -1,9 +1,11 @@
 package ru.aasmc.tracing.collector.query;
 
+import ru.aasmc.tracing.collector.domain.trace.SpanId;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 
 /**
- * Собирает полное представление одного трейса из сохранённых спанов и ресурсов.
+ * Собирает полное представление одного трейса из сохранённых спанов и ресурсов, а также находит трейсы по
+ * идентификатору спана.
  */
 public interface TraceAssembler {
 
@@ -24,4 +26,15 @@ public interface TraceAssembler {
      * @throws QueryTimeoutException если чтение не уложилось в таймаут оператора
      */
     TraceView assemble(TraceId traceId);
+
+    /**
+     * Трейсы, содержащие спан с заданным идентификатором, новые первыми. Идентификаторы спанов 64-битные и
+     * могут повторяться в разных трейсах, поэтому совпадений может быть несколько; отдаётся не больше
+     * {@code tcs.query.max-span-matches}.
+     *
+     * @param spanId идентификатор спана
+     * @return совпадения; пустой список — не ошибка: спана может не быть в окне хранения
+     * @throws QueryTimeoutException если чтение не уложилось в таймаут оператора
+     */
+    SpanMatches spanMatches(SpanId spanId);
 }

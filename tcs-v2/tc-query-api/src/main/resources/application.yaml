@@ -5,6 +5,23 @@ spring:
     hikari:
       # каждое соединение TCS работает в UTC; опция JDBC URL не побеждает зону JVM по умолчанию
       connection-init-sql: SET TIME ZONE 'UTC'
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # издатель JWT; в тестах его подменяет WireMock-издатель из tc-test-infra
+          issuer-uri: ${OIDC_ISSUER:}
+springdoc:
+  # документ описывает только API v2; его каноническая копия — openapi/tc-query-api.openapi.yaml
+  paths-to-match: /api/v2/**
+  api-docs:
+    path: /v3/api-docs
+management:
+  endpoints:
+    web:
+      exposure:
+        # health открыт, prometheus ограничен сетями tcs.security.prometheus-allowed-cidrs
+        include: health,prometheus
 tcs:
   retention:
     # общая с ingester'ом настройка: поиск обрезает начало диапазона по началу окна хранения
@@ -18,8 +35,15 @@ tcs:
     max-page-size: 100
     clock-skew-allowance: 1m
     attribute-keys-cache-ttl: 30s
+    # как долго результат проверки здоровья реплики считается свежим, прежде чем чтения уйдут на primary
+    fallback-health-cache-ttl: 5s
   business-operations:
     max-traces: 200
     max-rounds: 8
     # определения видов операций поставляет развёртывание; каждый ключ должен быть поисковым у продюсеров
     definitions: []
+  security:
+    required-scope: tcs.read
+    # источники UI для CORS и сети prometheus задаёт развёртывание; пустые списки — самый строгий режим
+    cors-allowed-origins: []
+    prometheus-allowed-cidrs: []

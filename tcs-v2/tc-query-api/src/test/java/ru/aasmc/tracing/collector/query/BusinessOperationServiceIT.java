@@ -17,12 +17,10 @@ import org.junit.jupiter.api.Test;
 import ru.aasmc.tracing.collector.domain.DomainViolationException;
 import ru.aasmc.tracing.collector.domain.ViolationCode;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
-import ru.aasmc.tracing.collector.domain.trace.SpanId;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 import ru.aasmc.tracing.collector.testmodel.db.IngestBatchBuilder;
-import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
 import ru.aasmc.tracing.collector.testmodel.domain.IdpScenario;
 import ru.aasmc.tracing.testinfra.TestIds;
 import ru.aasmc.tracing.testinfra.TestRoles;
@@ -44,18 +42,19 @@ import ru.aasmc.tracing.testinfra.TestRoles;
         })
 class BusinessOperationServiceIT {
 
-    private static final Duration WIDTH = Duration.ofMinutes(10);
     private static final Instant DAY = Instant.parse("2035-05-01T00:00:00Z");
 
     private final BusinessOperationService service;
     private final SpanBatchWriter writer;
     private final PartitionRepository partitions;
+    private final IdpLoginFixture fixture;
 
     BusinessOperationServiceIT(
             BusinessOperationService service, SpanBatchWriter writer, PartitionRepository partitions) {
         this.service = service;
         this.writer = writer;
         this.partitions = partitions;
+        this.fixture = new IdpLoginFixture(writer, partitions);
     }
 
     @BeforeEach
@@ -71,7 +70,7 @@ class BusinessOperationServiceIT {
     @Test
     @DisplayName("операция от значения связывает все три трейса входа с их связывающими значениями")
     void given_loginTraces_when_operationFromValue_then_allLinked() {
-        Login login = seedLogin();
+        IdpLoginFixture.Login login = fixture.seed(DAY);
 
         BusinessOperationView view =
                 service.operation("idp.login", new KeyValue(IdpScenario.SESSION_KEY, login.session()));
@@ -105,7 +104,7 @@ class BusinessOperationServiceIT {
     @Test
     @DisplayName("операции трейса покрывают каждое определение, в котором он участвует, по имени")
     void given_traceInTwoOperations_when_operationsOfTrace_then_bothByName() {
-        Login login = seedLogin();
+        IdpLoginFixture.Login login = fixture.seed(DAY);
 
         List<BusinessOperationView> ofT3 = service.operationsOf(login.t3());
 
@@ -133,7 +132,7 @@ class BusinessOperationServiceIT {
     @DisplayName(
             "значение-хаб останавливается на лимите трейсов, оставляет наименьшие идентификаторы и помечается обрезанным")
     void given_hubValue_when_operationFromValue_then_truncatedToSmallestIds() {
-        Login login = seedLogin();
+        IdpLoginFixture.Login login = fixture.seed(DAY);
         List<TraceId> all = new ArrayList<>(List.of(login.t1(), login.t2(), login.t3()));
         for (int i = 0; i < 4; i++) {
             all.add(seedSpanWithUser(login.user(), DAY.plusSeconds(50 + i)));
@@ -187,7 +186,7 @@ class BusinessOperationServiceIT {
     @Test
     @DisplayName("определения показывают свои ключи и помечают никогда не индексированные")
     void given_configuredDefinitions_when_listed_then_keysMarkedByPresence() {
-        seedLogin();
+        fixture.seed(DAY);
 
         List<BusinessOperationDefinitionView> definitions = service.definitions();
 
@@ -211,72 +210,6 @@ class BusinessOperationServiceIT {
                 .containsExactly(new BusinessOperationDefinitionView.Key("tcs.test.never-indexed", false));
     }
 
-    /**
-     * Три трейса входа через провайдера идентификации с уникальными значениями: пароль (сессия), второй фактор
-     * (сессия и код, завершился ошибкой), обмен кода на токен (код).
-     */
-    private Login seedLogin() {
-        TestRoles.asIngester();
-        new TestPartitions(partitions).ensure(DAY, DAY.plus(Duration.ofHours(1)), WIDTH);
-        Login login = new Login(
-                TestTraces.traceId(),
-                TestTraces.traceId(),
-                TestTraces.traceId(),
-                TestIds.name("as"),
-                TestIds.name("code"),
-                TestIds.name("u"),
-                TestIds.name("client"),
-                TestTraces.spanId(),
-                TestTraces.spanId(),
-                TestTraces.spanId());
-        writer.write(IngestBatchBuilder.aBatch()
-                .receivedAt(DAY.plus(Duration.ofMinutes(5)))
-                .searchableKeys(IdpScenario.SESSION_KEY, IdpScenario.CODE_KEY, "user_id", "client_id")
-                .span(
-                        aSpan().traceId(login.t1())
-                                .spanId(login.s1().toHex())
-                                .name("POST /login")
-                                .start(DAY)
-                                .duration(Duration.ofSeconds(1))
-                                .attributes(attributes()
-                                        .put(IdpScenario.SESSION_KEY, login.session())
-                                        .put("user_id", login.user())
-                                        .put("client_id", login.client())
-                                        .build())
-                                .build(),
-                        "idp-gateway")
-                .span(
-                        aSpan().traceId(login.t2())
-                                .spanId(login.s2().toHex())
-                                .name("POST /login/otp")
-                                .start(DAY.plusSeconds(20))
-                                .duration(Duration.ofSeconds(1))
-                                .error()
-                                .attributes(attributes()
-                                        .put(IdpScenario.SESSION_KEY, login.session())
-                                        .put(IdpScenario.CODE_KEY, login.code())
-                                        .put("user_id", login.user())
-                                        .build())
-                                .build(),
-                        "idp-auth")
-                .span(
-                        aSpan().traceId(login.t3())
-                                .spanId(login.s3().toHex())
-                                .name("POST /oauth/token")
-                                .start(DAY.plusSeconds(40))
-                                .duration(Duration.ofSeconds(1))
-                                .attributes(attributes()
-                                        .put(IdpScenario.CODE_KEY, login.code())
-                                        .put("client_id", login.client())
-                                        .put("user_id", login.user())
-                                        .build())
-                                .build(),
-                        "bookstore")
-                .build());
-        TestRoles.asQuery();
-        return login;
-    }
-
     private TraceId seedSpanWithUser(String user, Instant start) {
         TestRoles.asIngester();
         TraceId traceId = TestTraces.traceId();
@@ -296,16 +229,4 @@ class BusinessOperationServiceIT {
         TestRoles.asQuery();
         return traceId;
     }
-
-    private record Login(
-            TraceId t1,
-            TraceId t2,
-            TraceId t3,
-            String session,
-            String code,
-            String user,
-            String client,
-            SpanId s1,
-            SpanId s2,
-            SpanId s3) {}
 }

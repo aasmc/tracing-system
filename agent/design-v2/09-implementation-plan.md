@@ -304,8 +304,8 @@ Results and deviations are in §10.1. The spike was a throw-away Maven project o
 
 ## 7. Phase 5 — REST API (`tc-query-api`)
 
-- [ ] **5a-1** OpenAPI document (`/api/v2`), DTOs (03 §4.4), ProblemDetail catalogue (03 §4.11), security (scope `tcs.read`).
-- [ ] **5b-1** `TestJwtIssuer` tokens with and without `tcs.read`; seeded IdP data through the Phase-2 writer.
+- [x] **5a-1** OpenAPI document (`/api/v2`), DTOs (03 §4.4), ProblemDetail catalogue (03 §4.11), security (scope `tcs.read`).
+- [x] **5b-1** `TestJwtIssuer` tokens with and without `tcs.read`; seeded IdP data through the Phase-2 writer.
 
 | Id | Test class | Behaviour |
 |---|---|---|
@@ -319,7 +319,7 @@ Results and deviations are in §10.1. The spike was a throw-away Maven project o
 | R-08 | `OpenApiIT` | `/v3/api-docs` matches the committed document (diff fails) |
 | R-09 | `ReplicaFallbackIT` | Replica datasource down → primary used |
 
-- [ ] **5d-1** Implement. **5e-1** Gate.
+- [x] **5d-1** Implement. **5e-1** Gate.
 
 ---
 
@@ -505,3 +505,18 @@ Results and deviations are in §10.1. The spike was a throw-away Maven project o
 **Review addendum.** Independent review initially required seven corrections: concurrency 8, explicit replay-metric semantics, non-negative gauge, retry/DLQ duration validation, startup proof independent of 23514 recovery, asynchronous production roles and exact per-table/rollback counter assertions. Re-review required moving two plain tests into full-context ITs and using the real Kafka lifecycle phase. All were fixed; final independent verdict **APPROVE**, acceptance verdict **ACCEPT**. Reports: `agent/orchestration/reports/4-review.md`, `4-rereview.md`, `4-final-review.md`, `4-acceptance.md`, `4-flake-gate.md`.
 
 **Documentation.** 03 §3.4/§3.5/§3.10/§3.11 and 04 §6.5/§7.1/§7.5 reflect the actual wiring, post-commit metrics, lifecycle, count-before-drop mechanics and microsecond partition names. Knowledge base updated separately after acceptance.
+
+
+### 10.8 Phase 5 (2026-12-03)
+
+**As built.**
+
+- **REST.** All seven `/api/v2` endpoints reuse the Phase-3 services/views: trace by id, span lookup (new `SpanMatches` application API), attribute search/keys, business-operation definitions, operation by value and operations of a trace. RFC 9457 errors use the stable `code` catalogue; invalid path ids are 400, absent resources 404 and real database timeouts 503. Search preserves every repeated `attr.*` value, ANDs distinct pairs, deduplicates exact repeats and emits RFC 7234 Warning headers.
+- **Security.** Stateless JWT resource server with real issuer discovery/JWKS validation, `SCOPE_tcs.read` on `/api/**`, public health/OpenAPI, configurable GET-only CORS with exposed `Warning`, and IPv4/IPv6 CIDR-restricted Prometheus. Production self-documentation uses managed springdoc.
+- **OpenAPI.** `tc-query-api/src/main/resources/openapi/tc-query-api.openapi.yaml` is generated from the live port-free document. `OpenApiConfiguration` adds the `x-attr-criteria` dynamic-input extension, shared ProblemDetail schema and actual 400/404/503/Warning contracts. `OpenApiIT` checks byte-for-byte parity and semantic completeness.
+- **Replica fallback.** Conditional `ReplicaFirstDataSource` validates the replica first, caches health through the Clock-driven TTL and falls back to the configured primary. Both Hikari pools bind their own settings and close with the context; without fallback configuration the existing single datasource remains unchanged.
+- **Test model.** Real `TestJwtIssuer` tokens with/without scope, early `@DynamicPropertySource` for Boot's production issuer auto-config, HTTP-side `tc_query` role filter and reusable IdP data through the real writer.
+
+**Tests and review.** R-01…R-09 comprise 76 query-api tests covering exact UC JSON, span 0/1/n, dotted/repeated criteria and trace-id-only pages, cache TTL, business operations, real security/CORS/CIDRs, every ProblemDetail code with a lock-driven real timeout, OpenAPI parity and dead-replica fallback. The orchestrator's full verify caught and fixed a stale newest-first R-03 assumption; independent review required semantic OpenAPI, repeated-value preservation, CORS Warning exposure and convention cleanup, all completed. Final review **APPROVE**, acceptance **ACCEPT**.
+
+**Final verification.** Orchestrator and acceptor `mvn verify`: **BUILD SUCCESS**, all 9 modules, **364 tests**, zero failures/errors/skips; Spotless and every JaCoCo gate green (query-api 97.0 % line / 80.8 % branch). Design 03 §4.13 records the new security/fallback/OpenAPI surface. No Phase 6 UI implementation was started. Knowledge base updated separately after acceptance.

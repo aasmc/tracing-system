@@ -1,0 +1,52 @@
+# Phase 5 acceptance gate (acceptor, 2026-12-03)
+
+**Verdict: ACCEPT.**
+
+Scope: plan §7 of `agent/design-v2/09-implementation-plan.md`, design 03 §4 and 06 UC-05…UC-10, brief `briefs/5e.md`, reports `5ab.md`, `5c.md`, `5d.md`, `5-review.md`, `5-rereview.md`, `5-final-review.md`. Every item verified against the actual code and an independent gate-run build, not taken from the reports.
+
+## 1. 5a/5b — REST surface, security, OpenAPI, test model: CONFIRMED
+
+- All seven `/api/v2` endpoints exist and reuse the Phase-3 view records unchanged: `TraceController` (`GET /traces/{traceId}`, `GET /spans/{spanId}` via new `SpanMatches` + `TraceAssembler.spanMatches`, `GET /traces/{traceId}/business-operations`), `SearchController` (`GET /traces` with `attr.*` read from the raw request and flat-mapped — every value of every repeated parameter becomes a criterion; RFC 7234 `Warning: 299 - "…"` headers, one per warning; `GET /attribute-keys`), `BusinessOperationController` (`GET /business-operation-definitions`, `GET /business-operations/{definition}?key=&value=`).
+- `QueryApiExceptionHandler`: RFC 9457 `ProblemDetail` with `title` = code and `code` property; 400 for `NO_CRITERIA`/`TOO_MANY_CRITERIA`/`INVALID_TIME_RANGE`/`INVALID_CURSOR` and domain violations (`INVALID_TRACE_ID`/`INVALID_SPAN_ID`/`KEY_NOT_IN_DEFINITION`), 404 for `TRACE_NOT_FOUND`/`UNKNOWN_DEFINITION`, 503 `QUERY_TIMEOUT` with the "add another criterion" hint. Path ids parse via `TraceId.parse`/`SpanId.parse`, so bad hex is 400, not 500.
+- `SecurityConfiguration`: stateless JWT resource server; `/api/**` requires `SCOPE_tcs.read` (`tcs.security.required-scope`); `/actuator/health/**` and `/v3/api-docs[.yaml]/**` public; `/actuator/prometheus` gated by an `IpAddressMatcher` AuthorizationManager over `tcs.security.prometheus-allowed-cidrs` (empty = deny); CORS GET-only from `tcs.security.cors-allowed-origins` with `Warning` exposed; production `issuer-uri: ${OIDC_ISSUER:}`.
+- OpenAPI: managed springdoc (`paths-to-match: /api/v2/**`), `OpenApiConfiguration` pins info, bearer scheme and a relative server URL `/` (port-free, deterministic); canonical document committed at `src/main/resources/openapi/tc-query-api.openapi.yaml` (verified to contain all 7 paths, `x-attr-criteria`, the `Warning` header and `ProblemDetail` $refs).
+- Replica fallback: `ReplicaFirstDataSource` (replica-first, connection-validation health cached for `tcs.query.fallback-health-cache-ttl`, `Clock`-driven, both pools closed) + `QueryFallbackDataSourceConfiguration` active only on `tcs.query.fallback-datasource.url`, per-pool Hikari binding, router `@Primary`.
+- Test model (5b-1): `TestJwtIssuer` reader()/scoped tokens used throughout; `IdpLoginFixture` seeds the IdP trio through the real `SpanBatchWriter` with unique values per call and role switching; `QueryApiSecurityTestConfiguration` provides a real `JwtDecoder` (`JwtDecoders.fromIssuerLocation` against the WireMock issuer) that backs off when `issuer-uri` is set, so R-06 exercises Boot's production auto-configuration path.
+
+## 2. R-01…R-09 — assertions read per test: CONFIRMED
+
+| Id | Verdict | Evidence |
+|---|---|---|
+| R-01 | ✅ | `TraceControllerIT` (4): full UC-05 JSON shape field-by-field (summary incl. ISO `duration`, int64-as-string attributes, events, links, resources by hash, `receivedAt`), truncation at `max-spans-per-trace=2`, 400 `INVALID_TRACE_ID`, 404 `TRACE_NOT_FOUND`, `application/problem+json` content type |
+| R-02 | ✅ | `SpanControllerIT` (3): shared 64-bit span id in two traces → 2 matches newest-first with exact fields; single match and zero matches both 200; 400 `INVALID_SPAN_ID` |
+| R-03 | ✅ | `SearchControllerIT` (7): dotted `attr.*` keys, AND semantics across criteria (session ∧ user ∧ client → only T1); paging ordered by pure `trace_id DESC` proven with three different match times (the accepted contract — time does not affect order), null cursor on the last page; repeated key with two values matches only the trace whose spans carry both, exact duplicate deduplicated; `Warning` headers (`299 - "…"`, contains "clamped") on from-clamp and limit-clamp; empty page for a fully-expired range; `NO_CRITERIA`/`TOO_MANY_CRITERIA`/`INVALID_TIME_RANGE`/`INVALID_CURSOR` |
+| R-04 | ✅ | `AttributeKeysControllerIT`: keys served from cache within the TTL (new key invisible), refreshed after `MutableClock.advance(31s)` — over real HTTP |
+| R-05 | ✅ | `BusinessOperationControllerIT` (5): definitions with `seenInWindow` true/false, operation by value (3 traces, linking values, `hasErrors`, primary values), operations of a trace (participating definitions only), empty operation with null `start`/`end`, 404 `UNKNOWN_DEFINITION`, 400 `KEY_NOT_IN_DEFINITION` |
+| R-06 | ✅ | `SecurityIT` (7) + `SecurityPrometheusAllowedIT`: `@DynamicPropertySource` issuer-uri → decoder asserted to be Boot's `SupplierJwtDecoder` (production auto-config path, real WireMock discovery/JWKS); 200 with scope; 401 for missing/garbage/expired/wrong-issuer/unknown-key tokens; 403 without scope; health and `/v3/api-docs[.yaml]` public; CORS: allowed origin gets ACAO, foreign origin rejected 403 without ACAO, real OPTIONS preflight allows GET, cross-origin clamped search carries `Warning` **and** `Access-Control-Expose-Headers: …Warning`; prometheus 401 anonymous / 403 authenticated outside configured CIDRs and 200 (with metrics body) from configured IPv4+IPv6 CIDRs |
+| R-07 | ✅ | `ProblemDetailIT`: all ten 03 §4.11 codes over real HTTP with status, `application/problem+json`, `code`, `title`, numeric `status`, non-blank `detail`; the 503 `QUERY_TIMEOUT` path is real — superuser-held `LOCK TABLE` forces the search past the 500 ms statement timeout, rollback in `finally` |
+| R-08 | ✅ | `OpenApiIT` (3): live `/v3/api-docs.yaml` equals the committed canonical document byte-for-byte (port-free by design); JSON variant has exactly the 7 paths and the bearer scheme; semantic assertions: `x-attr-criteria` (prefix `attr.`, string valueSchema, minItems 1, repeatable true), 400/503 on search, 404 on trace-by-id, 400/404 on operation-by-value, `Warning` response header on search 200, shared `ProblemDetail` schema with `code` and `$ref` wiring |
+| R-09 | ✅ | `ReplicaFallbackIT`: production `ReplicaFirstDataSource` routing with `spring.datasource` pointing at a dead port (`initialization-fail-timeout=-1`, 250 ms acquire) and the fallback datasource at the real container via early `@DynamicPropertySource`; seed and reads succeed only via the primary; health-cache TTL re-check after `MutableClock.advance(6s)`; no shared infrastructure broken |
+
+## 3. OpenAPI contract specifics (checklist item 3): CONFIRMED
+
+`x-attr-criteria` extension present with prefix/valueSchema/minItems/repeatable and an AND/duplicate-semantics description; shared `ProblemDetail` schema; actual 400/404/503 `application/problem+json` responses per operation; `Warning` header on search 200 — all added by the `OpenApiCustomizer` in `OpenApiConfiguration` (multi-line descriptions are Java text blocks with `\` continuations, lines 109-112 and 117-119 — the re-review finding), pinned byte-for-byte and semantically by `OpenApiIT`. Repeated criteria: `SearchController` flat-maps `param.getValue()` (no `[0]` indexing), and `SearchControllerIT.given_repeatedKeyValues…` proves AND-across-spans plus exact-duplicate dedup.
+
+## 4. Independent review closure (checklist item 4): CONFIRMED
+
+All four findings of `5-review.md` verified fixed in code: (1) semantic OpenAPI customizer + regenerated canonical document + semantic assertions; (2) repeated attribute values flat-mapped with new R-03 coverage; (3) `Warning` in CORS exposed headers with preflight and real cross-origin clamped search; (4) no `R-0x`/plan/design references remain in module sources (grep clean). The orchestrator-confirmed R-03 full-verify failure was resolved by rewriting the paging test to the accepted pure `trace_id DESC` contract with different match times; redundant constructor `@Autowired` removed (no field/redundant injection found). Re-review's text-block finding fixed (see item 3). Final verdict APPROVE (`5-final-review.md`).
+
+## 5. Quality and conventions (checklist item 5): CONFIRMED
+
+All R-classes are full-context `RANDOM_PORT` ITs with real containers, a real JWT issuer (production decoder path in R-06) and real services/DB; grep over tcs-v2: zero `@MockitoBean`/`@SpyBean`/`Thread.sleep`; waits are bounded and clock-driven (`MutableClock` for TTLs, table locks for the timeout — no sleeps as correctness assertions); Russian self-contained comments/`@DisplayName` throughout; constructor injection only; `NamedParameterJdbcTemplate` with named parameters (fallback pools use `DataSourceProperties` + UTC init-sql); per-class properties only (T5 carve-out).
+
+## 6. Final gates (checklist item 6): CONFIRMED
+
+Independent gate-run `cd tcs-v2 && mvn verify` (this acceptance, 2026-12-03): **BUILD SUCCESS in 1:46, 364 tests total, 0 failures/errors/skipped** — tc-domain 147, tc-test-infra 12, tc-persistence 2+33, starter 38, migrator 7, tc-ingester 6+43, tc-query-api **76** (all eleven Phase-5 classes ran: TraceControllerIT 4, SpanControllerIT 3, SearchControllerIT 7, AttributeKeysControllerIT 1, BusinessOperationControllerIT 5, SecurityIT 7, SecurityPrometheusAllowedIT 1, ProblemDetailIT 2, OpenApiIT 3, ReplicaFallbackIT 1, RestWiringSmokeIT 3). `jacoco:check` "All coverage checks have been met" for all three gated modules; tc-query-api line 97.0 % / branch 80.8 %; `spotless:check` clean in all 9 modules. Matches the orchestrator's reported numbers exactly. **No Phase 6 implementation**: no `tc-ui` module or UI sources exist anywhere in the repository.
+
+## 7. Post-acceptance obligations (checklist item 7)
+
+Correctly not yet done, per the brief's sequencing: plan §7 checkboxes (5a-1, 5b-1, R-01…R-09, 5d-1, 5e-1) are unticked, plan §10.8 is absent, and `STATE.md` lists Phase 5 as "acceptance gate" without marking it accepted. After this ACCEPT the orchestrator is to: tick plan §7, add the §10.8 results entry, update STATE/CLAUDE, refresh the knowledge base, and commit code/docs and the knowledge-base page separately after a final full verify. Design is already current: 03 §4.13 carries the consolidated "Deviation (Phase 5)" note covering the fallback routing/Hikari binding, `tcs.security.*` surface, prometheus exposure, the OpenAPI customizer decisions, repeated-parameter criteria semantics and ProblemDetail conventions.
+
+## Blockers
+
+None.

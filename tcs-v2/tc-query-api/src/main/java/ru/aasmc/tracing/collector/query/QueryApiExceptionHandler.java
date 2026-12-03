@@ -1,0 +1,47 @@
+package ru.aasmc.tracing.collector.query;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import ru.aasmc.tracing.collector.domain.DomainViolationException;
+
+/**
+ * Переводит исключения прикладного API в RFC 9457 {@link ProblemDetail} со стабильным свойством {@code code}:
+ * нарушения параметров — 400, отсутствующие объекты — 404, таймаут оператора — 503 с подсказкой, как разгрузить
+ * запрос. Коды {@code INVALID_TRACE_ID}/{@code INVALID_SPAN_ID} приходят из доменного разбора идентификаторов,
+ * поэтому неразбираемый идентификатор в пути — 400, а не 500.
+ */
+@RestControllerAdvice
+class QueryApiExceptionHandler {
+
+    @ExceptionHandler(QueryViolationException.class)
+    ProblemDetail violation(QueryViolationException exception) {
+        HttpStatus status = switch (exception.code()) {
+            case NO_CRITERIA, TOO_MANY_CRITERIA, INVALID_TIME_RANGE, INVALID_CURSOR -> HttpStatus.BAD_REQUEST;
+            case TRACE_NOT_FOUND, UNKNOWN_DEFINITION -> HttpStatus.NOT_FOUND;
+        };
+        return problem(status, exception.code().name(), exception.getMessage());
+    }
+
+    @ExceptionHandler(DomainViolationException.class)
+    ProblemDetail domainViolation(DomainViolationException exception) {
+        // до REST-слоя доходят только нарушения входных данных: идентификаторы и ключи корреляции
+        return problem(HttpStatus.BAD_REQUEST, exception.code().name(), exception.getMessage());
+    }
+
+    @ExceptionHandler(QueryTimeoutException.class)
+    ProblemDetail timeout(QueryTimeoutException exception) {
+        return problem(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "QUERY_TIMEOUT",
+                exception.getMessage() + "; add another criterion or narrow the time range");
+    }
+
+    private static ProblemDetail problem(HttpStatus status, String code, String detail) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
+        problem.setTitle(code);
+        problem.setProperty("code", code);
+        return problem;
+    }
+}
