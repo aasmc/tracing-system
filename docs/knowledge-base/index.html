@@ -173,6 +173,9 @@
     <a href="#query-security" class="lvl2">Безопасность</a>
     <a href="#query-flow" class="lvl2">Потоки данных</a>
     <a href="#query-db" class="lvl2">Работа с БД</a>
+    <a href="#ui">tc-ui</a>
+    <a href="#ui-flow" class="lvl2">Потоки данных</a>
+    <a href="#ui-gates" class="lvl2">Гейты качества</a>
     <a href="#schema">Схема БД и мигратор</a>
     <a href="#schema-flow" class="lvl2">Потоки данных</a>
     <a href="#testinfra">tc-test-infra</a>
@@ -197,13 +200,15 @@
   <p><strong>Что уже работает, а что впереди.</strong> Путь трейса работает целиком, в обе стороны: запись —
   пакетный Kafka-консьюмер с фиксацией смещений после коммита, реальная мёртвая очередь, обслуживание партиций
   при старте и по расписанию, метрики приёма; чтение — REST API <code>/api/v2</code> с JWT-безопасностью,
-  RFC 9457-ошибками и генерируемым документом OpenAPI. Следующий этап — веб-интерфейс
-  (<span class="badge-planned">запланировано</span>); API для него уже полное, включая CORS и канонический
-  документ OpenAPI, по которому генерируется клиент.</p>
+  RFC 9457-ошибками и генерируемым документом OpenAPI, а поверх него — веб-интерфейс <code>tc-ui</code>
+  (поиск, водопад спанов, бизнес-операции, вход через OIDC). Впереди — эксплуатационные работы (сквозные
+  испытания с внешним провайдером идентификации, производительность, развёртывание) —
+  <span class="badge-planned">запланировано</span>.</p>
   <p>Реактор <code>tcs-v2</code> состоит из модулей: стартер (<code>otlp-kafka-export-tracing-starter</code>),
   домен (<code>tc-domain</code>), доступ к данным (<code>tc-persistence</code>), приём
   (<code>tc-ingester</code>), чтение (<code>tc-query-api</code>), схема БД (<code>tc-schema-changelog</code> +
-  <code>tc-schema-migrator</code>) и общая тестовая инфраструктура (<code>tc-test-infra</code>). Ниже — по
+  <code>tc-schema-migrator</code>) и общая тестовая инфраструктура (<code>tc-test-infra</code>). Веб-интерфейс
+  (<code>tc-ui</code>) — отдельный npm-проект внутри реактора, вне Maven. Ниже — по
   разделу на модуль. Все диаграммы проигрываются автоматически, пока видны на экране; при включённом
   «уменьшении движения» каждая показана статичным итоговым кадром с полным текстовым описанием шагов.</p>
 </section>
@@ -752,8 +757,7 @@
   значениям атрибутов страницами, чтение трейса и поиск трейсов по спану, бизнес-операции и автодополнение
   ключей атрибутов. Каждый эндпоинт требует JWT со scope <code>tcs.read</code>, ошибки возвращаются как
   RFC 9457 <code>ProblemDetail</code> со стабильным кодом, а документ OpenAPI генерируется springdoc и сверяется
-  с канонической копией в ресурсах модуля. Веб-интерфейс — следующий этап
-  (<span class="badge-planned">запланировано</span>); API для него уже полное.</p>
+  с канонической копией в ресурсах модуля. Веб-интерфейс (<code>tc-ui</code>) работает поверх этого API.</p>
 
   <h3>Как устроен</h3>
   <ul>
@@ -898,7 +902,9 @@
   операции и заголовок <code>Warning</code> у ответа поиска. Порядок наполнения фиксирован, поэтому документ
   детерминирован; его каноническая копия — ресурс модуля
   <code>openapi/tc-query-api.openapi.yaml</code>, и тест сверяет с ней живой документ байт в байт (плюс
-  JSON-вариант и семантику расширений).</p>
+  JSON-вариант и семантику расширений). Необязательные поля представлений объявлены объединениями типов
+  OpenAPI 3.1 (<code>type: [string, "null"]</code>), поэтому сгенерированный из документа клиент UI типизирует
+  их как <code>string | null</code> и обходится без приведений типов.</p>
 
   <h3 id="query-flow">Потоки данных</h3>
   <p>Общий путь HTTP-запроса — от JWT до базы:</p>
@@ -1001,6 +1007,195 @@
   <code>SpanBatchWriter</code> под ролью <code>tc_ingester</code>, партиции создаются боевым путём. Тест,
   задающий <code>tcs.query.fallback-datasource.url</code>, проверяет боевую маршрутизацию с настоящим отказом
   реплики.</p>
+</section>
+
+<section id="ui">
+  <h2>tc-ui</h2>
+
+  <h3>Назначение</h3>
+  <p>Одностраничное веб-приложение поверх REST API чтения: поиск трейсов по идентификатору и атрибутам,
+  водопад спанов с деталями, бизнес-операции на общей временной оси, вход через корпоративного OIDC-провайдера.
+  Отдельный npm-проект внутри реактора (вне Maven); поставляется Docker-образом с nginx. Клиент API генерируется
+  из канонического OpenAPI-документа tc-query-api, поэтому контракт с бэкендом проверяется компилятором
+  TypeScript.</p>
+
+  <h3>Как устроен</h3>
+  <ul>
+    <li><strong>Стек (версии зафиксированы точно в <code>package.json</code>).</strong> React 19.1.1 +
+      TypeScript 5.9.2 + Vite 7.1.3; маршрутизация — react-router-dom 7.8.2; данные — @tanstack/react-query
+      5.85.5 (без повторов и рефетча по фокусу, <code>staleTime</code> 15 с); HTTP — openapi-fetch 0.14.0 по
+      сгенерированным типам; аутентификация — oidc-client-ts 3.3.0. Тесты: Vitest 3.2.4 + Testing Library,
+      Playwright 1.55.0, MSW 2.10.5, Lighthouse 12.8.2.</li>
+    <li><strong>Конфигурация во время выполнения.</strong> <code>loadRuntimeConfig</code>
+      (<span class="path">tc-ui/src/config/runtime.tsx:12</span>) до рендера загружает <code>/config.json</code>
+      (без кеша) и проверяет три строки — <code>apiBaseUrl</code>, <code>oidcIssuer</code>,
+      <code>oidcClientId</code>; ошибка конфигурации — отдельный экран, а не белая страница. В Docker-образе
+      файл генерирует <code>docker/40-runtime-config.sh</code> из переменных окружения (<code>jq</code>), nginx
+      отдаёт его с <code>Cache-Control: no-store</code>, а для остальных путей делает SPA-fallback на
+      <code>index.html</code> — глубокие ссылки работают после перезагрузки.</li>
+    <li><strong>Сгенерированный клиент.</strong> <code>npm run generate-api</code> (openapi-typescript по
+      каноническому YAML tc-query-api) запускается перед сборкой и проверкой типов; необязательные поля приходят
+      как <code>string | null</code> — без приведений. <code>createQueryApi</code>
+      (<span class="path">tc-ui/src/api/client.tsx:78</span>) оборачивает openapi-fetch: middleware ставит
+      Bearer-токен из <code>UserManager</code> (только неистёкший), ошибки превращаются в <code>ApiError</code>
+      со статусом и ProblemDetail (<code>code</code> доступен экранам ошибок). Динамические критерии
+      (<code>x-attr-criteria</code>) сериализует <code>serializeSearchQuery</code>: каждый критерий — повторный
+      параметр <code>attr.&lt;ключ&gt;=&lt;значение&gt;</code>; заголовок <code>Warning</code> читается из
+      ответа и показывается пользователю.</li>
+    <li><strong>Аутентификация.</strong> <code>AuthProvider</code>
+      (<span class="path">tc-ui/src/auth/AuthProvider.tsx:21</span>) — <code>UserManager</code> oidc-client-ts:
+      Authorization Code + PKCE (<code>response_type: 'code'</code>), scope <code>openid profile tcs.read</code>,
+      пользователь в <code>sessionStorage</code>, автоматическое тихое обновление через маршрут-iframe
+      <code>/auth/silent-renew</code>. <code>/auth/callback</code> разбирает ответ провайдера и возвращает
+      пользователя на сохранённый <code>returnTo</code>. Сбой тихого обновления показывает экран повторной
+      аутентификации: «Повторить вход» очищает устаревшие токены и возвращает на текущую страницу.</li>
+    <li><strong>Маршруты и страницы</strong> (<code>App.tsx</code>): <code>/</code> — поиск
+      (<code>SearchPage</code>: точный переход по ID, форма бизнес-операции, форма критериев, таблица
+      результатов), <code>/traces/:traceId</code> — трейс (<code>?span=</code> — выбранный спан),
+      <code>/operations/:definition</code> — операция (<code>?key=&amp;value=</code>), прочее — 404. Точный
+      переход (<code>IdSearchBox</code>) определяет вид по длине: 32 hex — сразу маршрут трейса, 16 hex —
+      запрос <code>/spans/{spanId}</code>: единственное совпадение открывается сразу, несколько показываются
+      списком, ни одного — «спан не найден в окне хранения»; прочий ввод отклоняется локально, без запроса.</li>
+    <li><strong>Водопад</strong> (<code>Waterfall</code>,
+      <span class="path">tc-ui/src/components/Waterfall.tsx:22</span>) — дерево спанов по
+      <code>parentSpanId</code> (спан без родителя в выдаче становится корнем), сортировка по времени начала,
+      глубина для отступов. Виртуализация: строки фиксированной высоты 64 px в окне 480 px с запасом 6 строк,
+      позиционирование <code>translateY</code> — тысячи спанов не создают тысячи узлов DOM. Доступность:
+      <code>role="tree"</code>/<code>treeitem</code> с уровнями и состоянием раскрытия, roving tabindex,
+      зажатый в отрисованное окно (всегда есть видимая строка с <code>tabIndex=0</code>), полная клавиатура
+      (стрелки, Home/End, Enter/Space; влево — свернуть или к родителю, вправо — развернуть или к первому
+      потомку), выбранный спан прокручивается в видимую область — в том числе по поздней глубокой ссылке.</li>
+    <li><strong>Детали спана</strong> (<code>SpanDetailsDrawer</code>) — нативный
+      <code>&lt;dialog&gt;</code> с <code>showModal()</code>: выбор спана записывает <code>?span=</code> в URL
+      (глубокая ссылка переживает перезагрузку), Esc/закрытие убирает параметр; внутри — типизированные
+      атрибуты, события, ссылки и ресурс спана. Бизнес-операции трейса — <code>BusinessOperationChips</code>;
+      страница операции — <code>OperationTimeline</code>: полосы трейсов на общей временной оси, отсортированные
+      по началу, а теги связывающих значений (<code>key=value</code>) ведут глубокой ссылкой на конкретный спан
+      конкретного трейса.</li>
+    <li><strong>Экраны ошибок</strong> (<code>ErrorNotice</code>): 403 — «Недостаточно прав» с кнопкой входа
+      под другой учётной записью; 503 — подсказка добавить критерий или сузить диапазон; прочие — сообщение с
+      кодом ProblemDetail и HTTP-статусом.</li>
+  </ul>
+
+  <h3 id="ui-flow">Потоки данных</h3>
+  <p>Поиск: точный переход по идентификатору и атрибутный поиск с курсорными страницами:</p>
+  <figure class="flow" data-flow="uiSearch">
+    <svg viewBox="0 0 1000 330" role="img" aria-label="Поиск: определение вида идентификатора и атрибутный поиск со страницами по курсору">
+      <g class="node" id="us-input"><rect x="14" y="30" width="170" height="58" rx="8"/><text x="99" y="54" text-anchor="middle">Поле ID / форма</text><text class="small" x="99" y="72" text-anchor="middle">IdSearchBox · CriteriaForm</text></g>
+      <g class="node" id="us-detect"><rect x="224" y="30" width="160" height="58" rx="8"/><text x="304" y="54" text-anchor="middle">Определение вида</text><text class="small" x="304" y="72" text-anchor="middle">32 hex → trace · 16 → span</text></g>
+      <g class="node" id="us-span"><rect x="424" y="30" width="160" height="58" rx="8"/><text x="504" y="54" text-anchor="middle">GET /spans/{id}</text><text class="small" x="504" y="72" text-anchor="middle">SpanMatches</text></g>
+      <g class="node store" id="us-route"><rect x="624" y="30" width="170" height="58" rx="8"/><text x="709" y="54" text-anchor="middle">/traces/:traceId</text><text class="small" x="709" y="72" text-anchor="middle">одно совпадение — сразу</text></g>
+      <g class="node" id="us-criteria"><rect x="224" y="210" width="190" height="58" rx="8"/><text x="319" y="234" text-anchor="middle">Критерии attr.*</text><text class="small" x="319" y="252" text-anchor="middle">повтор ключа — отдельное «И»</text></g>
+      <g class="node" id="us-search"><rect x="454" y="210" width="180" height="58" rx="8"/><text x="544" y="234" text-anchor="middle">GET /api/v2/traces</text><text class="small" x="544" y="252" text-anchor="middle">querySerializer + JWT</text></g>
+      <g class="node store" id="us-page"><rect x="674" y="210" width="180" height="58" rx="8"/><text x="764" y="234" text-anchor="middle">Страница + Warning</text><text class="small" x="764" y="252" text-anchor="middle">useInfiniteQuery</text></g>
+      <path class="edge" d="M184 59 H224"/>
+      <path class="edge" d="M384 59 H424"/>
+      <path class="edge" d="M584 59 H624"/>
+      <path class="edge" d="M330 88 C 400 130, 560 60, 640 50"/>
+      <text class="edge-label" x="470" y="46" text-anchor="middle">32 hex — без запроса</text>
+      <path class="edge" d="M99 88 C 99 160, 200 200, 260 210"/>
+      <path class="edge" d="M414 239 H454"/>
+      <path class="edge" d="M634 239 H674"/>
+      <path class="edge" d="M764 268 C 764 300, 600 300, 560 268" stroke-dasharray="4 3"/>
+      <text class="edge-label" x="662" y="312" text-anchor="middle">«показать ещё» — с nextCursor</text>
+      <g class="token hidden" id="us-t1"><circle r="8" fill="#1d4ed8"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">u</text></g>
+    </svg>
+    <div class="flow-bar">
+      <button type="button" class="flow-toggle" aria-pressed="false">Пауза</button>
+      <span class="flow-progress" aria-hidden="true"></span>
+    </div>
+    <figcaption class="flow-caption"></figcaption>
+    <details class="flow-steps"><summary>Шаги потока текстом</summary><ol></ol></details>
+  </figure>
+
+  <p>Трейс: водопад, детали спана и переход в бизнес-операцию и обратно:</p>
+  <figure class="flow" data-flow="uiTrace">
+    <svg viewBox="0 0 1000 340" role="img" aria-label="Трейс: дерево спанов, виртуализация, глубокая ссылка на спан и временная ось операции">
+      <g class="node" id="ut-load"><rect x="14" y="30" width="150" height="58" rx="8"/><text x="89" y="54" text-anchor="middle">GET /traces/{id}</text><text class="small" x="89" y="72" text-anchor="middle">+ business-operations</text></g>
+      <g class="node" id="ut-tree"><rect x="204" y="30" width="170" height="58" rx="8"/><text x="289" y="54" text-anchor="middle">Дерево спанов</text><text class="small" x="289" y="72" text-anchor="middle">parentSpanId → глубина</text></g>
+      <g class="node" id="ut-virt"><rect x="414" y="30" width="180" height="58" rx="8"/><text x="504" y="54" text-anchor="middle">Виртуализация</text><text class="small" x="504" y="72" text-anchor="middle">окно 480 px + overscan 6</text></g>
+      <g class="node" id="ut-select"><rect x="634" y="30" width="160" height="58" rx="8"/><text x="714" y="54" text-anchor="middle">Выбор спана</text><text class="small" x="714" y="72" text-anchor="middle">?span= в URL</text></g>
+      <g class="node store" id="ut-drawer"><rect x="824" y="30" width="150" height="58" rx="8"/><text x="899" y="54" text-anchor="middle">SpanDetails-</text><text class="small" x="899" y="72" text-anchor="middle">Drawer · &lt;dialog&gt;</text></g>
+      <g class="node" id="ut-chips"><rect x="204" y="220" width="170" height="58" rx="8"/><text x="289" y="244" text-anchor="middle">BusinessOperation-</text><text class="small" x="289" y="262" text-anchor="middle">Chips</text></g>
+      <g class="node" id="ut-timeline"><rect x="414" y="220" width="180" height="58" rx="8"/><text x="504" y="244" text-anchor="middle">OperationTimeline</text><text class="small" x="504" y="262" text-anchor="middle">общая ось времени</text></g>
+      <g class="node" id="ut-tag"><rect x="634" y="220" width="160" height="58" rx="8"/><text x="714" y="244" text-anchor="middle">Тег key=value</text><text class="small" x="714" y="262" text-anchor="middle">deep link на спан</text></g>
+      <path class="edge" d="M164 59 H204"/>
+      <path class="edge" d="M374 59 H414"/>
+      <path class="edge" d="M594 59 H634"/>
+      <path class="edge" d="M794 59 H824"/>
+      <path class="edge" d="M89 88 C 89 180, 160 210, 220 220"/>
+      <path class="edge" d="M374 249 H414"/>
+      <path class="edge" d="M594 249 H634"/>
+      <path class="edge" d="M714 220 C 714 150, 714 120, 714 88" stroke-dasharray="4 3"/>
+      <text class="edge-label" x="722" y="160" text-anchor="start">/traces/:id?span=…</text>
+      <g class="token hidden" id="ut-t1"><circle r="8" fill="#1d4ed8"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">t</text></g>
+    </svg>
+    <div class="flow-bar">
+      <button type="button" class="flow-toggle" aria-pressed="false">Пауза</button>
+      <span class="flow-progress" aria-hidden="true"></span>
+    </div>
+    <figcaption class="flow-caption"></figcaption>
+    <details class="flow-steps"><summary>Шаги потока текстом</summary><ol></ol></details>
+  </figure>
+
+  <p>Вход и обработка ошибок:</p>
+  <figure class="flow" data-flow="uiAuth">
+    <svg viewBox="0 0 1000 330" role="img" aria-label="OIDC-вход с PKCE, тихое обновление токена и экраны ошибок 403 и 503">
+      <g class="node" id="ua-app"><rect x="14" y="30" width="160" height="58" rx="8"/><text x="94" y="54" text-anchor="middle">AuthProvider</text><text class="small" x="94" y="72" text-anchor="middle">UserManager · sessionStorage</text></g>
+      <g class="node" id="ua-idp"><rect x="214" y="30" width="160" height="58" rx="8"/><text x="294" y="54" text-anchor="middle">OIDC-провайдер</text><text class="small" x="294" y="72" text-anchor="middle">code + PKCE</text></g>
+      <g class="node" id="ua-cb"><rect x="414" y="30" width="170" height="58" rx="8"/><text x="499" y="54" text-anchor="middle">/auth/callback</text><text class="small" x="499" y="72" text-anchor="middle">→ returnTo</text></g>
+      <g class="node" id="ua-api"><rect x="624" y="30" width="160" height="58" rx="8"/><text x="704" y="54" text-anchor="middle">API-запросы</text><text class="small" x="704" y="72" text-anchor="middle">Bearer из UserManager</text></g>
+      <g class="node" id="ua-renew"><rect x="824" y="30" width="150" height="58" rx="8"/><text x="899" y="54" text-anchor="middle">Silent renew</text><text class="small" x="899" y="72" text-anchor="middle">iframe /auth/silent-renew</text></g>
+      <g class="node danger" id="ua-err"><rect x="414" y="210" width="170" height="58" rx="8"/><text x="499" y="234" text-anchor="middle">ErrorNotice</text><text class="small" x="499" y="252" text-anchor="middle">403 · 503 · прочие</text></g>
+      <g class="node" id="ua-re"><rect x="624" y="210" width="170" height="58" rx="8"/><text x="709" y="234" text-anchor="middle">Повторный вход</text><text class="small" x="709" y="252" text-anchor="middle">очистка токенов → returnTo</text></g>
+      <path class="edge" d="M174 59 H214"/>
+      <path class="edge" d="M374 59 H414"/>
+      <path class="edge" d="M584 59 H624"/>
+      <path class="edge" d="M784 59 H824"/>
+      <path class="edge" d="M499 88 C 499 130, 350 120, 220 92" stroke-dasharray="4 3"/>
+      <text class="edge-label" x="360" y="132" text-anchor="middle">пользователь в контексте</text>
+      <path class="edge" d="M704 88 C 704 150, 560 190, 520 210"/>
+      <path class="edge" d="M899 88 C 899 160, 780 200, 760 210" stroke-dasharray="4 3"/>
+      <path class="edge" d="M584 239 H624"/>
+      <g class="token hidden" id="ua-t1"><circle r="8" fill="#1d4ed8"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">a</text></g>
+    </svg>
+    <div class="flow-bar">
+      <button type="button" class="flow-toggle" aria-pressed="false">Пауза</button>
+      <span class="flow-progress" aria-hidden="true"></span>
+    </div>
+    <figcaption class="flow-caption"></figcaption>
+    <details class="flow-steps"><summary>Шаги потока текстом</summary><ol></ol></details>
+  </figure>
+
+  <h3 id="ui-gates">Гейты качества</h3>
+  <p>Зафиксированы после всех ревью-исправлений, каждый перезапущен независимо:</p>
+  <ul>
+    <li><strong>37 тестов Vitest</strong> в 7 файлах (jsdom + Testing Library): точный переход, атрибутный поиск,
+      водопад, детали спана, операции, аутентификация и ошибки, контрактная регрессия
+      (<code>review-contract</code>: у каждого ProblemDetail <code>title === code</code>, у Lighthouse-раннера —
+      обязательные проверки готовности экранов).</li>
+    <li><strong>6 тестов в настоящем Chromium</strong> (Playwright): три сквозных сценария (поиск → страницы →
+      трейс → drawer → перезагрузка по глубокой ссылке; трейс → операция → ось → связанный спан; невалидный
+      ввод без запроса, выделенные экраны 403 и 503) и три ревью-регрессии (контраст placeholder'а — замерено
+      6.08:1; поздняя виртуализованная глубокая ссылка и полная клавиатура; roving tabindex после ручной
+      прокрутки).</li>
+    <li><strong>Lighthouse accessibility — 100/100/100</strong> (snapshot-режим, пин 12.8.2) на трёх экранах:
+      заполненный поиск, трейс с открытым drawer, операция. Готовность каждого экрана проверяется контрактом
+      (строки таблицы / открытый диалог / три полосы операции) до и после снятия метрик, а
+      <code>finalDisplayedUrl</code> обязан совпадать с адресом готовой страницы — аудит не может снять
+      «не тот» экран.</li>
+    <li><strong>Бюджет бандла:</strong> runtime JS + CSS — 114 573 байта gzip (110 228 + 4 345) при бюджете
+      300 КБ.</li>
+    <li><strong>Docker/nginx smoke:</strong> образ собирается из контекста <code>tcs-v2</code> (многостадийный
+      Dockerfile: <code>npm ci</code> + генерация API + сборка → nginx 1.27); контейнер отвечает 200 на
+      <code>/</code>, на глубокий маршрут трейса (тот же SPA-HTML), на собранный ассет и на
+      <code>/config.json</code> с точными значениями из переменных окружения и <code>no-store</code>.</li>
+  </ul>
+  <p>Фикстуры MSW типизированы сгенерированным клиентом (форма ответов проверяется компилятором), курсоры
+  непрозрачные, как у бэкенда. Браузерные тесты и Lighthouse монтируют <strong>неизменённое</strong>
+  production-приложение (<code>e2e.html</code> → тот же <code>App</code>) с MSW service worker и заранее
+  посеянной OIDC-сессией в <code>sessionStorage</code>; сквозных испытаний с внешним провайдером идентификации
+  пока нет — они относятся к эксплуатационным работам.</p>
 </section>
 
 <section id="schema">
@@ -1176,7 +1371,7 @@
 
 </main>
 <footer>
-  База знаний TCS v2 · последнее обновление: 3 декабря 2026 · отражает коммит <code>268ed6a47f350b4e6a8941ae7706895d0261cb6e</code>
+  База знаний TCS v2 · последнее обновление: 3 декабря 2026 · отражает коммит <code>21fef33df65353d9b8a2eba1f032bb623e57c93e</code>
 </footer>
 
 <script>
@@ -1267,6 +1462,42 @@ const FLOWS = {
       { move: { "qs-t1": [729, 239] }, hl: ["qs-summ"], text: "Сводки найденных трейсов — одним группирующим запросом; трейс, чьи спаны истекли между поиском и чтением сводок, пропускается." },
       { move: { "qs-t1": [915, 59] }, hl: ["qs-page"], text: "<code>TraceSearchPage</code>: сводки страницы + непрозрачный <code>nextCursor</code> — base64url от 32-hex идентификатора трейса последней строки, если строк было <code>limit+1</code>." },
       { hl: ["qs-http", "qs-page"], text: "Клиент возвращает курсор следующей страницы как есть. Порядок по неизменяемому <code>trace_id</code> выбран нарочно: агрегаты совпавших спанов (например <code>min(start_time)</code>) меняются при поздних спанах, а идентификатор — нет, поэтому поздний спан не перемещает уже совпавший трейс через курсор и не дублирует его на следующей странице." }
+    ]
+  },
+  uiSearch: {
+    summary: "Итог: точный идентификатор открыл трейс напрямую, атрибутный поиск возвращает страницы сводок с курсором; послабления видны пользователю из заголовка Warning.",
+    steps: [
+      { move: { "us-t1": [99, 59] }, hl: ["us-input"], text: "Пользователь вводит идентификатор в <code>IdSearchBox</code> или заполняет форму критериев <code>AttributeCriteriaForm</code>." },
+      { move: { "us-t1": [304, 59] }, hl: ["us-detect"], text: "Вид определяется по длине: 32 hex — трейс, 16 hex — спан; любой другой ввод отклоняется локальной валидацией, без запроса к API." },
+      { move: { "us-t1": [709, 59] }, hl: ["us-route"], text: "32 hex — немедленный переход на <code>/traces/:traceId</code>, API не спрашивается." },
+      { move: { "us-t1": [504, 59] }, hl: ["us-span"], text: "16 hex — <code>GET /api/v2/spans/{spanId}</code>: единственное совпадение открывает трейс с <code>?span=</code>, несколько показываются списком, ни одного — «спан не найден в окне хранения»." },
+      { move: { "us-t1": [319, 239] }, hl: ["us-criteria"], text: "Форма критериев: строки ключ/значение с автодополнением ключей (<code>datalist</code> из <code>/attribute-keys</code>); повтор ключа с другим значением — отдельное «И»-условие; <code>from</code>/<code>to</code>/<code>limit</code> проверяются локально." },
+      { move: { "us-t1": [544, 239] }, hl: ["us-search"], text: "<code>serializeSearchQuery</code> добавляет каждый критерий повторным параметром <code>attr.&lt;ключ&gt;=&lt;значение&gt;</code>; openapi-fetch подставляет Bearer JWT из <code>UserManager</code>." },
+      { move: { "us-t1": [764, 239] }, hl: ["us-page"], text: "Ответ — страница сводок плюс заголовок <code>Warning</code> 299 (послабления показываются пользователю). <code>useInfiniteQuery</code> запоминает <code>nextCursor</code>; «показать ещё» запрашивает следующую страницу с этим курсором." }
+    ]
+  },
+  uiTrace: {
+    summary: "Итог: трейс отрисован виртуализованным деревом, выбранный спан закреплён в URL и открыт в диалоге; из операции есть глубокая ссылка обратно на конкретный спан.",
+    steps: [
+      { move: { "ut-t1": [89, 59] }, hl: ["ut-load"], text: "<code>TracePage</code> загружает трейс и его бизнес-операции двумя запросами react-query; ошибки показываются экранами <code>ErrorNotice</code>." },
+      { move: { "ut-t1": [289, 59] }, hl: ["ut-tree"], text: "Спаны связываются в дерево по <code>parentSpanId</code>: спан без родителя в выдаче становится корнем; сортировка по времени начала, глубина задаёт отступ." },
+      { move: { "ut-t1": [504, 59] }, hl: ["ut-virt"], text: "Виртуализация: строки по 64 px в окне 480 px с запасом 6 строк, позиционирование <code>translateY</code> — тысячи спанов не создают тысячи узлов DOM. Roving tabindex зажат в отрисованное окно, клавиатура полная (стрелки, Home/End, Enter/Space)." },
+      { move: { "ut-t1": [714, 59] }, hl: ["ut-select"], text: "Выбор спана записывает <code>?span=</code> в URL — глубокая ссылка переживает перезагрузку; выбранная строка прокручивается в видимую область, даже если её ещё нет в окне виртуализации." },
+      { move: { "ut-t1": [899, 59] }, hl: ["ut-drawer"], text: "<code>SpanDetailsDrawer</code> — нативный <code>&lt;dialog&gt;</code> с <code>showModal()</code>: типизированные атрибуты, события, ссылки и ресурс спана; Esc или закрытие убирает <code>?span=</code> из URL." },
+      { move: { "ut-t1": [289, 249] }, hl: ["ut-chips", "ut-timeline"], text: "Чипы бизнес-операций открывают <code>/operations/:definition?key=…&amp;value=…</code>: полосы трейсов на общей временной оси, отсортированные по началу." },
+      { move: { "ut-t1": [714, 249] }, hl: ["ut-tag"], text: "Тег связывающего значения (<code>key=value</code>) — глубокая ссылка <code>/traces/:id?span=…</code>: возврат к трейсу с уже открытыми деталями именно того спана, где значение встретилось." }
+    ]
+  },
+  uiAuth: {
+    summary: "Итог: пользователь вошёл через OIDC (code + PKCE), токен обновляется тихо; 403 и 503 показаны выделенными экранами, сбой обновления ведёт к повторному входу без потери страницы.",
+    steps: [
+      { move: { "ua-t1": [94, 59] }, hl: ["ua-app"], text: "При старте <code>AuthProvider</code> проверяет сохранённого пользователя в <code>sessionStorage</code>; нет или истёк — <code>signinRedirect</code> с сохранением текущего адреса в <code>returnTo</code>." },
+      { move: { "ua-t1": [294, 59] }, hl: ["ua-idp"], text: "Authorization Code + PKCE (<code>response_type: 'code'</code>), scope <code>openid profile tcs.read</code>; провайдер возвращает на <code>/auth/callback</code>." },
+      { move: { "ua-t1": [499, 59] }, hl: ["ua-cb"], text: "<code>signinRedirectCallback</code> разбирает ответ, адрес заменяется на сохранённый <code>returnTo</code>; API-клиент берёт из <code>UserManager</code> только неистёкший <code>access_token</code>." },
+      { move: { "ua-t1": [899, 59] }, hl: ["ua-renew"], text: "<code>automaticSilentRenew</code> обновляет токен через скрытый iframe <code>/auth/silent-renew</code> без участия пользователя." },
+      { move: { "ua-t1": [704, 59] }, hl: ["ua-api"], text: "Каждый запрос уходит с Bearer-заголовком; 401 обрабатывает повторный вход, а 403 и 503 имеют выделенные экраны." },
+      { move: { "ua-t1": [499, 239] }, hl: ["ua-err"], text: "403 — «Недостаточно прав» с кнопкой входа под другой учётной записью; 503 — подсказка добавить критерий или сузить диапазон; прочие ошибки — сообщение с кодом ProblemDetail и HTTP-статусом." },
+      { move: { "ua-t1": [709, 239] }, hl: ["ua-re"], text: "Сбой тихого обновления показывает экран повторной аутентификации: «Повторить вход» очищает устаревшие токены и возвращает пользователя на текущую страницу." }
     ]
   },
   schemaParts: {

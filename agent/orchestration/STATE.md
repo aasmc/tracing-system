@@ -4,10 +4,10 @@ Last updated: 2026-12-03 (orchestrator session 2)
 
 ## Position
 
-- **Current activity:** Phase 6 — **ACCEPTED** (`reports/6-acceptance.md`); code/docs commits and KB refresh are being finalized. Phase 7-0 demo steps a+b continue independently (`briefs/7-demo-ab.md`).
+- **Current activity:** Phase 6 — **ACCEPTED** (`reports/6-acceptance.md`), code/docs committed as `21fef33`; KB refresh complete and browser-verified. Phase 7-0 demo steps a+b continue (`briefs/7-demo-ab.md`).
 - **Previous phases:** 0, S, 1, 2, 3 — done through `e311d97` plus review `53ea330`/`677be5d`; Phase 4 `e5fa722`/`14e18c4`; Phase 5 `268ed6a`/`57301d0`.
 - **Next task packet:** Phase 7-0 L-01…L-12 red packet and full Compose/load/README implementation after demo a+b; live UI integration uses accepted Phase 6.
-- **Knowledge base:** agent-9 is adding the accepted tc-ui section and final Phase 6 gates. Footer placeholder becomes the Phase 6 code commit hash before the separate page commit.
+- **Knowledge base:** accepted tc-ui section and Phase 6 gates are complete and browser-verified. Footer reflects code commit `21fef33df65353d9b8a2eba1f032bb623e57c93e`.
 
 ## Phase 6 verification
 
@@ -45,7 +45,7 @@ Last updated: 2026-12-03 (orchestrator session 2)
 |---|---|---|---|
 | agent-0 | coder | ingester-side implementer | Phase 4 implementation and review corrections done |
 | agent-7 | coder | query-api implementer | Phase 5 REST/security/OpenAPI/fallback and all corrections done |
-| agent-9 | coder | knowledge-base agent | adding Phase 6 tc-ui section and verifying the page |
+| agent-9 | coder | knowledge-base agent | Phase 6 tc-ui section complete; desktop/mobile Chromium verification green |
 | agent-10 | reviewer | Phase 3 review | APPROVE after fixes |
 | agent-11 | acceptor | phase gates | Phase 3 ACCEPT; Phase 4 ACCEPT; Phase 5 ACCEPT; Phase 6 ACCEPT |
 | agent-14 | reviewer | independent reviews | Phases 0–3 corrected; Phase 4 final APPROVE; Phase 5 final APPROVE |
