@@ -14,7 +14,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import ru.aasmc.tracing.collector.domain.attribute.AttributeValue;
 import ru.aasmc.tracing.collector.domain.trace.Span;
 import ru.aasmc.tracing.collector.domain.trace.SpanEvent;
@@ -40,7 +39,6 @@ class TraceAssemblerIT {
     private final SpanBatchWriter writer;
     private final PartitionRepository partitions;
 
-    @Autowired
     TraceAssemblerIT(TraceAssembler assembler, SpanBatchWriter writer, PartitionRepository partitions) {
         this.assembler = assembler;
         this.writer = writer;
@@ -232,6 +230,44 @@ class TraceAssemblerIT {
                 .isInstanceOfSatisfying(
                         QueryViolationException.class,
                         exception -> assertThat(exception.code()).isEqualTo(QueryErrorCode.TRACE_NOT_FOUND));
+    }
+
+    @Test
+    @DisplayName("kvlist с единственным ключом $bytes или $kvlist остаётся kvlist, а не байтами и не развёрткой")
+    void given_kvlistWithTagLikeKeys_when_assembled_then_staysKvlist() {
+        TestRoles.asIngester();
+        new TestPartitions(partitions).ensure(DAY, DAY.plus(Duration.ofHours(2)), WIDTH);
+        TraceId traceId = TestTraces.traceId();
+        writer.write(IngestBatchBuilder.aBatch()
+                .receivedAt(RECEIVED_AT)
+                .span(
+                        aSpan().traceId(traceId)
+                                .spanId("0a08eeee00000001")
+                                .name("op")
+                                .start(DAY.plusSeconds(10))
+                                .attributes(attributes()
+                                        .put(
+                                                "sole.bytes",
+                                                new AttributeValue.KeyValueListValue(attributes()
+                                                        .put("$bytes", "not-bytes")
+                                                        .build()))
+                                        .put(
+                                                "sole.kvlist",
+                                                new AttributeValue.KeyValueListValue(attributes()
+                                                        .put("$kvlist", "not-a-wrapper")
+                                                        .build()))
+                                        .build())
+                                .build(),
+                        "tag-svc")
+                .build());
+        TestRoles.asQuery();
+
+        TraceView view = assembler.assemble(traceId);
+
+        assertThat(view.spans().getFirst().attributes())
+                .containsExactlyInAnyOrder(
+                        new AttributeView("sole.bytes", "kvlist", Map.of("$bytes", "not-bytes")),
+                        new AttributeView("sole.kvlist", "kvlist", Map.of("$kvlist", "not-a-wrapper")));
     }
 
     @Test

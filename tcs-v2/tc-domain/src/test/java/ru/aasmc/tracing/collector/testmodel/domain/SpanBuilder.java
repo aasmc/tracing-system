@@ -3,7 +3,7 @@ package ru.aasmc.tracing.collector.testmodel.domain;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import ru.aasmc.tracing.collector.domain.attribute.Attributes;
 import ru.aasmc.tracing.collector.domain.trace.DroppedCounts;
 import ru.aasmc.tracing.collector.domain.trace.EpochNanos;
@@ -24,7 +24,7 @@ public final class SpanBuilder {
 
     private TraceId traceId = DomainIds.traceId("0af7651916cd43dd8448eb211c80319c");
     private SpanId spanId = DomainIds.spanId("b7ad6b7169203331");
-    private Optional<SpanId> parentSpanId = Optional.empty();
+    private @Nullable SpanId parentSpanId;
     private String name = "GET /";
     private SpanKind kind = SpanKind.SERVER;
     private Instant start = Instant.parse("2026-11-28T09:00:00Z");
@@ -60,7 +60,7 @@ public final class SpanBuilder {
     }
 
     public SpanBuilder parent(SpanId value) {
-        parentSpanId = Optional.of(value);
+        parentSpanId = value;
         return this;
     }
 

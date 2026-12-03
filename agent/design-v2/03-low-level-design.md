@@ -763,12 +763,14 @@ Request parsing:
 - Every query parameter named `attr.<key>` is a criterion `(key, value)`; at least one is required (`400 NO_CRITERIA`), at most `max-criteria` (default 8).
 - `from` / `to` (ISO-8601) are optional; default = the whole window. `from` earlier than the window is clamped and reported in a `Warning` response header.
 - `limit` default 20, max `max-page-size` (default 100).
-- `cursor` is an opaque base64url of `(matchedAt, traceId)` of the last row of the previous page.
+- `cursor` is an opaque base64url of the trace id of the last row of the previous page.
 
 Execution (SQL in 04 §8.3):
 
-1. Find traces having **all** criteria: one `trace_attribute` scan over `(key, value)` per criterion, grouped by trace with `HAVING count(DISTINCT (key, value)) = :criteria`. Each trace's sort key is its earliest matching span start (`matched_at`).
-2. Order by `(matched_at DESC, trace_id DESC)`, apply the cursor, `LIMIT limit + 1` to know whether there is a next page.
+1. Find traces having **all** criteria: one `trace_attribute` scan over `(key, value)` per criterion, grouped by trace with `HAVING count(DISTINCT (key, value)) = :criteria`.
+2. Order by `trace_id DESC`, apply the cursor (`trace_id < :cursor`), `LIMIT limit + 1` to know whether there is a next page.
+
+**Deviation (Phase 3 review).** The sort key is the trace id alone, not the earliest matching span start: matching-span aggregates mutate under late-arriving spans, which moved traces across the cursor and duplicated or lost them between pages. The id order is stable, so a late span cannot move an already matching trace across the cursor and duplicate it on a later page.
 3. Load summaries for the page with one grouped query over `span` (04 §8.4).
 
 A non-selective criterion (e.g. only `auth.factor=SMS`) scans many index entries; the statement timeout (`tcs.query.statement-timeout`, 5 s) bounds it, and the UI recommends adding a second criterion.

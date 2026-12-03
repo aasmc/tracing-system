@@ -11,7 +11,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import ru.aasmc.tracing.collector.domain.operation.BusinessOperation;
 import ru.aasmc.tracing.collector.domain.operation.Correlation;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
@@ -44,7 +43,6 @@ class TraceAttributeLinksIT {
     private final SpanBatchWriter writer;
     private final PartitionRepository partitions;
 
-    @Autowired
     TraceAttributeLinksIT(TraceAttributeLinks links, SpanBatchWriter writer, PartitionRepository partitions) {
         this.links = links;
         this.writer = writer;

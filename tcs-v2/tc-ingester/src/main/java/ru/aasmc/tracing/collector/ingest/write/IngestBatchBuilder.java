@@ -121,7 +121,7 @@ public final class IngestBatchBuilder {
                 span.start().toMicrosInstant(),
                 span.spanId().value(),
                 span.durationNanos(),
-                span.parentSpanId().map(SpanId::value).orElse(null),
+                span.parentSpanId() == null ? null : span.parentSpanId().value(),
                 resourceHash,
                 span.traceId().toUuid(),
                 span.flags(),

@@ -9,7 +9,6 @@ import static ru.aasmc.tracing.collector.testmodel.domain.Violations.assertViola
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import ru.aasmc.tracing.collector.domain.ViolationCode;
@@ -71,7 +70,7 @@ class SpanTest {
         Span span = new Span(
                 template.traceId(),
                 template.spanId(),
-                Optional.empty(),
+                null,
                 template.name(),
                 template.kind(),
                 template.start(),

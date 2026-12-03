@@ -10,15 +10,14 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.TimeZone;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.jdbc.core.JdbcTemplate;
 import ru.aasmc.tracing.collector.domain.attribute.AttributeValue;
 import ru.aasmc.tracing.collector.domain.trace.DroppedCounts;
 import ru.aasmc.tracing.collector.domain.trace.Span;
@@ -44,13 +43,10 @@ class SpanBatchWriterIT {
 
     private final SpanBatchWriter writer;
     private final PartitionRepository partitions;
-    private final JdbcTemplate jdbc;
 
-    @Autowired
-    SpanBatchWriterIT(SpanBatchWriter writer, PartitionRepository partitions, JdbcTemplate jdbc) {
+    SpanBatchWriterIT(SpanBatchWriter writer, PartitionRepository partitions) {
         this.writer = writer;
         this.partitions = partitions;
-        this.jdbc = jdbc;
     }
 
     @BeforeEach
@@ -126,72 +122,96 @@ class SpanBatchWriterIT {
         long childId = child.spanId().value();
         assertThat(probe.scalar(
                         String.class,
-                        "SELECT replace(trace_id::text, '-', '') FROM tc.span WHERE span_id = ?",
-                        childId))
+                        "SELECT replace(trace_id::text, '-', '') FROM tc.span WHERE span_id = :spanId",
+                        Map.of("spanId", childId)))
                 .isEqualTo(traceId.toHex());
-        assertThat(probe.scalar(Long.class, "SELECT duration_ns FROM tc.span WHERE span_id = ?", childId))
+        assertThat(probe.scalar(
+                        Long.class,
+                        "SELECT duration_ns FROM tc.span WHERE span_id = :spanId",
+                        Map.of("spanId", childId)))
                 .isEqualTo(3_000_000L);
-        assertThat(probe.scalar(Long.class, "SELECT parent_span_id FROM tc.span WHERE span_id = ?", childId))
+        assertThat(probe.scalar(
+                        Long.class,
+                        "SELECT parent_span_id FROM tc.span WHERE span_id = :spanId",
+                        Map.of("spanId", childId)))
                 .isEqualTo(root.spanId().value());
-        assertThat(probe.scalar(Integer.class, "SELECT kind::int FROM tc.span WHERE span_id = ?", childId))
+        assertThat(probe.scalar(
+                        Integer.class,
+                        "SELECT kind::int FROM tc.span WHERE span_id = :spanId",
+                        Map.of("spanId", childId)))
                 .isEqualTo(3);
-        assertThat(probe.scalar(Integer.class, "SELECT status_code::int FROM tc.span WHERE span_id = ?", childId))
+        assertThat(probe.scalar(
+                        Integer.class,
+                        "SELECT status_code::int FROM tc.span WHERE span_id = :spanId",
+                        Map.of("spanId", childId)))
                 .isEqualTo(2);
-        assertThat(probe.scalar(String.class, "SELECT status_message FROM tc.span WHERE span_id = ?", childId))
+        assertThat(probe.scalar(
+                        String.class,
+                        "SELECT status_message FROM tc.span WHERE span_id = :spanId",
+                        Map.of("spanId", childId)))
                 .isEqualTo("boom");
-        assertThat(probe.scalar(String.class, "SELECT trace_state FROM tc.span WHERE span_id = ?", childId))
+        assertThat(probe.scalar(
+                        String.class,
+                        "SELECT trace_state FROM tc.span WHERE span_id = :spanId",
+                        Map.of("spanId", childId)))
                 .isEqualTo("congo=t61rcWkgMzE");
-        assertThat(probe.scalar(String.class, "SELECT service_name FROM tc.span WHERE span_id = ?", childId))
+        assertThat(probe.scalar(
+                        String.class,
+                        "SELECT service_name FROM tc.span WHERE span_id = :spanId",
+                        Map.of("spanId", childId)))
                 .isEqualTo("writer-db");
-        assertThat(probe.instant("SELECT start_time FROM tc.span WHERE span_id = ?", childId))
+        assertThat(probe.instant("SELECT start_time FROM tc.span WHERE span_id = :spanId", Map.of("spanId", childId)))
                 .isEqualTo(rootStart.plusMillis(2));
-        assertThat(probe.instant("SELECT received_at FROM tc.span WHERE span_id = ?", childId))
+        assertThat(probe.instant("SELECT received_at FROM tc.span WHERE span_id = :spanId", Map.of("spanId", childId)))
                 .isEqualTo(received);
         assertThat(probe.scalar(
                         Boolean.class,
-                        "SELECT attributes = CAST(? AS jsonb) FROM tc.span WHERE span_id = ?",
-                        OtlpJson.attributes(child.attributes()),
-                        childId))
+                        "SELECT attributes = CAST(:expected AS jsonb) FROM tc.span WHERE span_id = :spanId",
+                        Map.of("expected", OtlpJson.attributes(child.attributes()), "spanId", childId)))
                 .isTrue();
         assertThat(probe.scalar(
                         Boolean.class,
-                        "SELECT events = CAST(? AS jsonb) FROM tc.span WHERE span_id = ?",
-                        OtlpJson.events(child.events()),
-                        childId))
+                        "SELECT events = CAST(:expected AS jsonb) FROM tc.span WHERE span_id = :spanId",
+                        Map.of("expected", OtlpJson.events(child.events()), "spanId", childId)))
                 .isTrue();
         assertThat(probe.scalar(
                         Boolean.class,
-                        "SELECT links = CAST(? AS jsonb) FROM tc.span WHERE span_id = ?",
-                        OtlpJson.links(child.links()),
-                        childId))
+                        "SELECT links = CAST(:expected AS jsonb) FROM tc.span WHERE span_id = :spanId",
+                        Map.of("expected", OtlpJson.links(child.links()), "spanId", childId)))
                 .isTrue();
         assertThat(probe.scalar(
                         Boolean.class,
-                        "SELECT dropped_counts = CAST(? AS jsonb) FROM tc.span WHERE span_id = ?",
-                        OtlpJson.droppedCounts(child.dropped()),
-                        childId))
+                        "SELECT dropped_counts = CAST(:expected AS jsonb) FROM tc.span WHERE span_id = :spanId",
+                        Map.of("expected", OtlpJson.droppedCounts(child.dropped()), "spanId", childId)))
                 .isTrue();
         assertThat(probe.scalar(
                         Boolean.class,
                         "SELECT attributes -> 'cache.hit' = 'true'::jsonb"
                                 + " AND attributes -> 'tags' = '[\"a\", 7]'::jsonb"
-                                + " AND attributes -> 'meta' = '{\"inner\": \"x\"}'::jsonb"
+                                + " AND attributes -> 'meta' = '{\"$kvlist\": {\"inner\": \"x\"}}'::jsonb"
                                 + " AND attributes -> 'blob' = '{\"$bytes\": \"AQID\"}'::jsonb"
-                                + " FROM tc.span WHERE span_id = ?",
-                        childId))
+                                + " FROM tc.span WHERE span_id = :spanId",
+                        Map.of("spanId", childId)))
                 .as("bool, array, kvlist and bytes values keep their JSON forms")
                 .isTrue();
 
         long dbHash = IngestBatchBuilder.resourceHashOf("writer-db", schemaUrl);
-        assertThat(probe.scalar(String.class, "SELECT schema_url FROM tc.resource WHERE resource_hash = ?", dbHash))
+        assertThat(probe.scalar(
+                        String.class,
+                        "SELECT schema_url FROM tc.resource WHERE resource_hash = :hash",
+                        Map.of("hash", dbHash)))
                 .isEqualTo(schemaUrl);
         assertThat(probe.scalar(
                         Boolean.class,
-                        "SELECT attributes = CAST(? AS jsonb) FROM tc.resource WHERE resource_hash = ?",
-                        "{\"service.name\":\"writer-db\",\"db.system\":\"postgresql\"}",
-                        dbHash))
+                        "SELECT attributes = CAST(:expected AS jsonb) FROM tc.resource WHERE resource_hash = :hash",
+                        Map.of(
+                                "expected",
+                                "{\"service.name\":\"writer-db\",\"db.system\":\"postgresql\"}",
+                                "hash",
+                                dbHash)))
                 .isTrue();
-        assertThat(probe.instant("SELECT last_seen_at FROM tc.resource WHERE resource_hash = ?", dbHash))
+        assertThat(probe.instant(
+                        "SELECT last_seen_at FROM tc.resource WHERE resource_hash = :hash", Map.of("hash", dbHash)))
                 .isEqualTo(received);
 
         assertThat(probe.attributeRows(traceId.toUuid()))
@@ -233,9 +253,13 @@ class SpanBatchWriterIT {
         assertThat(probe.spanCount(traceId.toUuid())).isEqualTo(2);
         assertThat(probe.attributeRows(traceId.toUuid())).hasSize(2);
         long hash = IngestBatchBuilder.resourceHashOf("writer-replay", null);
-        assertThat(probe.scalar(Long.class, "SELECT count(*) FROM tc.resource WHERE resource_hash = ?", hash))
+        assertThat(probe.scalar(
+                        Long.class,
+                        "SELECT count(*) FROM tc.resource WHERE resource_hash = :hash",
+                        Map.of("hash", hash)))
                 .isEqualTo(1);
-        assertThat(probe.instant("SELECT last_seen_at FROM tc.resource WHERE resource_hash = ?", hash))
+        assertThat(probe.instant(
+                        "SELECT last_seen_at FROM tc.resource WHERE resource_hash = :hash", Map.of("hash", hash)))
                 .isEqualTo(later);
 
         writer.write(new IngestBatch(List.of(), List.of(), List.of()));
@@ -272,7 +296,7 @@ class SpanBatchWriterIT {
         TimeZone previous = TimeZone.getDefault();
         TimeZone.setDefault(TimeZone.getTimeZone("Pacific/Kiritimati"));
         try {
-            assertThat(jdbc.queryForObject("SHOW TimeZone", String.class)).isEqualTo("UTC");
+            assertThat(probe.scalar(String.class, "SHOW TimeZone")).isEqualTo("UTC");
 
             Instant received = Instant.parse("2032-05-01T00:00:00.123456Z");
             Instant start = Instant.parse("2032-04-30T23:59:59.654321Z");
@@ -286,11 +310,16 @@ class SpanBatchWriterIT {
             writer.write(aBatch().receivedAt(received).span(span, "writer-utc").build());
 
             UUID uuid = traceId.toUuid();
-            assertThat(probe.instant("SELECT received_at FROM tc.span WHERE trace_id = ?", uuid))
+            assertThat(probe.instant(
+                            "SELECT received_at FROM tc.span WHERE trace_id = :traceId", Map.of("traceId", uuid)))
                     .isEqualTo(received);
-            assertThat(probe.instant("SELECT start_time FROM tc.span WHERE trace_id = ?", uuid))
+            assertThat(probe.instant(
+                            "SELECT start_time FROM tc.span WHERE trace_id = :traceId", Map.of("traceId", uuid)))
                     .isEqualTo(start);
-            assertThat(probe.scalar(Long.class, "SELECT duration_ns FROM tc.span WHERE trace_id = ?", uuid))
+            assertThat(probe.scalar(
+                            Long.class,
+                            "SELECT duration_ns FROM tc.span WHERE trace_id = :traceId",
+                            Map.of("traceId", uuid)))
                     .isEqualTo(1500L);
         } finally {
             TimeZone.setDefault(previous);

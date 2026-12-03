@@ -32,6 +32,7 @@ public record QueryProperties(
 
     public QueryProperties {
         requirePositive(statementTimeout, "statementTimeout");
+        requireMillisecondResolution(statementTimeout, "statementTimeout");
         requirePositive(clockSkewAllowance, "clockSkewAllowance");
         requirePositive(attributeKeysCacheTtl, "attributeKeysCacheTtl");
         if (maxSpansPerTrace < 1 || maxSpanMatches < 1 || maxCriteria < 1 || defaultPageSize < 1 || maxPageSize < 1) {
@@ -43,6 +44,18 @@ public record QueryProperties(
         if (defaultPageSize > maxPageSize) {
             throw new IllegalArgumentException(
                     "default page size " + defaultPageSize + " exceeds max page size " + maxPageSize);
+        }
+        // выборки читают на одну строку больше лимита, поэтому наибольший int переполнил бы limit + 1
+        if (maxSpansPerTrace == Integer.MAX_VALUE || maxPageSize == Integer.MAX_VALUE) {
+            throw new IllegalArgumentException(
+                    "limits must stay below " + Integer.MAX_VALUE + " so that limit + 1 does not overflow");
+        }
+    }
+
+    /** PostgreSQL хранит таймауты в миллисекундах: меньшая положительная настройка стала бы нулём. */
+    private static void requireMillisecondResolution(Duration value, String name) {
+        if (value.toMillis() < 1) {
+            throw new IllegalArgumentException(name + " must be at least 1 ms, got " + value);
         }
     }
 

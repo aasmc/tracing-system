@@ -5,6 +5,7 @@ import static ru.aasmc.tracing.collector.domain.DomainViolationException.require
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import ru.aasmc.tracing.collector.domain.ViolationCode;
 import ru.aasmc.tracing.collector.domain.attribute.Attributes;
 
@@ -16,7 +17,8 @@ import ru.aasmc.tracing.collector.domain.attribute.Attributes;
  *
  * @param traceId трейс
  * @param spanId спан
- * @param parentSpanId родительский спан; пусто для корневого спана
+ * @param parentSpanId родительский спан или {@code null} у корневого; {@link #parent()} отдаёт то же как
+ *     {@code Optional}
  * @param name имя операции
  * @param kind вид спана
  * @param start время начала
@@ -32,7 +34,7 @@ import ru.aasmc.tracing.collector.domain.attribute.Attributes;
 public record Span(
         TraceId traceId,
         SpanId spanId,
-        Optional<SpanId> parentSpanId,
+        @Nullable SpanId parentSpanId,
         String name,
         SpanKind kind,
         EpochNanos start,
@@ -48,7 +50,6 @@ public record Span(
     public Span {
         Objects.requireNonNull(traceId, "traceId");
         Objects.requireNonNull(spanId, "spanId");
-        Objects.requireNonNull(parentSpanId, "parentSpanId");
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(kind, "kind");
         Objects.requireNonNull(start, "start");
@@ -58,10 +59,7 @@ public record Span(
         Objects.requireNonNull(attributes, "attributes");
         Objects.requireNonNull(dropped, "dropped");
         require(end.value() >= start.value(), ViolationCode.INVALID_TIME, "span " + spanId + " ends before it starts");
-        require(
-                !parentSpanId.equals(Optional.of(spanId)),
-                ViolationCode.INVALID_SPAN,
-                "span " + spanId + " is its own parent");
+        require(!spanId.equals(parentSpanId), ViolationCode.INVALID_SPAN, "span " + spanId + " is its own parent");
         events = List.copyOf(events);
         links = List.copyOf(links);
     }
@@ -71,9 +69,14 @@ public record Span(
         return end.value() - start.value();
     }
 
+    /** Родительский спан или пусто у корневого. */
+    public Optional<SpanId> parent() {
+        return Optional.ofNullable(parentSpanId);
+    }
+
     /** Не имеет ли спан родителя. */
     public boolean isRoot() {
-        return parentSpanId.isEmpty();
+        return parentSpanId == null;
     }
 
     /** Является ли код статуса {@code ERROR}. */

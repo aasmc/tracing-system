@@ -19,7 +19,6 @@ import org.apache.kafka.common.errors.TimeoutException;
 import org.apache.kafka.common.header.internals.RecordHeader;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.kafka.core.KafkaAdmin;
 import ru.aasmc.tracing.testinfra.KafkaProbe;
 import ru.aasmc.tracing.testinfra.KafkaTopicsFixture;
@@ -29,8 +28,11 @@ import ru.aasmc.tracing.testinfra.TestIds;
 @InfraIT
 class KafkaContainersIT {
 
-    @Autowired
-    KafkaAdmin kafkaAdmin;
+    private final KafkaAdmin kafkaAdmin;
+
+    KafkaContainersIT(KafkaAdmin kafkaAdmin) {
+        this.kafkaAdmin = kafkaAdmin;
+    }
 
     @Test
     @DisplayName("кластер доступен со своим фиксированным id, и контекст указывает на него")

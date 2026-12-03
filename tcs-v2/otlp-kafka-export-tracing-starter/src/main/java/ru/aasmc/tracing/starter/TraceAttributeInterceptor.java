@@ -117,9 +117,20 @@ public class TraceAttributeInterceptor implements MethodInterceptor {
             if (value == null) {
                 return;
             }
-            setTyped(span, annotation.key(), value);
-            if (annotation.searchable()) {
-                searchableKeys.get().add(annotation.key());
+            try {
+                setTyped(span, annotation.key(), value);
+                if (annotation.searchable()) {
+                    searchableKeys.get().add(annotation.key());
+                }
+            } catch (RuntimeException exception) {
+                // трассировка никогда не ломает бизнес-метод: сбой преобразования значения (например, toString)
+                // или регистрации ключа логируется, а остальные атрибуты применяются
+                log.warn(
+                        "Failed to apply trace attribute {} = {} on {}",
+                        annotation.key(),
+                        annotation.value(),
+                        method,
+                        exception);
             }
         }
     }

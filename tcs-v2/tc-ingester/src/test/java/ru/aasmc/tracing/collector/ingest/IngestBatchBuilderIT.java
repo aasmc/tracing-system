@@ -10,7 +10,6 @@ import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import ru.aasmc.tracing.collector.domain.attribute.AttributeValue;
 import ru.aasmc.tracing.collector.domain.attribute.Attributes;
 import ru.aasmc.tracing.collector.domain.attribute.SearchableKeys;
@@ -41,7 +40,6 @@ class IngestBatchBuilderIT {
 
     private final IngestBatchBuilder builder;
 
-    @Autowired
     IngestBatchBuilderIT(IngestBatchBuilder builder) {
         this.builder = builder;
     }

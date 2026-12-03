@@ -142,12 +142,13 @@ public class KafkaSpanExporter implements SpanExporter {
 
         void logIfAny(int traces) {
             if (count.get() > 0) {
+                // последний аргумент — само исключение, поэтому в лог попадает и стек
                 log.warn(
-                        "Failed to export {} of {} traces to Kafka topic {}: {}",
+                        "Failed to export {} of {} traces to Kafka topic {}",
                         count.get(),
                         traces,
                         topic,
-                        NestedExceptionUtils.getMostSpecificCause(first.get()).toString());
+                        NestedExceptionUtils.getMostSpecificCause(first.get()));
             }
         }
     }

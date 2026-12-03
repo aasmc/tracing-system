@@ -55,6 +55,27 @@ class QueryPropertiesIT {
     }
 
     @Test
+    @DisplayName("таймаут меньше миллисекунды роняет старт: PostgreSQL округлил бы его до нуля")
+    void given_subMillisecondTimeout_when_bound_then_contextFails() {
+        runner.withPropertyValues(with("tcs.query.statement-timeout=500us"))
+                .run(context -> assertThat(context).hasFailed());
+        runner.withPropertyValues(with("tcs.query.statement-timeout=1ms"))
+                .run(context -> assertThat(context).hasNotFailed());
+    }
+
+    @Test
+    @DisplayName("лимит, равный наибольшему int, роняет старт: запрос читает на одну строку больше")
+    void given_intMaxLimit_when_bound_then_contextFails() {
+        runner.withPropertyValues(with("tcs.query.max-spans-per-trace=" + Integer.MAX_VALUE))
+                .run(context -> assertThat(context).hasFailed());
+        runner.withPropertyValues(with("tcs.query.max-page-size=" + Integer.MAX_VALUE))
+                .run(context -> assertThat(context).hasFailed());
+        runner.withPropertyValues(with("tcs.query.max-spans-per-trace=" + (Integer.MAX_VALUE - 1)))
+                .withPropertyValues(with("tcs.query.max-page-size=" + (Integer.MAX_VALUE - 1)))
+                .run(context -> assertThat(context).hasNotFailed());
+    }
+
+    @Test
     @DisplayName("неположительный лимит роняет старт контекста")
     void given_zeroLimit_when_bound_then_contextFails() {
         runner.withPropertyValues(with("tcs.query.max-spans-per-trace=0"))

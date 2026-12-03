@@ -226,20 +226,22 @@ The hash is computed over the protobuf bytes in the ingester (where they exist);
 
 ```java
 public record Span(
-        TraceId traceId, SpanId spanId, Optional<SpanId> parentSpanId,
+        TraceId traceId, SpanId spanId, @Nullable SpanId parentSpanId,
         String name, SpanKind kind, EpochNanos start, EpochNanos end,
         SpanStatus status, int flags, String traceState,
         Attributes attributes, List<SpanEvent> events, List<SpanLink> links,
         DroppedCounts dropped) {
     public Span {
         if (end.value() < start.value()) throw violation(INVALID_TIME, "span ends before it starts");
-        if (parentSpanId.equals(Optional.of(spanId))) throw violation(INVALID_SPAN, "span is its own parent");
+        if (spanId.equals(parentSpanId)) throw violation(INVALID_SPAN, "span is its own parent");
     }
     public long durationNanos();
     public boolean isRoot();       // no parent
     public boolean isError();      // status code ERROR
 }
 ```
+
+**Deviation (Phase 3 review).** `parentSpanId` is a `@Nullable SpanId` record component, not `Optional<SpanId>`: the conventions allow `Optional` only as a return type. `Span.parent()` returns `Optional<SpanId>` for callers that want it; `SpanId.parentFromBytes` is unchanged.
 
 `SpanKind` (UNSPECIFIED, INTERNAL, SERVER, CLIENT, PRODUCER, CONSUMER) and `StatusCode` (UNSET, OK, ERROR) carry the OTLP numeric codes used in storage; `fromCode` maps a code this version does not know to UNSPECIFIED / UNSET, so a newer producer never sends a record to the DLQ for it. `DroppedCounts`, `SpanEvent.droppedAttributes` and `SpanLink.droppedAttributes` are `long`, because OTLP sends the counts as unsigned 32-bit numbers. `SpanStatus.message` and `traceState` are `""` when absent, as in protobuf.
 
@@ -341,7 +343,7 @@ classDiagram
     class Span {
         +TraceId traceId
         +SpanId spanId
-        +Optional~SpanId~ parentSpanId
+        +SpanId parentSpanId  // @Nullable
         +String name
         +SpanKind kind
         +EpochNanos start
@@ -408,7 +410,7 @@ v2 has no persisted or published domain events. The facts the system reacts to a
 |---|---|---|
 | `trace_id` | `TraceId` | `trace_id uuid` |
 | `span_id` | `SpanId` | `span_id bigint` |
-| `parent_span_id` | `Optional<SpanId>` | `parent_span_id bigint NULL` |
+| `parent_span_id` | `@Nullable SpanId` | `parent_span_id bigint NULL` |
 | `trace_state` | `String` | `trace_state` |
 | `flags` | `int` | `flags` |
 | `name` | `String` | `name` |

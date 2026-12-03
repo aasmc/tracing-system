@@ -8,7 +8,6 @@ import java.time.Instant;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.client.RestTestClient;
 import ru.aasmc.tracing.testinfra.MutableClock;
 
@@ -16,14 +15,15 @@ import ru.aasmc.tracing.testinfra.MutableClock;
 @InfraIT
 class MutableClockIT {
 
-    @Autowired
-    Clock clock;
+    private final Clock clock;
+    private final MutableClock mutableClock;
+    private final RestTestClient client;
 
-    @Autowired
-    MutableClock mutableClock;
-
-    @Autowired
-    RestTestClient client;
+    MutableClockIT(Clock clock, MutableClock mutableClock, RestTestClient client) {
+        this.clock = clock;
+        this.mutableClock = mutableClock;
+        this.client = client;
+    }
 
     @AfterEach
     void resetClock() {

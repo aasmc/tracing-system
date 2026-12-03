@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Layout
 
-The root is a git repo (branch `main`); `opentelemetry-demo/` and `otlp-kafka-export-tracing-starter/` are git-ignored. It holds two Trace Collector System (TCS) reactors plus two independent Maven projects (Spring Boot 4.1.x, Java 25, Jackson 3 under `tools.jackson.*`):
+The root is a git repo (branch `v2`); `opentelemetry-demo/` and `otlp-kafka-export-tracing-starter/` are git-ignored. It holds two Trace Collector System (TCS) reactors plus two independent Maven projects (Spring Boot 4.1.x, Java 25, Jackson 3 under `tools.jackson.*`):
 
-- `tcs-v2/` — **current** TCS reactor (`ru.aasmc:trace-collector:0.1.0-SNAPSHOT`, `pom.xml` + `tc-*/`), the backend that consumes the `otlp-traces` topic. Design: `agent/design-v2/01…08`; plan and progress: `agent/design-v2/09-implementation-plan.md` (Phases 0 and S done, results in §10.1–§10.2; next is Phase 1, the domain). The v1 value objects are copied from `tcs-v1` into `tc-domain` in Phase 1, test-first.
+- `tcs-v2/` — **current** TCS reactor (`ru.aasmc:trace-collector:0.1.0-SNAPSHOT`, `pom.xml` + `tc-*/`), the backend that consumes the `otlp-traces` topic. Design: `agent/design-v2/01…08`; plan and progress: `agent/design-v2/09-implementation-plan.md` (Phases 0, S, 1, 2 and 3 done, results in §10.1–§10.5; next is Phase 4, messaging and scheduling, not started).
 - `tcs-v1/` — the superseded v1 reactor, frozen at slice 2d-2b (`agent/design-v1/01…09`). Do not develop it further; it is a source to copy reusable code and tests from.
 
 The two projects below (apart from the v2 starter, which is a `tcs-v2` module) are **not** reactor modules.
@@ -28,7 +28,7 @@ mvn verify -pl tc-test-infra -Dit.test=WireMockIT      # single integration test
 
 TCS testing rules (09 §0.3): `tc-domain` tests are plain JUnit (`*Test`, no Spring); every other test is a full-context `@SpringBootTest` named `*IT`, using the module's variant of `@TcIntegrationTest` from `tc-test-infra` (`ru.aasmc.tracing.testinfra`); no `@MockitoBean`; PostgreSQL/Kafka only via Testcontainers, external HTTP only via WireMock. Compiler runs with `-Werror`.
 
-Code rules: write only what a current test or caller needs (KISS, DRY, YAGNI). Javadoc must be self-contained — never cite ADRs, design-doc sections, use cases or plan items; keep test ids out of `@DisplayName`. Comments and Javadoc are written in Russian (identifiers, logs and exception messages stay English). JDBC: `NamedParameterJdbcTemplate` with named parameters only — no raw `JdbcTemplate`, no `?` placeholders, no bare `jdbc.execute(...)`. Full list: `agent/orchestration/CONVENTIONS.md`.
+Code rules: write only what a current test or caller needs (KISS, DRY, YAGNI). Javadoc must be self-contained — never cite ADRs, design-doc sections, use cases or plan items; keep test ids out of `@DisplayName`. Comments and Javadoc are written in Russian (identifiers, logs and exception messages stay English). These rules apply to tests and test infrastructure too: constructor injection, no `Optional` parameters/fields/record components, and multi-line text blocks. JDBC: `NamedParameterJdbcTemplate` with named parameters only — no raw `JdbcTemplate`, no `?` placeholders, no bare `jdbc.execute(...)`. Full list: `agent/orchestration/CONVENTIONS.md`.
 
 Only `opentelemetry-demo` has a Maven wrapper; the starter is built with a system `mvn` (or `../opentelemetry-demo/mvnw -f pom.xml`).
 

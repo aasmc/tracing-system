@@ -11,6 +11,7 @@ A multi-agent setup that executes `agent/design-v2/09-implementation-plan.md` wi
 | Implementer | `coder` subagent | TDD steps a–e of a layer; one agent per layer, kept alive via `resume` |
 | Reviewer | `java-kotlin-spring-reviewer` subagent | Cold review of the layer's diff after step d |
 | Acceptor | `work-acceptance-reviewer` subagent | Phase gate: verifies every plan checkbox of the phase |
+| Knowledge-base maintainer | `coder` subagent resumed across phases | Updates the single-file HTML knowledge base using the project `tcs-knowledge-base` skill; verifies it in a real browser |
 
 ## Pipeline per layer (TDD steps a–e)
 
@@ -18,8 +19,8 @@ A multi-agent setup that executes `agent/design-v2/09-implementation-plan.md` wi
 2. **Step b — test model**: same implementer (`resume`), builders/fixtures compile.
 3. **Step c — tests red**: same implementer; report lists failing test ids and reasons (must fail for the right reason).
 4. **Step d — implement**: same implementer; report carries the `mvn verify` summary.
-5. **Step e — review**: reviewer (cold, reads the diff) → findings go back to the implementer via `resume` → re-verify.
-6. **Phase gate**: acceptor checks the phase's checkboxes against reality → orchestrator ticks the plan, updates `STATE.md`, commits (`TCS v2 Phase N: …`), reports to the human.
+5. **Step e — review**: reviewer (cold, reads the diff) → findings go back to the implementer via `resume` → re-verify. Save the final verdict as `reports/<step>-review.md`.
+6. **Phase gate**: acceptor checks the phase's checkboxes against reality → save its verdict as `reports/<phase>-acceptance.md` → orchestrator ticks the plan, updates `STATE.md`, commits (`TCS v2 Phase N: …`), reports to the human.
 
 ## Token economy rules
 
@@ -27,20 +28,21 @@ A multi-agent setup that executes `agent/design-v2/09-implementation-plan.md` wi
 - Briefs quote only the contract excerpts needed — never "read the whole design doc".
 - Builds and tests run inside subagents; only status + failing test names come back.
 - Reports are capped (~50 lines): `DONE/BLOCKED`, files touched, test status, deviations, follow-ups.
-- The orchestrator never re-reads files it delegated.
+- The orchestrator does not duplicate routine worker searches, but always verifies acceptance evidence and reads the actual diff when reviewing or correcting a phase.
 - Parallelism (swarm) only for genuinely independent packets (e.g. `tc-ingester` vs `tc-query-api` in Phase 3 after the shared API step; Phase 6 UI vs backend phases).
 
 ## Human involvement
 
 - Checkpoints only at phase gates: orchestrator presents the acceptor's verdict and the commit.
 - Escalation mid-phase only when a worker reports `BLOCKED` or a deviation needs a decision.
-- Git: one commit per accepted phase. Workers never commit.
+- Git: one commit per accepted phase; a user-requested review/knowledge-base correction may be a separate commit. Workers never commit.
 
 ## Files
 
 - `STATE.md` — living state: current phase/step, done, deviations, blockers. Survives context compaction; the orchestrator re-reads it first in every new session.
 - `briefs/<step-id>.md` — one brief per task packet (template: `briefs/_template.md`).
-- `reports/<step-id>.md` — worker reports (format: `reports/_template.md`).
+- `reports/<step-id>.md` — worker reports (format: `reports/_template.md`); review and acceptance verdicts use the same directory with `-review`/`-acceptance` suffixes.
+- `.agents/skills/tcs-knowledge-base/SKILL.md` — binding content, animation, design and browser-verification rules for the knowledge-base maintainer.
 
 ## Rules every brief must carry
 

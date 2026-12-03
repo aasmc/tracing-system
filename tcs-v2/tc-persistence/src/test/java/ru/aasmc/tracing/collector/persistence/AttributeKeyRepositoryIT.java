@@ -12,7 +12,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
 import ru.aasmc.tracing.collector.testmodel.domain.DomainIds;
 import ru.aasmc.tracing.testinfra.TestRoles;
@@ -27,7 +26,6 @@ class AttributeKeyRepositoryIT {
     private final SpanBatchWriter writer;
     private final PartitionRepository partitions;
 
-    @Autowired
     AttributeKeyRepositoryIT(AttributeKeyRepository keys, SpanBatchWriter writer, PartitionRepository partitions) {
         this.keys = keys;
         this.writer = writer;

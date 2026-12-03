@@ -3,12 +3,12 @@ package ru.aasmc.tracing.testinfra.it;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.sql.Connection;
+import java.util.Map;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import ru.aasmc.tracing.testinfra.JdbcProbe;
 import ru.aasmc.tracing.testinfra.LiquibaseMigrations;
 import ru.aasmc.tracing.testinfra.TcContainers;
@@ -16,11 +16,13 @@ import ru.aasmc.tracing.testinfra.TcContainers;
 @InfraIT
 class TcContainersIT {
 
-    @Autowired
-    DataSource dataSource;
+    private final DataSource dataSource;
+    private final NamedParameterJdbcTemplate jdbc;
 
-    @Autowired
-    JdbcTemplate jdbc;
+    TcContainersIT(DataSource dataSource, NamedParameterJdbcTemplate jdbc) {
+        this.dataSource = dataSource;
+        this.jdbc = jdbc;
+    }
 
     @Test
     @DisplayName("DataSource контекста подключён к контейнеру PostgreSQL 18 через @ServiceConnection")
@@ -29,15 +31,16 @@ class TcContainersIT {
             assertThat(connection.getMetaData().getURL())
                     .isEqualTo(TcContainers.postgres().getJdbcUrl());
         }
-        assertThat(jdbc.queryForObject("SHOW server_version", String.class)).startsWith("18.");
-        assertThat(jdbc.queryForObject("SELECT current_database()", String.class))
+        assertThat(jdbc.queryForObject("SHOW server_version", Map.of(), String.class))
+                .startsWith("18.");
+        assertThat(jdbc.queryForObject("SELECT current_database()", Map.of(), String.class))
                 .isEqualTo(TcContainers.DATABASE);
     }
 
     @Test
     @DisplayName("uuidv7() существует и возвращает UUID версии 7")
     void given_postgres18_when_callingUuidv7_then_version7() {
-        UUID id = jdbc.queryForObject("SELECT uuidv7()", UUID.class);
+        UUID id = jdbc.queryForObject("SELECT uuidv7()", Map.of(), UUID.class);
 
         assertThat(id).isNotNull();
         assertThat(id.version()).isEqualTo(7);
@@ -62,17 +65,14 @@ class TcContainersIT {
     void given_iacBootstrap_when_inspectingRoles_then_ownerMembershipOnlyForMigrator() {
         JdbcProbe probe = JdbcProbe.superuser();
 
-        assertThat(probe.jdbc()
-                        .queryForList(
-                                "SELECT rolname FROM pg_roles WHERE rolname LIKE 'tc\\_%' ORDER BY rolname",
-                                String.class))
+        assertThat(probe.strings("SELECT rolname FROM pg_roles WHERE rolname LIKE 'tc\\_%' ORDER BY rolname", Map.of()))
                 .containsExactly("tc_ingester", "tc_migrator", "tc_owner", "tc_query");
         assertThat(probe.scalar(Boolean.class, "SELECT rolcanlogin FROM pg_roles WHERE rolname = 'tc_owner'"))
                 .isFalse();
-        assertThat(probe.jdbc().queryForList("""
+        assertThat(probe.strings("""
                         SELECT m.rolname FROM pg_auth_members am
                         JOIN pg_roles r ON r.oid = am.roleid JOIN pg_roles m ON m.oid = am.member
                         WHERE r.rolname = 'tc_owner' ORDER BY m.rolname
-                        """, String.class)).containsExactly("tc_migrator");
+                        """, Map.of())).containsExactly("tc_migrator");
     }
 }

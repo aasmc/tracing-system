@@ -16,7 +16,6 @@ import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 import ru.aasmc.tracing.collector.domain.trace.TraceSummary;
 import ru.aasmc.tracing.collector.persistence.AttributeSearchRepository;
-import ru.aasmc.tracing.collector.persistence.AttributeSearchRepository.TraceMatch;
 import ru.aasmc.tracing.collector.persistence.TraceSummaryRepository;
 
 /**
@@ -107,7 +106,7 @@ class AttributeSearchImpl implements AttributeSearch {
         // запрашивается на одну строку больше страницы, чтобы отличить последнюю страницу от промежуточной
         int fetchLimit = criteria.limit() + 1;
         return transactions.read(() -> {
-            List<TraceMatch> matches = criteria.cursor() == null
+            List<TraceId> matches = criteria.cursor() == null
                     ? searchRepository.matchingTraces(
                             criteria.criteria(), receivedFrom, criteria.from(), criteria.to(), fetchLimit)
                     : searchRepository.matchingTraces(
@@ -115,26 +114,19 @@ class AttributeSearchImpl implements AttributeSearch {
                             receivedFrom,
                             criteria.from(),
                             criteria.to(),
-                            new AttributeSearchRepository.SearchCursor(
-                                    criteria.cursor().matchedAt(),
-                                    criteria.cursor().traceId()),
+                            criteria.cursor().traceId(),
                             fetchLimit);
             boolean hasNext = matches.size() > criteria.limit();
-            List<TraceMatch> page = hasNext ? matches.subList(0, criteria.limit()) : matches;
-            Map<TraceId, TraceSummary> summaries =
-                    summaryRepository
-                            .summaries(page.stream().map(TraceMatch::traceId).toList())
-                            .stream()
-                            .collect(Collectors.toMap(TraceSummary::traceId, Function.identity()));
+            List<TraceId> page = hasNext ? matches.subList(0, criteria.limit()) : matches;
+            Map<TraceId, TraceSummary> summaries = summaryRepository.summaries(page).stream()
+                    .collect(Collectors.toMap(TraceSummary::traceId, Function.identity()));
             // трейс, чьи спаны успели истечь между поиском и чтением сводок, пропускается
             List<TraceSummaryView> traces = page.stream()
-                    .map(match -> summaries.get(match.traceId()))
+                    .map(summaries::get)
                     .filter(Objects::nonNull)
                     .map(TraceSummaryViews::view)
                     .toList();
-            String nextCursor = hasNext
-                    ? new Cursor(page.getLast().matchedAt(), page.getLast().traceId()).encode()
-                    : null;
+            String nextCursor = hasNext ? new Cursor(page.getLast()).encode() : null;
             return new TraceSearchPage(traces, nextCursor);
         });
     }

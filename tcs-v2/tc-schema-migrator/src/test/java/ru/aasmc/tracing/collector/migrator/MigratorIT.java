@@ -15,9 +15,9 @@ import ru.aasmc.tracing.testinfra.TcContainersConfiguration;
 import ru.aasmc.tracing.testinfra.TcIntegrationTest;
 
 /**
- * The module variant of {@link TcIntegrationTest}. The migrator logs in as {@code tc_migrator}, like in
- * production, so the PostgreSQL service connection (container superuser) is switched off and the datasource is
- * registered here; everything else comes from the module's real {@code application.yaml}.
+ * Вариант {@link TcIntegrationTest} для модуля миграций. Мигратор входит как {@code tc_migrator}, как в продакшне,
+ * поэтому сервисное подключение PostgreSQL (суперпользователь контейнера) отключено, а источник данных регистрируется
+ * здесь; всё остальное берётся из настоящего {@code application.yaml} модуля.
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)

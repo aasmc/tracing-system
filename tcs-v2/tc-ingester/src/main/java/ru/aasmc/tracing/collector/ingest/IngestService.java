@@ -67,7 +67,7 @@ public class IngestService {
         this.resourceCache = resourceCache;
         this.deadLetters = deadLetters;
         this.retentionWindow = retentionWindow;
-        this.configuredSearchableKeys = configuredSearchableKeys;
+        this.configuredSearchableKeys = List.copyOf(configuredSearchableKeys);
         this.clock = clock;
     }
 

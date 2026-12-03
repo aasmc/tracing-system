@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import ru.aasmc.tracing.collector.domain.attribute.AttributeValue;
 import ru.aasmc.tracing.collector.domain.trace.Span;
 import ru.aasmc.tracing.collector.domain.trace.SpanKind;
@@ -34,7 +33,6 @@ class OtlpRecordDecoderIT {
 
     private final OtlpRecordDecoder decoder;
 
-    @Autowired
     OtlpRecordDecoderIT(OtlpRecordDecoder decoder) {
         this.decoder = decoder;
     }
@@ -62,7 +60,7 @@ class OtlpRecordDecoderIT {
             assertThat(span.traceId().toHex()).isEqualTo(golden.traceIdHex());
             assertThat(span.name()).isEqualTo(EXPECTED_SPAN_NAME.get(golden.name()));
             assertThat(span.kind()).isEqualTo(SpanKind.SERVER);
-            assertThat(span.parentSpanId()).isEmpty();
+            assertThat(span.parentSpanId()).isNull();
             assertThat(span.durationNanos()).isEqualTo(5_000_000L);
             Instant expectedStart = IdpScenario.allStored().stream()
                     .filter(correlation -> correlation.traceId().toHex().equals(golden.traceIdHex()))
@@ -171,7 +169,7 @@ class OtlpRecordDecoderIT {
                 .spans()
                 .getFirst();
         assertThat(span.kind()).isEqualTo(SpanKind.CLIENT);
-        assertThat(span.parentSpanId()).isPresent();
+        assertThat(span.parentSpanId()).isNotNull();
         assertThat(span.traceState()).isEqualTo("vendor=1");
         assertThat(span.status().code().name()).isEqualTo("ERROR");
         assertThat(span.status().message()).isEqualTo("boom");

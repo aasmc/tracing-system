@@ -12,8 +12,10 @@ import ru.aasmc.tracing.collector.domain.trace.SpanLink;
 /**
  * Кодирует доменные значения в JSON, который хранится в {@code jsonb}-колонках таблицы спанов. Значения
  * атрибутов сохраняют свои типы JSON: целые — целыми числами, double — числами с дробной частью или экспонентой,
- * {@code NaN} и бесконечности — строками, массивы байт — как {@code {"$bytes": "<base64>"}}, а значение OTLP без
- * установленного поля — как {@code null}. Энкодер без JSON-библиотеки: формы зафиксированы тестами кодировок.
+ * {@code NaN} и бесконечности — строками, массивы байт — как {@code {"$bytes": "<base64>"}}, списки пар — как
+ * {@code {"$kvlist": {...}}}, а значение OTLP без установленного поля — как {@code null}. Тег {@code $kvlist}
+ * делает кодировку однозначной: kvlist с единственным ключом {@code $bytes} или {@code $kvlist} не спутать с
+ * обёрткой. Энкодер без JSON-библиотеки: формы зафиксированы тестами кодировок.
  */
 public final class OtlpJson {
 
@@ -93,7 +95,7 @@ public final class OtlpJson {
             case AttributeValue.IntValue(long number) -> Long.toString(number);
             case AttributeValue.DoubleValue(double number) -> doubleForm(number);
             case AttributeValue.ArrayValue(List<AttributeValue> values) -> array(values);
-            case AttributeValue.KeyValueListValue(Attributes values) -> attributes(values);
+            case AttributeValue.KeyValueListValue(Attributes values) -> "{\"$kvlist\":" + attributes(values) + '}';
             case AttributeValue.BytesValue(byte[] bytes) ->
                 "{\"$bytes\":" + quote(Base64.getEncoder().encodeToString(bytes)) + '}';
             case AttributeValue.EmptyValue ignored -> "null";

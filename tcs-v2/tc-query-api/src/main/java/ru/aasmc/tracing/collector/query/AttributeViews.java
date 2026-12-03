@@ -12,10 +12,12 @@ import tools.jackson.databind.ObjectMapper;
  * Преобразует хранимые JSON-колонки атрибутов в типизированные {@link AttributeView}. Тип восстанавливается по
  * форме JSON: целое число — {@code int} (значением идёт десятичная строка, чтобы 64-битные значения не теряли
  * точность в JavaScript), число с дробной частью — {@code double}, объект из одного ключа {@code $bytes} —
- * {@code bytes} со строкой base64, любой другой объект — {@code kvlist}, массив — {@code array}, JSON
- * {@code null} (значение OTLP без установленного поля) — {@code empty} со значением {@code null}. Строки
- * {@code "NaN"} и {@code "Infinity"}, которыми хранятся нечисловые double, читаются обратно как {@code string}:
- * по форме JSON их не отличить от обычных строк.
+ * {@code bytes} со строкой base64, объект из одного ключа {@code $kvlist} — {@code kvlist} из вложенной карты
+ * (тег делает кодировку однозначной: kvlist с единственным ключом {@code $bytes} или {@code $kvlist} остаётся
+ * kvlist), любой другой объект — тоже {@code kvlist} (строки, записанные до введения тега), массив —
+ * {@code array}, JSON {@code null} (значение OTLP без установленного поля) — {@code empty} со значением
+ * {@code null}. Строки {@code "NaN"} и {@code "Infinity"}, которыми хранятся нечисловые double, читаются обратно
+ * как {@code string}: по форме JSON их не отличить от обычных строк.
  */
 final class AttributeViews {
 
@@ -55,9 +57,7 @@ final class AttributeViews {
         if (bytes != null) {
             return new AttributeView(key, "bytes", bytes);
         }
-        Map<String, Object> plain = new LinkedHashMap<>();
-        map.forEach((nestedKey, nestedValue) -> plain.put(String.valueOf(nestedKey), plain(nestedValue)));
-        return new AttributeView(key, "kvlist", plain);
+        return new AttributeView(key, "kvlist", kvlistOf(map));
     }
 
     /** Значение единственного ключа {@code $bytes}, если карта — кодировка байтового значения. */
@@ -67,6 +67,20 @@ final class AttributeViews {
             return bytes instanceof String ? bytes : null;
         }
         return null;
+    }
+
+    /**
+     * Содержимое kvlist: карта из-под тега {@code $kvlist}, если он есть, иначе сама карта (кодировка до тега);
+     * значения разбираются рекурсивно.
+     */
+    private static Map<String, Object> kvlistOf(Map<?, ?> map) {
+        Map<?, ?> content = map;
+        if (map.size() == 1 && map.get("$kvlist") instanceof Map<?, ?> tagged) {
+            content = tagged;
+        }
+        Map<String, Object> plain = new LinkedHashMap<>();
+        content.forEach((nestedKey, nestedValue) -> plain.put(String.valueOf(nestedKey), plain(nestedValue)));
+        return plain;
     }
 
     private static List<@Nullable Object> plainList(List<?> values) {
@@ -89,9 +103,7 @@ final class AttributeViews {
                 if (bytes != null) {
                     yield bytes;
                 }
-                Map<String, Object> nested = new LinkedHashMap<>();
-                map.forEach((key, nestedValue) -> nested.put(String.valueOf(key), plain(nestedValue)));
-                yield nested;
+                yield kvlistOf(map);
             }
             case List<?> list -> plainList(list);
             default -> throw new IllegalStateException("unexpected JSON value " + value.getClass());

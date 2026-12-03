@@ -4,7 +4,7 @@ Violations of this file are review findings. It complements `CLAUDE.md` (KISS/DR
 
 ## Optional and null
 
-- `Optional` is a **return type only**. Never a method parameter, never a field, never a collection element, never inside a record component.
+- `Optional` is a **return type only**. Never a method parameter, never a field, never a collection element, never inside a record component. This applies to production code, tests and test models.
 - "Optional parameter" = method overloads, or a parameter object with a documented absent state. `null` parameters only with a `@Nullable` annotation and a Javadoc contract stating what `null` means.
 - No `Optional.get()` without a guard; use `orElseThrow` with a meaningful exception.
 
@@ -17,15 +17,16 @@ Violations of this file are review findings. It complements `CLAUDE.md` (KISS/DR
 
 ## Spring
 
-- Constructor injection only (single constructor: no annotation needed). No field/setter injection.
+- Constructor injection only, in production code and tests (single constructor: no `@Autowired` annotation needed). No field/setter injection and no `@Value`; tests read dynamic properties through `Environment` or a properties object.
 - Configuration via `@ConfigurationProperties` (records where possible), never `@Value` scattered in code.
 - Beans defined in configuration classes, not by component-scanning framework wiring into domain code.
 
 ## Persistence
 
 - SQL lives only in the persistence adapters and the changelog/partition functions.
-- **`NamedParameterJdbcTemplate` only.** Raw `JdbcTemplate` / `JdbcOperations` is forbidden in production code.
-- **Named parameters only** (`:name`) — no `?` placeholders in SQL, and no bare `jdbc.execute(...)`: every statement goes through the named-parameter template with a parameter source.
+- **`NamedParameterJdbcTemplate` only** in production code, tests, test models and `tc-test-infra`. Raw `JdbcTemplate` / `JdbcOperations` is forbidden, including a probe API that exposes them.
+- **Named parameters only** (`:name`) — no `?` placeholders in SQL, and no bare `jdbc.execute(...)`: every application/probe statement goes through the named-parameter template with a parameter source (an empty `Map.of()` when it has no parameters).
+- Direct `java.sql.Connection`/`Statement` is reserved for infrastructure that cannot be expressed by the named template: multi-statement Liquibase bootstrap, `SET ROLE` while a connection is being issued, and same-connection transaction/lock fixtures. It must not become a general query API.
 - **`queryForObject` returns nullable** — never rely on implicit unboxing of its result. Handle the null case explicitly: `Objects.requireNonNull(…, "message")` when the query must return a row, or `Optional.ofNullable`.
 - All timestamps UTC end to end; no reliance on JVM default time zone.
 - Batch writes are idempotent; every constraint violation a caller can hit is mapped to a typed exception, documented in Javadoc.

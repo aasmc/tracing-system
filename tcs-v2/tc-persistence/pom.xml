@@ -26,7 +26,7 @@
             <artifactId>postgresql</artifactId>
         </dependency>
 
-        <!-- tests: full-context integration tests only -->
+        <!-- тесты: только интеграционные тесты полного контекста -->
         <dependency>
             <groupId>ru.aasmc</groupId>
             <artifactId>tc-domain</artifactId>

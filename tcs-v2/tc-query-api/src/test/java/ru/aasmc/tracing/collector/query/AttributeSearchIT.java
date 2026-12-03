@@ -8,14 +8,15 @@ import static ru.aasmc.tracing.collector.testmodel.domain.SpanBuilder.aSpan;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Comparator;
 import java.util.List;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 import ru.aasmc.tracing.collector.persistence.PartitionRepository;
@@ -39,7 +40,6 @@ class AttributeSearchIT {
     private final PartitionRepository partitions;
     private final MutableClock clock;
 
-    @Autowired
     AttributeSearchIT(
             AttributeSearch search, SpanBatchWriter writer, PartitionRepository partitions, MutableClock clock) {
         this.search = search;
@@ -171,11 +171,11 @@ class AttributeSearchIT {
     @DisplayName("курсор, который не декодируется, отклоняется")
     void given_invalidCursor_when_parsed_then_rejected() {
         KeyValue criterion = new KeyValue(SEARCH_KEY, TestIds.name("v"));
-        // валидный base64url, но не пара «микросекунды:трейс»
-        String noSeparator = Base64.getUrlEncoder().withoutPadding().encodeToString("garbage".getBytes(UTF_8));
-        String badTraceId = Base64.getUrlEncoder().withoutPadding().encodeToString("12:not-a-trace-id".getBytes(UTF_8));
+        // валидный base64url, но не 32 hex-символа идентификатора трейса
+        String notHex = Base64.getUrlEncoder().withoutPadding().encodeToString("garbage".getBytes(UTF_8));
+        String shortHex = Base64.getUrlEncoder().withoutPadding().encodeToString("00ff".getBytes(UTF_8));
 
-        for (String cursor : List.of("not a cursor", noSeparator, badTraceId)) {
+        for (String cursor : List.of("not a cursor", notHex, shortHex)) {
             assertThatThrownBy(() -> search.parseCriteria(List.of(criterion), null, null, null, cursor))
                     .isInstanceOfSatisfying(
                             QueryViolationException.class,
@@ -200,20 +200,23 @@ class AttributeSearchIT {
     @Test
     @DisplayName("закодированный курсор разбирается обратно в ту же позицию")
     void given_cursor_when_encodedAndParsed_then_roundTrips() {
-        Cursor cursor = new Cursor(DAY.plusSeconds(30), TestTraces.traceId());
+        Cursor cursor = new Cursor(TestTraces.traceId());
 
         assertThat(Cursor.parse(cursor.encode())).isEqualTo(cursor);
     }
 
     @Test
-    @DisplayName("совпавшие трейсы отдаются страницами, новые первыми, пока курсор не исчерпан")
-    void given_threeMatchingTraces_when_searchedPageByPage_then_newestFirstAndCursorRoundTrip() {
+    @DisplayName("совпавшие трейсы отдаются страницами по убыванию идентификатора, пока курсор не исчерпан")
+    void given_threeMatchingTraces_when_searchedPageByPage_then_idOrderAndCursorRoundTrip() {
         TestRoles.asIngester();
         new TestPartitions(partitions).ensure(DAY, DAY.plus(Duration.ofHours(3)), WIDTH);
         String value = TestIds.name("v");
-        TraceId oldest = seedMatch(value, DAY.plus(Duration.ofHours(1)).plusSeconds(10), "op-a");
-        TraceId middle = seedMatch(value, DAY.plus(Duration.ofHours(1)).plusSeconds(20), "op-b");
-        TraceId newest = seedMatch(value, DAY.plus(Duration.ofHours(1)).plusSeconds(30), "op-c");
+        TraceId first = seedMatch(value, DAY.plus(Duration.ofHours(1)).plusSeconds(10), "op-a");
+        TraceId second = seedMatch(value, DAY.plus(Duration.ofHours(1)).plusSeconds(20), "op-b");
+        TraceId third = seedMatch(value, DAY.plus(Duration.ofHours(1)).plusSeconds(30), "op-c");
+        // страницы идут по убыванию идентификатора трейса, а не по времени спанов
+        List<TraceId> byIdDesc = new ArrayList<>(List.of(first, second, third));
+        byIdDesc.sort(Comparator.reverseOrder());
         TestRoles.asQuery();
 
         SearchCriteria firstPage = search.parseCriteria(
@@ -225,16 +228,10 @@ class AttributeSearchIT {
         TraceSearchPage page1 = search.search(firstPage);
 
         assertThat(page1.traces())
-                .containsExactly(new TraceSummaryView(
-                        newest.toHex(),
-                        "search-svc",
-                        "op-c",
-                        true,
-                        DAY.plus(Duration.ofHours(1)).plusSeconds(30),
-                        Duration.ofMillis(5),
-                        1,
-                        0,
-                        List.of("search-svc")));
+                .extracting(TraceSummaryView::traceId)
+                .containsExactly(byIdDesc.get(0).toHex());
+        assertThat(page1.traces().getFirst().serviceNames()).containsExactly("search-svc");
+        assertThat(page1.traces().getFirst().spanCount()).isEqualTo(1);
         assertThat(page1.nextCursor()).isNotNull();
 
         TraceSearchPage page2 = search.search(search.parseCriteria(
@@ -243,7 +240,9 @@ class AttributeSearchIT {
                 NOW.toString(),
                 1,
                 page1.nextCursor()));
-        assertThat(page2.traces()).extracting(TraceSummaryView::traceId).containsExactly(middle.toHex());
+        assertThat(page2.traces())
+                .extracting(TraceSummaryView::traceId)
+                .containsExactly(byIdDesc.get(1).toHex());
         assertThat(page2.nextCursor()).isNotNull();
 
         TraceSearchPage page3 = search.search(search.parseCriteria(
@@ -252,7 +251,9 @@ class AttributeSearchIT {
                 NOW.toString(),
                 1,
                 page2.nextCursor()));
-        assertThat(page3.traces()).extracting(TraceSummaryView::traceId).containsExactly(oldest.toHex());
+        assertThat(page3.traces())
+                .extracting(TraceSummaryView::traceId)
+                .containsExactly(byIdDesc.get(2).toHex());
         assertThat(page3.nextCursor()).isNull();
     }
 

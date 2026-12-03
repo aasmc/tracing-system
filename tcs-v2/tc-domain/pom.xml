@@ -16,6 +16,11 @@
          Тестовая модель (пакет ru.aasmc.tracing.collector.testmodel.domain) поставляется в test-jar. -->
 
     <dependencies>
+        <!-- только аннотации: домен остаётся свободным от фреймворков -->
+        <dependency>
+            <groupId>org.jspecify</groupId>
+            <artifactId>jspecify</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>

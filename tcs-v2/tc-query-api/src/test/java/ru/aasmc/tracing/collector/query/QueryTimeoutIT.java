@@ -11,7 +11,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 import ru.aasmc.tracing.testinfra.TestIds;
 import ru.aasmc.tracing.testinfra.TestRoles;
@@ -26,7 +25,6 @@ class QueryTimeoutIT {
     private final AttributeSearch search;
     private final DataSource dataSource;
 
-    @Autowired
     QueryTimeoutIT(AttributeSearch search, DataSource dataSource) {
         this.search = search;
         this.dataSource = dataSource;

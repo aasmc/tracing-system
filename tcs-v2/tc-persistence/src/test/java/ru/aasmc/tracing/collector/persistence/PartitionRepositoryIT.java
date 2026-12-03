@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -22,7 +23,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -46,7 +46,6 @@ class PartitionRepositoryIT {
     private final PartitionRepository partitions;
     private final PlatformTransactionManager transactionManager;
 
-    @Autowired
     PartitionRepositoryIT(PartitionRepository partitions, PlatformTransactionManager transactionManager) {
         this.partitions = partitions;
         this.transactionManager = transactionManager;
@@ -82,10 +81,10 @@ class PartitionRepositoryIT {
             assertThat(ofDay)
                     .extracting(JdbcProbe.Partition::name)
                     .containsExactly(
-                            parent + "_p20310301t000000",
-                            parent + "_p20310301t001000",
-                            parent + "_p20310301t002000",
-                            parent + "_p20310301t003000");
+                            parent + "_p20310301t000000000000",
+                            parent + "_p20310301t001000000000",
+                            parent + "_p20310301t002000000000",
+                            parent + "_p20310301t003000000000");
             assertThat(ofDay.getFirst().lowerBound()).isEqualTo(day);
             assertThat(ofDay.getLast().upperBound()).isEqualTo(day.plus(Duration.ofMinutes(40)));
         }
@@ -123,8 +122,8 @@ class PartitionRepositoryIT {
     void given_partitionDroppedByHand_when_ensure_then_rangeCreatedAgain() {
         Instant day = Instant.parse("2031-03-03T00:00:00Z");
         testPartitions().ensure(day, day.plus(Duration.ofMinutes(20)), WIDTH);
-        probe.jdbc().execute("DROP TABLE tc.span_p20310303t000000");
-        assertThat(probe.scalar(Boolean.class, "SELECT to_regclass('tc.span_p20310303t000000') IS NULL"))
+        probe.update("DROP TABLE tc.span_p20310303t000000000000", Map.of());
+        assertThat(probe.scalar(Boolean.class, "SELECT to_regclass('tc.span_p20310303t000000000000') IS NULL"))
                 .isTrue();
 
         int created = testPartitions().ensure(day, day.plus(Duration.ofMinutes(20)), WIDTH);
@@ -133,7 +132,7 @@ class PartitionRepositoryIT {
         List<JdbcProbe.Partition> ofDay = partitionsOf("span", day);
         assertThat(ofDay)
                 .extracting(JdbcProbe.Partition::name)
-                .containsExactly("span_p20310303t000000", "span_p20310303t001000");
+                .containsExactly("span_p20310303t000000000000", "span_p20310303t001000000000");
         assertThat(ofDay.getFirst().upperBound()).isEqualTo(day.plus(Duration.ofMinutes(10)));
     }
 
@@ -161,7 +160,7 @@ class PartitionRepositoryIT {
         Instant day = Instant.parse("2031-03-05T00:00:00Z");
         testPartitions().ensure(day, day.plus(Duration.ofMinutes(10)), WIDTH);
         int missing = missingPartitions(day, 3);
-        DataSource superuser = probe.jdbc().getDataSource();
+        DataSource superuser = probe.dataSource();
         try (Connection connection = superuser.getConnection()) {
             connection.setAutoCommit(false);
             try (Statement statement = connection.createStatement()) {
@@ -196,10 +195,10 @@ class PartitionRepositoryIT {
         assertThat(dropped).isEqualTo(4);
         assertThat(partitionsOf("span", month))
                 .extracting(JdbcProbe.Partition::name)
-                .containsExactly("span_p20200101t002000");
+                .containsExactly("span_p20200101t002000000000");
         assertThat(partitionsOf("trace_attribute", month))
                 .extracting(JdbcProbe.Partition::name)
-                .containsExactly("trace_attribute_p20200101t002000");
+                .containsExactly("trace_attribute_p20200101t002000000000");
     }
 
     @Test
@@ -207,7 +206,7 @@ class PartitionRepositoryIT {
     void given_parentLocked_when_drop_then_lockTimeoutError() throws Exception {
         Instant month = Instant.parse("2020-02-01T00:00:00Z");
         testPartitions().ensure(month, month.plus(Duration.ofMinutes(20)), WIDTH);
-        DataSource superuser = probe.jdbc().getDataSource();
+        DataSource superuser = probe.dataSource();
         try (Connection connection = superuser.getConnection()) {
             connection.setAutoCommit(false);
             try (Statement statement = connection.createStatement()) {
@@ -230,6 +229,44 @@ class PartitionRepositoryIT {
         int dropped = partitions.dropEndingBefore(month.plus(Duration.ofMinutes(20)), Duration.ofSeconds(5));
         assertThat(partitionsOf("span", month)).isEmpty();
         assertThat(dropped).isPositive();
+    }
+
+    @Test
+    @DisplayName("субсекундные ширины партиций дают точные микросекундные границы и идемпотентный повтор")
+    void given_subsecondWidths_when_ensure_then_exactBoundsAndIdempotent() {
+        Instant halfSeconds = Instant.parse("2043-01-01T00:00:00Z");
+        testPartitions().ensure(halfSeconds, halfSeconds.plusMillis(2000), Duration.ofMillis(500));
+
+        List<JdbcProbe.Partition> parts = partitionsOf("span", halfSeconds);
+        assertThat(parts)
+                .extracting(JdbcProbe.Partition::lowerBound)
+                .containsExactly(
+                        halfSeconds,
+                        halfSeconds.plusMillis(500),
+                        halfSeconds.plusMillis(1000),
+                        halfSeconds.plusMillis(1500));
+        assertThat(parts)
+                .extracting(JdbcProbe.Partition::name)
+                .containsExactly(
+                        "span_p20430101t000000000000",
+                        "span_p20430101t000000500000",
+                        "span_p20430101t000001000000",
+                        "span_p20430101t000001500000");
+        assertThat(testPartitions().ensure(halfSeconds, halfSeconds.plusMillis(2000), Duration.ofMillis(500)))
+                .isZero();
+
+        Instant micros = Instant.parse("2043-06-01T00:00:00Z");
+        Duration width = Duration.ofNanos(1_500_000);
+        testPartitions().ensure(micros, micros.plusNanos(6_000_000), width);
+
+        List<JdbcProbe.Partition> microParts = partitionsOf("span", micros);
+        assertThat(microParts)
+                .extracting(JdbcProbe.Partition::lowerBound)
+                .containsExactly(
+                        micros, micros.plusNanos(1_500_000), micros.plusNanos(3_000_000), micros.plusNanos(4_500_000));
+        assertThat(microParts.get(1).name()).isEqualTo("span_p20430601t000000001500");
+        assertThat(testPartitions().ensure(micros, micros.plusNanos(6_000_000), width))
+                .isZero();
     }
 
     @Test
@@ -270,14 +307,12 @@ class PartitionRepositoryIT {
     void given_oldAndNewResources_when_delete_then_onlyOldRemoved() {
         long oldHash = -20200101000001L;
         long newHash = -20200101000002L;
-        probe.jdbc()
-                .update(
-                        "INSERT INTO tc.resource (resource_hash, first_seen_at, last_seen_at, attributes)"
-                                + " VALUES (?, '2020-03-01 00:00:00+00', '2020-03-01 00:00:00+00', '{}'::jsonb),"
-                                + " (?, '2031-03-06 00:00:00+00', '2031-03-06 00:00:00+00', '{}'::jsonb)"
-                                + " ON CONFLICT (resource_hash) DO NOTHING",
-                        oldHash,
-                        newHash);
+        probe.update("""
+                INSERT INTO tc.resource (resource_hash, first_seen_at, last_seen_at, attributes)
+                VALUES (:oldHash, '2020-03-01 00:00:00+00', '2020-03-01 00:00:00+00', '{}'::jsonb),
+                       (:newHash, '2031-03-06 00:00:00+00', '2031-03-06 00:00:00+00', '{}'::jsonb)
+                ON CONFLICT (resource_hash) DO NOTHING
+                """, Map.of("oldHash", oldHash, "newHash", newHash));
 
         int deleted = partitions.deleteResourcesLastSeenBefore(Instant.parse("2020-06-01T00:00:00Z"));
 
@@ -291,16 +326,19 @@ class PartitionRepositoryIT {
     void given_partitionsWithRows_when_analyzeAsIngester_then_statisticsExist() throws Exception {
         Instant day = Instant.parse("2031-03-06T00:00:00Z");
         testPartitions().ensure(day, day.plus(Duration.ofMinutes(10)), WIDTH);
-        probe.jdbc()
-                .update("INSERT INTO tc.span (received_at, start_time, span_id, duration_ns, resource_hash,"
-                        + " trace_id, flags, kind, status_code, service_name, name, scope_name, attributes)"
-                        + " VALUES ('2031-03-06 00:01:00+00', '2031-03-06 00:00:30+00', 2, 1000, 2,"
-                        + " '22222222-2222-2222-2222-222222222222', 1, 2, 0, 'svc', 'op', '', '{}'::jsonb)"
-                        + " ON CONFLICT DO NOTHING");
-        probe.jdbc()
-                .update("INSERT INTO tc.trace_attribute (received_at, start_time, span_id, trace_id, key, value)"
-                        + " VALUES ('2031-03-06 00:01:00+00', '2031-03-06 00:00:30+00', 2,"
-                        + " '22222222-2222-2222-2222-222222222222', 'analyze.key', 'v') ON CONFLICT DO NOTHING");
+        probe.update("""
+                INSERT INTO tc.span (received_at, start_time, span_id, duration_ns, resource_hash,
+                                     trace_id, flags, kind, status_code, service_name, name, scope_name, attributes)
+                VALUES ('2031-03-06 00:01:00+00', '2031-03-06 00:00:30+00', 2, 1000, 2,
+                        '22222222-2222-2222-2222-222222222222', 1, 2, 0, 'svc', 'op', '', '{}'::jsonb)
+                ON CONFLICT DO NOTHING
+                """, Map.of());
+        probe.update("""
+                INSERT INTO tc.trace_attribute (received_at, start_time, span_id, trace_id, key, value)
+                VALUES ('2031-03-06 00:01:00+00', '2031-03-06 00:00:30+00', 2,
+                        '22222222-2222-2222-2222-222222222222', 'analyze.key', 'v')
+                ON CONFLICT DO NOTHING
+                """, Map.of());
 
         partitions.analyzeTables();
         try (Connection ingester = DriverManager.getConnection(
@@ -319,13 +357,14 @@ class PartitionRepositoryIT {
         assertThat(
                         probe.scalar(
                                 Long.class,
-                                "SELECT count(*) FROM pg_stats WHERE schemaname = 'tc' AND tablename = 'span_p20310306t000000'"))
+                                "SELECT count(*) FROM pg_stats WHERE schemaname = 'tc' AND tablename = 'span_p20310306t000000000000'"))
                 .isPositive();
-        for (String partition : new String[] {"span_p20310306t000000", "trace_attribute_p20310306t000000"}) {
+        for (String partition :
+                new String[] {"span_p20310306t000000000000", "trace_attribute_p20310306t000000000000"}) {
             assertThat(probe.scalar(
                             Long.class,
-                            "SELECT count(*) FROM pg_stats WHERE schemaname = 'tc' AND tablename = ?",
-                            partition))
+                            "SELECT count(*) FROM pg_stats WHERE schemaname = 'tc' AND tablename = :tablename",
+                            Map.of("tablename", partition)))
                     .as("statistics for %s", partition)
                     .isPositive();
         }

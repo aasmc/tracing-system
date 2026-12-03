@@ -88,7 +88,8 @@ public class JdbcPartitionRepository implements PartitionRepository {
         return Optional.ofNullable(covered).map(Timestamp::toInstant);
     }
 
+    /** Точная конверсия в секунды: {@code toMillis()} потерял бы субмиллисекундную ширину партиции. */
     private static double seconds(Duration duration) {
-        return duration.toMillis() / 1000.0;
+        return duration.getSeconds() + duration.getNano() / 1_000_000_000.0;
     }
 }

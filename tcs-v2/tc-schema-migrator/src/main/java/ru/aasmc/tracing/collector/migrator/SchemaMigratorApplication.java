@@ -39,12 +39,17 @@ public class SchemaMigratorApplication {
                     jdbc.queryForObject(
                             ENSURE_FIRST_PARTITIONS,
                             Map.of(
-                                    "windowSeconds", retention.window().toMillis() / 1000.0,
-                                    "aheadSeconds", retention.partitionsAhead().toMillis() / 1000.0,
-                                    "widthSeconds", retention.partitionWidth().toMillis() / 1000.0),
+                                    "windowSeconds", seconds(retention.window()),
+                                    "aheadSeconds", seconds(retention.partitionsAhead()),
+                                    "widthSeconds", seconds(retention.partitionWidth())),
                             Integer.class),
                     "ensure_partitions returned no row");
             log.info("First partitions after migration: {} created", created);
         };
+    }
+
+    /** Точная конверсия в секунды: {@code toMillis()} потерял бы субмиллисекундную ширину партиции. */
+    private static double seconds(java.time.Duration duration) {
+        return duration.getSeconds() + duration.getNano() / 1_000_000_000.0;
     }
 }

@@ -256,7 +256,7 @@ sequenceDiagram
     SC->>AS: search(criteria [user_id=u-42, client_id=bookstore], from, to=now, 20, cursor=null)
     AS->>AS: clamp from to the window; received_from = from − 1 min
     AS->>SR: matchingTraces(criteria, range, 21, cursor)
-    SR->>R: WITH criteria … GROUP BY trace_id HAVING count(DISTINCT (key, value)) = 2 ORDER BY matched_at DESC, trace_id DESC LIMIT 21
+    SR->>R: WITH criteria … GROUP BY trace_id HAVING count(DISTINCT (key, value)) = 2 ORDER BY trace_id DESC LIMIT 21
     R-->>SR: [T3, T1]
     AS->>TS: summaries([T3, T1])
     TS->>R: SELECT trace_id, count(*), … FROM tc.span WHERE trace_id = ANY($1) GROUP BY trace_id

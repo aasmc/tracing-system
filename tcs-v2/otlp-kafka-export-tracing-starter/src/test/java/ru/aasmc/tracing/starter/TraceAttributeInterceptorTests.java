@@ -256,6 +256,20 @@ class TraceAttributeInterceptorTests {
         });
     }
 
+    @Test
+    @DisplayName("падающий toString() значения не ломает метод и не мешает следующим атрибутам")
+    void given_valueWhoseToStringThrows_when_methodReturns_then_resultReturnedAndLaterAttributeApplied() {
+        CONTEXT.run(context -> {
+            Object[] returned = new Object[1];
+            Attributes attributes = attributesSetDuring(
+                    () -> returned[0] = context.getBean(TokenService.class).explodeOnToString());
+
+            assertThat(returned[0]).isInstanceOf(IdpServiceFixture.ExplodingToString.class);
+            assertThat(attributes.get(stringKey("bad"))).isNull();
+            assertThat(attributes.get(stringKey("good"))).isEqualTo("ok");
+        });
+    }
+
     private Attributes attributesSetDuring(Runnable call) {
         Span span = tracer.spanBuilder("request").startSpan();
         try {

@@ -12,7 +12,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import ru.aasmc.tracing.collector.ingest.decode.RejectionReason;
 import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
@@ -44,7 +43,6 @@ class IngestServiceIT {
     private final RecordingDeadLetterPublisher deadLetters;
     private final MutableClock clock;
 
-    @Autowired
     IngestServiceIT(
             IngestService service,
             PartitionRepository partitions,
@@ -90,7 +88,8 @@ class IngestServiceIT {
                 .containsExactlyInAnyOrder(IdpScenario.SESSION_KEY, IdpScenario.CODE_KEY, "user_id");
         assertThat(probe.scalar(
                         Long.class,
-                        "SELECT count(*) FROM tc.resource WHERE attributes ->> 'service.name' = 'idp-auth-service'"))
+                        "SELECT count(*) FROM tc.resource WHERE attributes ->> 'service.name' = :serviceName",
+                        Map.of("serviceName", "idp-auth-service")))
                 .isEqualTo(1);
     }
 
@@ -198,6 +197,16 @@ class IngestServiceIT {
                         Duration.ofMinutes(30),
                         Duration.ofMinutes(1),
                         Duration.ZERO,
+                        Duration.ofMinutes(1),
+                        Duration.ofMinutes(10)))
+                .isInstanceOf(IllegalArgumentException.class);
+        // таймаут блокировки меньше миллисекунды PostgreSQL округлил бы до нуля — отклоняется при связывании
+        assertThatThrownBy(() -> new IngesterProperties.Retention(
+                        Duration.ofHours(1),
+                        Duration.ofMinutes(10),
+                        Duration.ofMinutes(30),
+                        Duration.ofMinutes(1),
+                        Duration.ofNanos(500_000),
                         Duration.ofMinutes(1),
                         Duration.ofMinutes(10)))
                 .isInstanceOf(IllegalArgumentException.class);

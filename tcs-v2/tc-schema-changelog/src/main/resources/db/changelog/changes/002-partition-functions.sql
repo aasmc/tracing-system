@@ -41,7 +41,8 @@ BEGIN
             SELECT min(lower_bound) INTO v_next_lower FROM tc.data_partition
             WHERE parent_table = v_parent AND lower_bound > v_lower;
             v_upper := least(v_lower + p_width, coalesce(v_next_lower, 'infinity'));
-            v_name  := format('%s_p%s', v_parent, to_char(v_lower AT TIME ZONE 'UTC', 'YYYYMMDD"t"HH24MISS'));
+            -- микросекунды в имени: субсекундные сетки ширин иначе давали бы одинаковые имена
+            v_name  := format('%s_p%s', v_parent, to_char(v_lower AT TIME ZONE 'UTC', 'YYYYMMDD"t"HH24MISSUS'));
             -- CREATE … PARTITION OF берёт ACCESS EXCLUSIVE на родителя и ждал бы за каждым читателем и открытой
             -- вставкой; CREATE + ATTACH берёт лишь SHARE UPDATE EXCLUSIVE, не конфликтуя ни с тем, ни с другим.
             -- Партиции только дописываются и недолговечны, поэтому autovacuum для них выключен.

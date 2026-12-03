@@ -7,6 +7,7 @@ import java.sql.Connection;
 import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
@@ -14,7 +15,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -44,7 +44,6 @@ class PartitionMaintainerIT {
     private final MutableClock clock;
     private final TransactionTemplate tx;
 
-    @Autowired
     PartitionMaintainerIT(
             PartitionMaintainer maintainer,
             PartitionRepository partitions,
@@ -73,11 +72,11 @@ class PartitionMaintainerIT {
         clock.setInstant(NOW_ENSURE);
         Instant old = NOW_ENSURE.minus(Duration.ofHours(2));
         new TestPartitions(partitions).ensure(old, old.plus(Duration.ofMinutes(30)), WIDTH);
-        probe.jdbc().update("""
-                        INSERT INTO tc.resource (resource_hash, first_seen_at, last_seen_at, attributes)
-                        VALUES (4190000001, '2041-01-01 00:00:00+00', '2041-01-01 00:00:00+00', '{}'::jsonb)
-                        ON CONFLICT (resource_hash) DO NOTHING
-                        """);
+        probe.update("""
+                INSERT INTO tc.resource (resource_hash, first_seen_at, last_seen_at, attributes)
+                VALUES (4190000001, '2041-01-01 00:00:00+00', '2041-01-01 00:00:00+00', '{}'::jsonb)
+                ON CONFLICT (resource_hash) DO NOTHING
+                """, Map.of());
 
         boolean performed = maintainer.runOnce();
 
@@ -140,7 +139,7 @@ class PartitionMaintainerIT {
         Instant old = NOW_TIMEOUT.minus(Duration.ofHours(2));
         // покрыт диапазон и вперёд: шаг ensure тогда не берёт блокировок родителя, и цикл доходит до удаления
         new TestPartitions(partitions).ensure(old, NOW_TIMEOUT.plus(Duration.ofHours(1)), WIDTH);
-        DataSource superuser = probe.jdbc().getDataSource();
+        DataSource superuser = probe.dataSource();
         try (Connection connection = superuser.getConnection()) {
             connection.setAutoCommit(false);
             try (Statement statement = connection.createStatement()) {

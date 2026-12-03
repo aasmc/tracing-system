@@ -357,7 +357,7 @@ GET /api/v2/traces?attr.user_id=u-42&attr.client_id=bookstore&from=2026-11-28T09
 - **Too broad** (`attr.auth.factor=SMS` over an hour) → may hit the 5 s timeout → `503 QUERY_TIMEOUT` "add another criterion or narrow the time range".
 - **Next page** → `cursor=<nextCursor>`.
 
-**Business rules**: BR-07-1: criteria are AND-ed; BR-07-2: values match exactly as canonical text (04 §5.3); BR-07-3: results are ordered by the earliest matching span start, newest first.
+**Business rules**: BR-07-1: criteria are AND-ed; BR-07-2: values match exactly as canonical text (04 §5.3); BR-07-3 (changed, Phase 3 review): results are ordered by trace id, descending — a stable order, because matching-span aggregates mutate under late-arriving spans and moved traces across page cursors.
 
 ---
 

@@ -114,6 +114,10 @@ public record IngesterProperties(Ingest ingest, Indexing indexing, Retention ret
                     || resourceRefreshInterval.isNegative()) {
                 throw new IllegalArgumentException("retention durations must be positive");
             }
+            // PostgreSQL хранит lock_timeout в миллисекундах: меньшая положительная настройка стала бы нулём
+            if (dropLockTimeout.toMillis() < 1) {
+                throw new IllegalArgumentException("dropLockTimeout must be at least 1 ms, got " + dropLockTimeout);
+            }
         }
     }
 }

@@ -123,8 +123,10 @@ class KafkaSpanExporterTests {
         assertThat(output.getAll().lines().filter(line -> line.contains("WARN") && line.contains(TOPIC)))
                 .singleElement()
                 .asString()
-                .contains("1 of 2 traces")
-                .contains("Kafka unavailable");
+                .contains("1 of 2 traces");
+        // наиболее конкретная причина передаётся последним аргументом, поэтому виден и её стек
+        assertThat(output.getAll()).contains("IllegalStateException").contains("Kafka unavailable");
+        assertThat(output.getAll()).containsPattern("(?m)^\\s+at ");
     }
 
     @Test

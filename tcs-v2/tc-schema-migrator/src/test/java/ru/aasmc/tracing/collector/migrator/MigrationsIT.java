@@ -4,11 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import liquibase.integration.spring.SpringLiquibase;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import ru.aasmc.tracing.testinfra.JdbcProbe;
 
 /**
@@ -19,10 +19,9 @@ import ru.aasmc.tracing.testinfra.JdbcProbe;
 class MigrationsIT {
 
     private final SpringLiquibase liquibase;
-    private final JdbcTemplate jdbc;
+    private final NamedParameterJdbcTemplate jdbc;
 
-    @Autowired
-    MigrationsIT(SpringLiquibase liquibase, JdbcTemplate jdbc) {
+    MigrationsIT(SpringLiquibase liquibase, NamedParameterJdbcTemplate jdbc) {
         this.liquibase = liquibase;
         this.jdbc = jdbc;
     }
@@ -30,18 +29,18 @@ class MigrationsIT {
     @Test
     @DisplayName("чейнджлог создаёт таблицы данных и функции партиций в схеме tc")
     void given_emptySchema_when_migratorRan_then_tablesAndFunctionsExist() {
-        List<String> tables = jdbc.queryForList(
-                "SELECT tablename FROM pg_tables WHERE schemaname = 'tc' AND tablename IN"
-                        + " ('resource', 'span', 'trace_attribute', 'data_partition')",
-                String.class);
+        List<String> tables = jdbc.queryForList("""
+                SELECT tablename FROM pg_tables WHERE schemaname = 'tc' AND tablename IN
+                       ('resource', 'span', 'trace_attribute', 'data_partition')
+                """, Map.of(), String.class);
         assertThat(tables).containsExactlyInAnyOrder("resource", "span", "trace_attribute", "data_partition");
 
-        List<String> functions = jdbc.queryForList(
-                "SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace"
-                        + " WHERE n.nspname = 'tc' AND p.proname IN ('ensure_partitions',"
-                        + " 'drop_partitions_ending_before', 'delete_resources_last_seen_before',"
-                        + " 'analyze_data_tables')",
-                String.class);
+        List<String> functions = jdbc.queryForList("""
+                SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                WHERE n.nspname = 'tc' AND p.proname IN ('ensure_partitions',
+                      'drop_partitions_ending_before', 'delete_resources_last_seen_before',
+                      'analyze_data_tables')
+                """, Map.of(), String.class);
         assertThat(functions)
                 .containsExactlyInAnyOrder(
                         "ensure_partitions",
@@ -62,7 +61,7 @@ class MigrationsIT {
     }
 
     private List<String> appliedChangesets() {
-        return jdbc.queryForList("SELECT id FROM tc.databasechangelog ORDER BY orderexecuted", String.class);
+        return jdbc.queryForList("SELECT id FROM tc.databasechangelog ORDER BY orderexecuted", Map.of(), String.class);
     }
 
     @Test

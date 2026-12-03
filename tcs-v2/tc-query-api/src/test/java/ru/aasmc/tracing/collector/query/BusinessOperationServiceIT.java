@@ -14,7 +14,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import ru.aasmc.tracing.collector.domain.DomainViolationException;
 import ru.aasmc.tracing.collector.domain.ViolationCode;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
@@ -52,7 +51,6 @@ class BusinessOperationServiceIT {
     private final SpanBatchWriter writer;
     private final PartitionRepository partitions;
 
-    @Autowired
     BusinessOperationServiceIT(
             BusinessOperationService service, SpanBatchWriter writer, PartitionRepository partitions) {
         this.service = service;

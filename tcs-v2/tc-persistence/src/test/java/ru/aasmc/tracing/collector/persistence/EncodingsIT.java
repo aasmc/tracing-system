@@ -9,12 +9,12 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import ru.aasmc.tracing.collector.domain.attribute.AttributeValue;
 import ru.aasmc.tracing.collector.domain.trace.Span;
 import ru.aasmc.tracing.collector.domain.trace.SpanLink;
@@ -44,7 +44,6 @@ class EncodingsIT {
     private final SpanBatchWriter writer;
     private final PartitionRepository partitions;
 
-    @Autowired
     EncodingsIT(SpanBatchWriter writer, PartitionRepository partitions) {
         this.writer = writer;
         this.partitions = partitions;
@@ -68,14 +67,19 @@ class EncodingsIT {
 
         assertThat(probe.scalar(
                         String.class,
-                        "SELECT replace(trace_id::text, '-', '') FROM tc.span WHERE span_id = ?",
-                        SPAN_ID))
+                        "SELECT replace(trace_id::text, '-', '') FROM tc.span WHERE span_id = :spanId",
+                        Map.of("spanId", SPAN_ID)))
                 .isEqualTo(TRACE_ID.toHex());
-        assertThat(probe.scalar(Long.class, "SELECT span_id FROM tc.span WHERE trace_id = ?", TRACE_ID.toUuid()))
+        assertThat(probe.scalar(
+                        Long.class,
+                        "SELECT span_id FROM tc.span WHERE trace_id = :traceId",
+                        Map.of("traceId", TRACE_ID.toUuid())))
                 .isEqualTo(SPAN_ID)
                 .isNegative();
         assertThat(probe.scalar(
-                        String.class, "SELECT to_hex(span_id) FROM tc.span WHERE trace_id = ?", TRACE_ID.toUuid()))
+                        String.class,
+                        "SELECT to_hex(span_id) FROM tc.span WHERE trace_id = :traceId",
+                        Map.of("traceId", TRACE_ID.toUuid())))
                 .isEqualTo("f0000000000000aa");
     }
 
@@ -95,8 +99,8 @@ class EncodingsIT {
         assertThat(probe.scalar(
                         Boolean.class,
                         "SELECT attributes -> 'notANumber' = '\"NaN\"'::jsonb"
-                                + " AND attributes -> 'posInf' = '\"Infinity\"'::jsonb FROM tc.span WHERE trace_id = ?",
-                        traceUuid))
+                                + " AND attributes -> 'posInf' = '\"Infinity\"'::jsonb FROM tc.span WHERE trace_id = :traceId",
+                        Map.of("traceId", traceUuid)))
                 .isTrue();
     }
 
@@ -109,25 +113,31 @@ class EncodingsIT {
         assertThat(probe.scalar(
                         Boolean.class,
                         "SELECT jsonb_exists(attributes, 'empty') AND attributes -> 'empty' = 'null'::jsonb"
-                                + " FROM tc.span WHERE trace_id = ?",
-                        traceUuid))
+                                + " FROM tc.span WHERE trace_id = :traceId",
+                        Map.of("traceId", traceUuid)))
                 .isTrue();
         assertThat(probe.scalar(
-                        String.class, "SELECT links -> 0 ->> 'traceId' FROM tc.span WHERE trace_id = ?", traceUuid))
+                        String.class,
+                        "SELECT links -> 0 ->> 'traceId' FROM tc.span WHERE trace_id = :traceId",
+                        Map.of("traceId", traceUuid)))
                 .isEqualTo("cc180000000000000000000000000001");
         assertThat(probe.scalar(
-                        String.class, "SELECT links -> 0 ->> 'traceState' FROM tc.span WHERE trace_id = ?", traceUuid))
+                        String.class,
+                        "SELECT links -> 0 ->> 'traceState' FROM tc.span WHERE trace_id = :traceId",
+                        Map.of("traceId", traceUuid)))
                 .isEqualTo("vendor=9");
         assertThat(probe.scalar(
                         Boolean.class,
-                        "SELECT NOT jsonb_exists(links -> 0, 'flags') FROM tc.span WHERE trace_id = ?",
-                        traceUuid))
+                        "SELECT NOT jsonb_exists(links -> 0, 'flags') FROM tc.span WHERE trace_id = :traceId",
+                        Map.of("traceId", traceUuid)))
                 .isTrue();
     }
 
     private String jsonText(String key, UUID traceUuid) {
         return probe.scalar(
-                String.class, "SELECT attributes ->> '" + key + "' FROM tc.span WHERE trace_id = ?", traceUuid);
+                String.class,
+                "SELECT attributes ->> :key FROM tc.span WHERE trace_id = :traceId",
+                Map.of("key", key, "traceId", traceUuid));
     }
 
     private void write() {

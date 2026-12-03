@@ -8,7 +8,6 @@ import java.time.Instant;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import ru.aasmc.tracing.collector.ingest.write.ResourceWriteCache;
@@ -27,7 +26,6 @@ class ResourceWriteCacheIT {
     private final ResourceWriteCache cache;
     private final TransactionTemplate tx;
 
-    @Autowired
     ResourceWriteCacheIT(ResourceWriteCache cache, PlatformTransactionManager transactionManager) {
         this.cache = cache;
         this.tx = new TransactionTemplate(transactionManager);

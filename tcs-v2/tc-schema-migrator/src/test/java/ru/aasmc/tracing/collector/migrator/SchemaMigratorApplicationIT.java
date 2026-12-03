@@ -2,20 +2,22 @@ package ru.aasmc.tracing.collector.migrator;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Map;
 import liquibase.integration.spring.SpringLiquibase;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 
 @MigratorIT
 class SchemaMigratorApplicationIT {
 
-    @Autowired
-    SpringLiquibase liquibase;
+    private final SpringLiquibase liquibase;
+    private final NamedParameterJdbcTemplate jdbc;
 
-    @Autowired
-    JdbcTemplate jdbc;
+    SchemaMigratorApplicationIT(SpringLiquibase liquibase, NamedParameterJdbcTemplate jdbc) {
+        this.liquibase = liquibase;
+        this.jdbc = jdbc;
+    }
 
     @Test
     @DisplayName("мигратор применяет главный чейнджлог в схеме tc, входя как tc_migrator и действуя как tc_owner")
@@ -23,7 +25,9 @@ class SchemaMigratorApplicationIT {
         assertThat(liquibase.getChangeLog()).isEqualTo("classpath:db/changelog/db.changelog-master.yaml");
         assertThat(liquibase.getDefaultSchema()).isEqualTo("tc");
         assertThat(liquibase.getLiquibaseSchema()).isEqualTo("tc");
-        assertThat(jdbc.queryForObject("SELECT session_user", String.class)).isEqualTo("tc_migrator");
-        assertThat(jdbc.queryForObject("SELECT current_user", String.class)).isEqualTo("tc_owner");
+        assertThat(jdbc.queryForObject("SELECT session_user", Map.of(), String.class))
+                .isEqualTo("tc_migrator");
+        assertThat(jdbc.queryForObject("SELECT current_user", Map.of(), String.class))
+                .isEqualTo("tc_owner");
     }
 }

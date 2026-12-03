@@ -469,3 +469,23 @@ Results and deviations are in §10.1. The spike was a throw-away Maven project o
 **Accepted rule-letter deviations.** `IdpGoldenRecordsTest` is a plain JUnit test in tc-ingester (in-memory byte comparison needs no context; T13's spirit). `BusinessOperationPropertiesIT`/`QueryPropertiesIT` use `ApplicationContextRunner` because a start-up failure cannot be observed from a running context.
 
 **Deferred to Phase 4.** Kafka listener/container, real `DeadLetterPublisher`, `@Scheduled` maintainer + start-up ordering, metrics from `IngestResult`, moving `IngesterTestConfiguration` wiring into main config, T12 ArchUnit ingest/query separation rule (currently enforced by module boundaries).
+
+
+### 10.6 Review of Phases 0–3 (2026-12-03)
+
+**Scope.** User-requested review of the committed Phases 0–3, the orchestration artifacts and the knowledge base. Phase 4 was not started.
+
+**Functional corrections.**
+
+1. Positive database timeouts below PostgreSQL's 1 ms resolution are rejected at configuration binding instead of silently disabling the timeout.
+2. Partition intervals retain microsecond precision through Java/JDBC, and partition names include six microsecond digits. Integration coverage includes 500 ms and 1500 µs widths, exact bounds, idempotent re-run and migrator startup.
+3. Attribute-search pagination uses immutable `trace_id DESC` order and a trace-id-only cursor. A regression test inserts late spans into both an already returned and a not-yet-returned trace and proves that the returned trace is not duplicated. Design documents 03, 04, 06 and 07 record the contract change.
+4. SpEL evaluation, value conversion/`toString()` and searchable-key registration are all inside the interceptor's protected path; a tracing failure cannot break the business method or prevent later attributes.
+5. Nested kvlists use the unambiguous `{"$kvlist":{...}}` encoding; bytes keep `{"$bytes":...}`. Recursive decoding covers tag-like user keys in nested maps and arrays while retaining compatibility with untagged stored objects.
+6. `maxSpansPerTrace` and `maxPageSize` reject `Integer.MAX_VALUE`, keeping `limit + 1` safe.
+
+**Convention and infrastructure corrections.** `Optional` is a return type only (the nullable span parent has an `Optional parent()` accessor); tests and test infrastructure use constructor injection, Russian comments/Javadoc, text blocks and `NamedParameterJdbcTemplate` with named parameters. Nullable scalar results are not implicitly unboxed. Aggregated Kafka export warnings retain the stack trace, and configured searchable keys are defensively copied. The P-14 plan fixture keeps `PREPARE + force_generic_plan + EXPLAIN ANALYZE EXECUTE` on one connection because PostgreSQL rejects `EXPLAIN (ANALYZE, GENERIC_PLAN)`; its plan assertions were not weakened.
+
+**Verification.** Orchestrator-run `mvn spotless:apply && mvn verify` in `tcs-v2`: **BUILD SUCCESS**, all 9 modules, 305 tests, zero failures/errors/skips, all JaCoCo gates green. Static scans found no raw JDBC, positional SQL, field injection, stale cursor model or lossy interval conversion outside the architecture-rule fixtures. The single-file knowledge base now has eight automatic visible-only looping JavaScript/SVG flows, reduced-motion and hidden/offscreen pausing, responsive navigation and explicit implemented/planned boundaries. Chromium checks passed at 1440 px and 390 px: autoplay and full loop, anchors, reduced motion, no console errors and no horizontal overflow.
+
+**Knowledge base.** `docs/knowledge-base/index.html` and `.agents/skills/tcs-knowledge-base/SKILL.md` are delivered in a separate commit whose footer identifies the review commit it reflects.

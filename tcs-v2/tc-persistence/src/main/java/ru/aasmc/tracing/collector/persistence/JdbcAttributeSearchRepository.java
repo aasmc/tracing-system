@@ -16,7 +16,7 @@ import ru.aasmc.tracing.collector.domain.trace.TraceId;
 /**
  * JDBC-адаптер {@link AttributeSearchRepository}. Запрос — тот самый, под который закреплены планы поиска: один
  * диапазонный проход по индексу {@code (key, value)} на каждый критерий, граница по времени приёма, отсекающая
- * партиции, группировка по трейсу с наименьшим временем начала подошедшего спана как ключом сортировки.
+ * партиции, группировка по трейсу.
  *
  * <p>CTE {@code criteria} — «таблица из параметров»: два параллельных массива {@code text[]} (ключи и значения)
  * разворачиваются {@code unnest} в набор строк. Так список пар передаётся через JDBC одним оператором, и
@@ -25,18 +25,18 @@ import ru.aasmc.tracing.collector.domain.trace.TraceId;
  * <p>Конъюнкция критериев по разным спанам одного трейса реализована группировкой: join
  * {@code a JOIN criteria c ON c.key = a.key AND c.value = a.value} оставляет спаны, подошедшие хотя бы под один
  * критерий, а {@code GROUP BY a.trace_id HAVING count(DISTINCT (a.key, a.value)) = :criteriaCount} пропускает
- * только трейсы, покрывшие все критерии. {@code min(a.start_time)} — ключ сортировки страницы.
+ * только трейсы, покрывшие все критерии.
  *
  * <p>Граница {@code a.received_at >= :receivedFrom} отсекает партиции: спан принят не раньше, чем начался (с
  * точностью до расхождения часов между продюсером и брокером), поэтому более старые партиции не читаются.
  * Тонкость: со связанными параметрами значения неизвестны на этапе планирования, поэтому отсечение происходит
  * при исполнении (executor-time pruning), а не при построении плана.
  *
- * <p>Keyset-пагинация: сравнение кортежей
- * {@code (matched_at, trace_id) &lt; (:cursorMatchedAt, :cursorTraceId)} обслуживается той же сортировкой, что и
- * {@code ORDER BY matched_at DESC, trace_id DESC}, и в отличие от OFFSET стабильно при параллельных вставках —
- * страницы не «плывут». {@code trace_id} — тай-брейк уникальности: время совпадения может совпасть у разных
- * трейсов.
+ * <p>Keyset-пагинация по неизменному ключу: {@code ORDER BY trace_id DESC} и условие
+ * {@code trace_id < :cursorTraceId} обслуживаются одной сортировкой; в отличие от OFFSET они стабильны при
+ * параллельных вставках, а в отличие от порядка по агрегату подошедших спанов (например, min(start_time)) — не
+ * двигают через курсор трейс, который уже совпал с критериями, когда к нему приходит поздний спан.
+ * Сравнение uuid — побайтовое, то есть беззнаковый порядок идентификаторов домена.
  *
  * <p>Две страницы — две статические константы, а не конкатенация строк: SQL каждой виден целиком, проверяется
  * компилятором текстовых блоков и закреплён тестом плана; сборка по кусочкам легко ломает и то и другое.
@@ -47,7 +47,7 @@ public class JdbcAttributeSearchRepository implements AttributeSearchRepository 
     static final String FIRST_PAGE = """
             WITH criteria(key, value) AS (SELECT * FROM unnest(:keys::text[], :values::text[])),
             matches AS (
-                SELECT a.trace_id, min(a.start_time) AS matched_at
+                SELECT a.trace_id
                 FROM tc.trace_attribute a
                 JOIN criteria c ON c.key = a.key AND c.value = a.value
                 WHERE a.received_at >= :receivedFrom
@@ -56,16 +56,16 @@ public class JdbcAttributeSearchRepository implements AttributeSearchRepository 
                 GROUP BY a.trace_id
                 HAVING count(DISTINCT (a.key, a.value)) = :criteriaCount
             )
-            SELECT trace_id, matched_at
+            SELECT trace_id
             FROM matches
-            ORDER BY matched_at DESC, trace_id DESC
+            ORDER BY trace_id DESC
             LIMIT :limit
             """;
 
     static final String NEXT_PAGE = """
             WITH criteria(key, value) AS (SELECT * FROM unnest(:keys::text[], :values::text[])),
             matches AS (
-                SELECT a.trace_id, min(a.start_time) AS matched_at
+                SELECT a.trace_id
                 FROM tc.trace_attribute a
                 JOIN criteria c ON c.key = a.key AND c.value = a.value
                 WHERE a.received_at >= :receivedFrom
@@ -74,10 +74,10 @@ public class JdbcAttributeSearchRepository implements AttributeSearchRepository 
                 GROUP BY a.trace_id
                 HAVING count(DISTINCT (a.key, a.value)) = :criteriaCount
             )
-            SELECT trace_id, matched_at
+            SELECT trace_id
             FROM matches
-            WHERE (matched_at, trace_id) < (:cursorMatchedAt, :cursorTraceId)
-            ORDER BY matched_at DESC, trace_id DESC
+            WHERE trace_id < :cursorTraceId
+            ORDER BY trace_id DESC
             LIMIT :limit
             """;
 
@@ -88,24 +88,26 @@ public class JdbcAttributeSearchRepository implements AttributeSearchRepository 
     }
 
     @Override
-    public List<TraceMatch> matchingTraces(
+    public List<TraceId> matchingTraces(
             Collection<KeyValue> criteria, Instant receivedFrom, Instant from, Instant to, int limit) {
-        return jdbc.query(
-                FIRST_PAGE, parameters(criteria, receivedFrom, from, to, limit), (rows, index) -> match(rows));
+        return query(FIRST_PAGE, parameters(criteria, receivedFrom, from, to, limit));
     }
 
     @Override
-    public List<TraceMatch> matchingTraces(
+    public List<TraceId> matchingTraces(
             Collection<KeyValue> criteria,
             Instant receivedFrom,
             Instant from,
             Instant to,
-            SearchCursor cursor,
+            TraceId afterTraceId,
             int limit) {
-        MapSqlParameterSource parameters = parameters(criteria, receivedFrom, from, to, limit)
-                .addValue("cursorMatchedAt", Timestamp.from(cursor.matchedAt()))
-                .addValue("cursorTraceId", cursor.traceId().toUuid());
-        return jdbc.query(NEXT_PAGE, parameters, (rows, index) -> match(rows));
+        MapSqlParameterSource parameters =
+                parameters(criteria, receivedFrom, from, to, limit).addValue("cursorTraceId", afterTraceId.toUuid());
+        return query(NEXT_PAGE, parameters);
+    }
+
+    private List<TraceId> query(String sql, MapSqlParameterSource parameters) {
+        return jdbc.query(sql, parameters, (rows, index) -> traceId(rows));
     }
 
     private static MapSqlParameterSource parameters(
@@ -128,9 +130,7 @@ public class JdbcAttributeSearchRepository implements AttributeSearchRepository 
                 .addValue("limit", limit);
     }
 
-    private static TraceMatch match(ResultSet rows) throws SQLException {
-        return new TraceMatch(
-                TraceId.fromUuid(rows.getObject("trace_id", UUID.class)),
-                rows.getTimestamp("matched_at").toInstant());
+    private static TraceId traceId(ResultSet rows) throws SQLException {
+        return TraceId.fromUuid(rows.getObject("trace_id", UUID.class));
     }
 }

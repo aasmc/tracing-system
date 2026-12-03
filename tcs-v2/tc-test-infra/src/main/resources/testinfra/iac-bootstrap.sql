@@ -1,6 +1,6 @@
--- What infrastructure-as-code does before tc-schema-migrator runs: the roles and the empty schema tc.
--- Executed once per JVM as the container superuser. Idempotent, so a reused container (local
--- testcontainers.reuse.enable=true) can run it again. Passwords are test-only: role name = password.
+-- То, что инфраструктура как код делает до запуска tc-schema-migrator: роли и пустая схема tc.
+-- Выполняется один раз на JVM суперпользователем контейнера. Идемпотентно, поэтому переиспользуемый контейнер
+-- (локально testcontainers.reuse.enable=true) может применить скрипт снова. Пароли только тестовые: имя роли = пароль.
 DO $$
 DECLARE
     r record;

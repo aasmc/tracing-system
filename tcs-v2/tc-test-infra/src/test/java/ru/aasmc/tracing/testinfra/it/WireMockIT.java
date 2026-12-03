@@ -9,8 +9,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -24,11 +23,13 @@ class WireMockIT {
 
     private static final HttpClient HTTP = HttpClient.newHttpClient();
 
-    @Autowired
-    TestJwtIssuer issuer;
+    private final TestJwtIssuer issuer;
+    private final Environment environment;
 
-    @Value("${" + TcWireMockConfiguration.ISSUER_URI_PROPERTY + "}")
-    String issuerUriProperty;
+    WireMockIT(TestJwtIssuer issuer, Environment environment) {
+        this.issuer = issuer;
+        this.environment = environment;
+    }
 
     @Test
     @DisplayName("OIDC discovery-документ и JWKS отдаются и зарегистрированы как свойства")
@@ -40,7 +41,8 @@ class WireMockIT {
         assertThat(discovery.body()).contains("\"issuer\": \"" + issuer.issuerUri() + "\"");
         assertThat(jwks.statusCode()).isEqualTo(200);
         assertThat(jwks.body()).contains("\"kid\":\"tc-test-key\"").doesNotContain("\"d\":");
-        assertThat(issuerUriProperty).isEqualTo(issuer.issuerUri());
+        assertThat(environment.getProperty(TcWireMockConfiguration.ISSUER_URI_PROPERTY))
+                .isEqualTo(issuer.issuerUri());
     }
 
     @Test

@@ -14,7 +14,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import ru.aasmc.tracing.collector.domain.trace.Span;
 import ru.aasmc.tracing.collector.domain.trace.SpanKind;
 import ru.aasmc.tracing.collector.domain.trace.SpanWithService;
@@ -34,7 +33,6 @@ class TraceSummaryRepositoryIT {
     private final SpanBatchWriter writer;
     private final PartitionRepository partitions;
 
-    @Autowired
     TraceSummaryRepositoryIT(TraceSummaryRepository summaries, SpanBatchWriter writer, PartitionRepository partitions) {
         this.summaries = summaries;
         this.writer = writer;

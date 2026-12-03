@@ -121,6 +121,12 @@ public final class IdpServiceFixture {
             throw new IllegalStateException("token endpoint unavailable");
         }
 
+        @TraceAttributes({@TraceAttribute(key = "bad", value = "#result"), @TraceAttribute(key = "good", value = "'ok'")
+        })
+        public Object explodeOnToString() {
+            return new ExplodingToString();
+        }
+
         @TraceAttributes({
             @TraceAttribute(key = "text", value = "text"),
             @TraceAttribute(key = "factor", value = "factor"),
@@ -133,6 +139,15 @@ public final class IdpServiceFixture {
         })
         public TypedValues typed() {
             return new TypedValues("v", Factor.SMS, true, 7, Long.MAX_VALUE, 0.5f, 2.5, List.of("a", "b"));
+        }
+    }
+
+    /** Значение атрибута, чья строковая форма падает: трассировка не должна из-за неё ломать метод. */
+    public static class ExplodingToString {
+
+        @Override
+        public String toString() {
+            throw new IllegalStateException("toString must not break tracing");
         }
     }
 

@@ -7,11 +7,11 @@ import static ru.aasmc.tracing.collector.testmodel.domain.SpanBuilder.aSpan;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import ru.aasmc.tracing.collector.domain.trace.ResourceHash;
 import ru.aasmc.tracing.collector.domain.trace.Span;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
@@ -33,7 +33,6 @@ class TraceReaderIT {
     private final SpanBatchWriter writer;
     private final PartitionRepository partitions;
 
-    @Autowired
     TraceReaderIT(TraceReader reader, SpanBatchWriter writer, PartitionRepository partitions) {
         this.reader = reader;
         this.writer = writer;
@@ -102,9 +101,8 @@ class TraceReaderIT {
         assertThat(resource.seenAt()).isNull();
         assertThat(probe.scalar(
                         Boolean.class,
-                        "SELECT CAST(? AS jsonb) = attributes FROM tc.resource WHERE resource_hash = ?",
-                        resource.attributesJson(),
-                        knownHash))
+                        "SELECT CAST(:expected AS jsonb) = attributes FROM tc.resource WHERE resource_hash = :hash",
+                        Map.of("expected", resource.attributesJson(), "hash", knownHash)))
                 .isTrue();
     }
 

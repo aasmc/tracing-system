@@ -205,7 +205,7 @@ BEGIN
             SELECT min(lower_bound) INTO v_next_lower FROM tc.data_partition
             WHERE parent_table = v_parent AND lower_bound > v_lower;
             v_upper := least(v_lower + p_width, coalesce(v_next_lower, 'infinity'));
-            v_name  := format('%s_p%s', v_parent, to_char(v_lower AT TIME ZONE 'UTC', 'YYYYMMDD"t"HH24MISS'));
+            v_name  := format('%s_p%s', v_parent, to_char(v_lower AT TIME ZONE 'UTC', 'YYYYMMDD"t"HH24MISSUS'));
             -- CREATE … PARTITION OF would take ACCESS EXCLUSIVE on the parent and wait behind every reader and open
             -- insert; CREATE + ATTACH takes only SHARE UPDATE EXCLUSIVE, which conflicts with neither.
             -- Partitions are insert-only and short-lived, so autovacuum is off for them.
@@ -331,12 +331,14 @@ Attribute maps (`span.attributes`, `resource.attributes`, `scope_attributes`, ev
 | `int_value` | integer number (jsonb `numeric` is exact for int64) |
 | `double_value` | number with a fraction or exponent (`3.0`, not `3`); `NaN` and infinities as the strings `"NaN"`, `"Infinity"`, `"-Infinity"` |
 | `array_value` | array |
-| `kvlist_value` | object |
+| `kvlist_value` | `{"$kvlist": {...}}` |
 | `bytes_value` | `{"$bytes": "<base64>"}` |
 
 `events`: `[{"time": "<ISO-8601 with nanos>", "name": "…", "attributes": {…}, "dropped": n}]`.
 `links`: `[{"traceId": "<hex>", "spanId": "<hex>", "traceState": "…", "attributes": {…}, "dropped": n}]`.
 `dropped_counts`: `{"attributes": n, "events": n, "links": n}`, only when one is non-zero.
+
+**Deviation (Phase 3 review).** Kvlist values are tagged as `{"$kvlist": {...}}` (top-level attribute maps stay plain objects). The tag makes the encoding unambiguous: a user kvlist whose sole key is `$bytes` or `$kvlist` round-trips as a kvlist, never as bytes or an unwrapped map; untagged objects written before this change still read as kvlists.
 
 **Deviation (Phase 2).** Link objects carry no `flags` member: the domain model keeps no link flags, so there is nothing to store. An `AnyValue` with no field set (`EmptyValue` in 05 §3.3) is stored as JSON `null`; the table above has no row for it. Both forms are pinned by the encodings tests of `tc-persistence`.
 
@@ -516,7 +518,7 @@ LIMIT :max_matches;
 WITH criteria(key, value) AS (
     SELECT * FROM unnest(:keys::text[], :values::text[])
 ), matches AS (
-    SELECT a.trace_id, min(a.start_time) AS matched_at
+    SELECT a.trace_id
     FROM tc.trace_attribute a
     JOIN criteria c ON c.key = a.key AND c.value = a.value
     WHERE a.received_at >= :received_from          -- :from − clock skew allowance; prunes partitions
@@ -525,15 +527,17 @@ WITH criteria(key, value) AS (
     GROUP BY a.trace_id
     HAVING count(DISTINCT (a.key, a.value)) = :criteria_count
 )
-SELECT trace_id, matched_at
+SELECT trace_id
 FROM matches
-WHERE (matched_at, trace_id) < (:cursor_matched_at, :cursor_trace_id)   -- omitted on the first page
-ORDER BY matched_at DESC, trace_id DESC
+WHERE trace_id < :cursor_trace_id   -- omitted on the first page
+ORDER BY trace_id DESC
 LIMIT :limit_plus_one;
 ```
 
 - `received_at ≥ start_time` holds for every span (a span is exported after it ends), up to clock skew between the producer and the broker; hence `received_from = from − tcs.query.clock-skew-allowance`.
 - Each criterion is an index range scan on `trace_attribute_uk` (`key`, `value` prefix) per partition; `start_time` comes from the `INCLUDE` column.
+
+**Deviation (Phase 3 review).** Pages are ordered by `trace_id DESC` alone, and the cursor is the last trace id (base64url of its 32 hex characters). The earlier `(matched_at, trace_id)` key was mutable: a late span lowers a trace's earliest matching start, moving it across the cursor, so pages duplicated or lost traces. The id order is immutable; `min(start_time)` is gone from the query because nothing consumes it any more.
 
 ### 8.4 Summaries of a page of traces
 

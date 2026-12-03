@@ -126,7 +126,7 @@ public final class OtlpRecordDecoder {
             return new ru.aasmc.tracing.collector.domain.trace.Span(
                     TraceId.fromBytes(traceId),
                     SpanId.fromBytes(spanId),
-                    SpanId.parentFromBytes(parentSpanId),
+                    SpanId.parentFromBytes(parentSpanId).orElse(null),
                     protoSpan.getName(),
                     SpanKind.fromCode(protoSpan.getKindValue()),
                     new EpochNanos(startNanos),
