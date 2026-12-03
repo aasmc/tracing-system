@@ -271,7 +271,9 @@ components:
           items:
             $ref: "#/components/schemas/TraceSummaryView"
         nextCursor:
-          type: string
+          type:
+          - string
+          - "null"
     TraceSummaryView:
       type: object
       properties:
@@ -326,7 +328,9 @@ components:
         spanId:
           type: string
         traceState:
-          type: string
+          type:
+          - string
+          - "null"
         attributes:
           type: array
           items:
@@ -335,7 +339,9 @@ components:
       type: object
       properties:
         schemaUrl:
-          type: string
+          type:
+          - string
+          - "null"
         attributes:
           type: array
           items:
@@ -346,14 +352,18 @@ components:
         name:
           type: string
         version:
-          type: string
+          type:
+          - string
+          - "null"
     SpanView:
       type: object
       properties:
         spanId:
           type: string
         parentSpanId:
-          type: string
+          type:
+          - string
+          - "null"
         name:
           type: string
         kind:
@@ -369,7 +379,9 @@ components:
         statusCode:
           type: string
         statusMessage:
-          type: string
+          type:
+          - string
+          - "null"
         attributes:
           type: array
           items:
@@ -416,10 +428,14 @@ components:
           items:
             type: string
         start:
-          type: string
+          type:
+          - string
+          - "null"
           format: date-time
         end:
-          type: string
+          type:
+          - string
+          - "null"
           format: date-time
         hasErrors:
           type: boolean

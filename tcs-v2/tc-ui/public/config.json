@@ -1,0 +1,5 @@
+{
+  "apiBaseUrl": "http://localhost:8080",
+  "oidcIssuer": "http://localhost:9080/realms/tcs",
+  "oidcClientId": "tcs-ui"
+}

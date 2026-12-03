@@ -325,9 +325,9 @@ Results and deviations are in §10.1. The spike was a throw-away Maven project o
 
 ## 8. Phase 6 — UI (`tc-ui`)
 
-- [ ] **6a-1** Routes and components (03 §6); API client generated from the committed OpenAPI document.
-- [ ] **6b-1** Mock Service Worker handlers serving the R-tests' JSON fixtures.
-- [ ] **6c-1** Tests (Vitest + Testing Library; Playwright for journeys), red first:
+- [x] **6a-1** Routes and components (03 §6); API client generated from the committed OpenAPI document.
+- [x] **6b-1** Mock Service Worker handlers serving the R-tests' JSON fixtures.
+- [x] **6c-1** Tests (Vitest + Testing Library; Playwright for journeys), red first:
 
 | Id | Behaviour |
 |---|---|
@@ -338,11 +338,38 @@ Results and deviations are in §10.1. The spike was a throw-away Maven project o
 | U-05 | Business operation chips on the trace page; timeline page with linking values and truncation banner |
 | U-06 | OIDC login, silent renew, 403 page, 503 message |
 
-- [ ] **6d-1** Implement. **6e-1** Gate: Lighthouse accessibility ≥ 90; bundle < 300 KB gzip.
+- [x] **6d-1** Implement. **6e-1** Gate: Lighthouse accessibility ≥ 90; bundle < 300 KB gzip.
 
 ---
 
 ## 9. Phase 7 — E2E, performance, deployment
+
+### 7-0. Complete Docker Compose live demo and README
+
+- [ ] **7-0a APIs/deployment contracts:** split the existing independent `opentelemetry-demo` into exactly three executable business modules — `idp-service` (public three-step login), `account-service` (credentials/OTP), `audit-service` (security events/token audit). Use the real v2 starter in each. T1 first-factor → account → audit, T2 second-factor → account → audit, T3 token exchange → audit; downstream RestClient calls propagate W3C context. Reuse `idp.login` keys `idp.auth_session_id` (T1/T2) and SHA-256 `oauth.authorization_code` (T2/T3); add searchable `user_id`, `client_id`, `auth.factor` and non-indexed `otp.attempt`. Never trace/log raw passwords, OTP, codes or tokens.
+- [ ] **7-0b Test model:** deterministic synthetic users/workflow builder, in-memory span capture, WireMock downstream `traceparent`/timeout fixtures, deterministic load-generator transport, Compose/live API/Keycloak helpers. Convert existing demo tests to constructor injection and Russian comments/DisplayName.
+- [ ] **7-0c Tests red first:** L-01…L-12 below; record red reasons. MockMvc/jsdom/MSW tests do not replace live Compose proof.
+- [ ] **7-0d Implementation:** parameterized JVM Dockerfiles (including starter + parent POM), root `docker-compose.yml`, `.env.example`, PostgreSQL role bootstrap, Kafka topic init, Keycloak realm/users, continuous business-load generator and live verifier. Publish only loopback UI `8080`, query API `8081`, IdP `8082`, Keycloak `9080`; no database/Kafka/account/audit ports. Health-gated order: PostgreSQL → migrator exits 0; Kafka → topics exit 0; Keycloak → users exit 0; then ingester/query/UI/demo/load. Demo ingester concurrency 3, bounded JVM/container resources, least-privilege roles and no Docker socket mounts.
+- [ ] **7-0e Review/acceptance:** independent cold review, corrections/re-review, acceptor, three consecutive clean live smoke runs, full TCS/demo/UI builds, plan/state/KB updates and separate commits. The nested `opentelemetry-demo` git repository is committed at a compatible SHA recorded by the root project.
+
+| Id | Required proof |
+|---|---|
+| L-01 | Full idp-service three-step flow, failures, hashed code and typed annotation attributes |
+| L-02 | account-service password/OTP behaviour and annotations |
+| L-03 | audit-service events, annotations and bounded state |
+| L-04 | Each business service discovers the real KafkaSpanExporter with correct service.name |
+| L-05 | WireMock proves distributed traceparent propagation; timeout/error mapping works |
+| L-06 | Generator executes complete workflows with bounded concurrency/retries, deterministic seed, scenario mix, jitter and graceful/finite shutdown |
+| L-07 | Static Compose contract: exactly three business services, health/dependencies, no unneeded published ports or committed secrets |
+| L-08 | Live `idp.login` lookup returns exactly three traces with expected services/attributes |
+| L-09 | Real Playwright journey via Keycloak and the real UI: login, search, three timeline bars, traces/drawer, searchable vs non-indexed attributes |
+| L-10 | Unique poison record reaches real DLQ with UNDECODABLE/source headers/original bytes; ingestion continues and dead_letter metric increases |
+| L-11 | PostgreSQL pause creates lag/no newly visible operation; trap always unpauses; recovery exposes exactly three traces without duplicate span identities |
+| L-12 | JWT/CORS 200/401/403 paths, secret log/attribute scan, five-minute finite-load/no-OOM/no-restart/bounded-lag check; not a profile-M benchmark claim |
+
+**Load profile:** default one business operation/s, two workers, 50 synthetic users, jitter and bounded in-flight work; 80 % successful login, 10 % bounded invalid-OTP workflow, 5 % corrected bad-password workflow, 5 % expired/invalid step workflow. `LOAD_RATE`, `LOAD_WORKERS`, `LOAD_USERS`, `LOAD_DURATION`, `LOAD_SEED`; business 4xx are not blindly retried, ambiguous single-use steps abandon the workflow safely.
+
+**README deliverable:** root `README.md` plus demo guide: architecture/call graph, prerequisites/resources/ports, `.env` setup, cold start/health/migrator checks, Keycloak demo/noaccess login, guided UI operation journey, generator controls/logs/finite runs, API token examples, smoke/Playwright/DLQ/outage commands, development builds (starter + parent), database/Kafka/DLQ diagnostics, security/demo-only limitations, retention/restart behaviour and `down` vs `down -v`. `03-low-level-design.md` and `CLAUDE.md` are updated to the actual three-module commands. Acceptance starts from a clean `down -v --remove-orphans` and does not mark Phase 6 accepted prematurely.
 
 - [ ] **7-1** `IdpLoginE2EIT` (Testcontainers Kafka + PostgreSQL, the demo app with the real starter, ingester and query API): three demo requests → `GET /business-operations/idp.login?key=idp.auth_session_id&value=…` returns three traces. Covers the starter → TCS contract (T13).
 - [ ] **7-2** `CollectorCompatibilityE2EIT`: an OTel Collector container with `kafkareceiver` (`topics: [otlp-traces]`, `encoding: otlp_proto`) and a `debug` exporter reads the starter's records without errors (verifies 01 §3.2).
@@ -520,3 +547,14 @@ Results and deviations are in §10.1. The spike was a throw-away Maven project o
 **Tests and review.** R-01…R-09 comprise 76 query-api tests covering exact UC JSON, span 0/1/n, dotted/repeated criteria and trace-id-only pages, cache TTL, business operations, real security/CORS/CIDRs, every ProblemDetail code with a lock-driven real timeout, OpenAPI parity and dead-replica fallback. The orchestrator's full verify caught and fixed a stale newest-first R-03 assumption; independent review required semantic OpenAPI, repeated-value preservation, CORS Warning exposure and convention cleanup, all completed. Final review **APPROVE**, acceptance **ACCEPT**.
 
 **Final verification.** Orchestrator and acceptor `mvn verify`: **BUILD SUCCESS**, all 9 modules, **364 tests**, zero failures/errors/skips; Spotless and every JaCoCo gate green (query-api 97.0 % line / 80.8 % branch). Design 03 §4.13 records the new security/fallback/OpenAPI surface. No Phase 6 UI implementation was started. Knowledge base updated separately after acceptance.
+
+
+### 10.9 Phase 6 (2026-12-03)
+
+**As built.** Standalone `tcs-v2/tc-ui` npm project (not a Maven module) with exact-pinned React 19/TypeScript 5/Vite, React Router, TanStack Query, oidc-client-ts PKCE and generated openapi-typescript/openapi-fetch client. Routes `/`, `/traces/:traceId?span=` and `/operations/:definition` implement id/attribute search, keyset Load more, virtualized parent-depth waterfall, accessible native span drawer, operation chips/timeline, runtime config and OIDC login/renew/logout/error recovery. Browser MSW reuses R-shaped handlers with opaque base64url cursors and exact ProblemDetail titles. Multi-stage Docker/nginx delivery provides SPA fallback and no-store runtime `/config.json` injection.
+
+**OpenAPI integration correction.** UI generation exposed missing nullability in the API document. `OpenApiNullabilityConfiguration` now reflects actual `@Nullable` view components into OpenAPI 3.1 type/null unions for the eight nullable fields, preserving non-null root fallbacks and free-form `AttributeView.value`. Canonical YAML regenerated; `OpenApiIT` checks byte and semantic parity, and UI fixtures no longer need type-double-casts.
+
+**Tests and review.** U-01…U-06: **37 Vitest/Testing Library tests + 6 real Chromium tests/journeys**, all independently rerun by orchestrator and acceptor. Independent UI review found six issues: retained-user silent-renew recovery, late virtualized deep links/keyboard navigation, placeholder contrast, Lighthouse readiness, MSW cursor/ProblemDetail fidelity and duplicate error IDs; re-review found and fixed the manual-scroll loss of a tab stop. Final verdict **APPROVE**, acceptance **ACCEPT**.
+
+**Final gates.** Typecheck/generation/build green; Lighthouse with actual-audited-page content and final-URL assertions scores **100 on search, trace/open drawer and operation timeline**; all emitted runtime JS+CSS = **114,573 B gzip**, below 300 KB. Docker image clean-build and ephemeral nginx smoke verified root/deep routes/assets/runtime config and removed its resources. Full backend verify: **BUILD SUCCESS**, 9 modules, **365 tests**, all JaCoCo gates green (query-api 96.3 % line / 78.1 % branch). External IdP availability is not claimed by deterministic OIDC fixtures; the real Keycloak journey belongs to demo 7-0. Plan 7-0 is added for the user-requested three-service Compose demo/load/README and remains separate from accepted Phase 6.

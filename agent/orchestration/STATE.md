@@ -4,10 +4,16 @@ Last updated: 2026-12-03 (orchestrator session 2)
 
 ## Position
 
-- **Current activity:** Phase 5 — **ACCEPTED** (`reports/5-acceptance.md`), code/docs committed as `268ed6a`; knowledge-base refresh is complete and browser-verified. Phase 5 hand-over is complete.
-- **Previous phases:** 0, S, 1, 2, 3 — done through `e311d97` plus review `53ea330`/`677be5d`; Phase 4 ACCEPTED and committed as `e5fa722`/`14e18c4`.
-- **Next task packet:** Phase 6 — UI, NOT STARTED; awaits the user's go-ahead after the Phase 5 hand-over.
-- **Knowledge base:** agent-9 updated the accepted REST/security/OpenAPI/fallback flows and verified desktop/mobile Chromium behaviour. Footer reflects code commit `268ed6a47f350b4e6a8941ae7706895d0261cb6e`.
+- **Current activity:** Phase 6 — **ACCEPTED** (`reports/6-acceptance.md`); code/docs commits and KB refresh are being finalized. Phase 7-0 demo steps a+b continue independently (`briefs/7-demo-ab.md`).
+- **Previous phases:** 0, S, 1, 2, 3 — done through `e311d97` plus review `53ea330`/`677be5d`; Phase 4 `e5fa722`/`14e18c4`; Phase 5 `268ed6a`/`57301d0`.
+- **Next task packet:** Phase 7-0 L-01…L-12 red packet and full Compose/load/README implementation after demo a+b; live UI integration uses accepted Phase 6.
+- **Knowledge base:** agent-9 is adding the accepted tc-ui section and final Phase 6 gates. Footer placeholder becomes the Phase 6 code commit hash before the separate page commit.
+
+## Phase 6 verification
+
+- Independent UI review **APPROVE**; acceptance **ACCEPT**. All six original findings and the residual manual-scroll tab stop are corrected.
+- Orchestrator/acceptor: 37 Vitest +6 Chromium tests, ready Lighthouse 100/100/100, 114,573 B runtime JS+CSS gzip, typecheck/generation/build and Docker/nginx smoke green.
+- OpenAPI nullability corrected for eight real nullable fields; canonical byte+semantic parity green. Full backend verify: 365 tests, all 9 modules/JaCoCo gates green.
 
 ## Phase 5 verification
 
@@ -39,7 +45,11 @@ Last updated: 2026-12-03 (orchestrator session 2)
 |---|---|---|---|
 | agent-0 | coder | ingester-side implementer | Phase 4 implementation and review corrections done |
 | agent-7 | coder | query-api implementer | Phase 5 REST/security/OpenAPI/fallback and all corrections done |
-| agent-9 | coder | knowledge-base agent | Phase 5 flows updated; desktop/mobile Chromium verification green |
+| agent-9 | coder | knowledge-base agent | adding Phase 6 tc-ui section and verifying the page |
 | agent-10 | reviewer | Phase 3 review | APPROVE after fixes |
-| agent-11 | acceptor | phase gates | Phase 3 ACCEPT; Phase 4 ACCEPT; Phase 5 ACCEPT |
+| agent-11 | acceptor | phase gates | Phase 3 ACCEPT; Phase 4 ACCEPT; Phase 5 ACCEPT; Phase 6 ACCEPT |
 | agent-14 | reviewer | independent reviews | Phases 0–3 corrected; Phase 4 final APPROVE; Phase 5 final APPROVE |
+| agent-19 | coder | UI implementer | Phase 6 UI, all review corrections and final gates done |
+| agent-20 | reviewer | UI review | Phase 6 final APPROVE; all six findings + residual tab stop closed |
+| agent-21 | planner | full-stack demo | 7-0 plan added to plan §9; no files edited by planner |
+| agent-22 | coder | demo implementer | running three-service API/test-model steps a+b (`briefs/7-demo-ab.md`) |

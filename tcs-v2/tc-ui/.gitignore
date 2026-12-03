@@ -1,0 +1,10 @@
+node_modules/
+dist/
+coverage/
+.lighthouse/
+playwright-report/
+test-results/
+public/mockServiceWorker.js
+*.log
+.DS_Store
+src/api/generated/

@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.resttestclient.TestRestTemplate;
@@ -108,5 +110,64 @@ class OpenApiIT {
         assertThat(problem).isNotNull();
         assertThat(problem.get("properties").has("code")).isTrue();
         assertThat(problem.get("properties").has("detail")).isTrue();
+    }
+
+    @Test
+    @DisplayName("схемы выражают nullability полей представлений идиомой 3.1")
+    void given_apiDocs_when_inspected_then_nullabilityMatchesViewRecords() {
+        JsonNode schemas = mapper.readTree(
+                        rest.getForEntity("/v3/api-docs", String.class).getBody())
+                .get("components")
+                .get("schemas");
+
+        // nullable-компоненты записей представлений
+        assertNullable(schemas, "TraceSearchPage", "nextCursor");
+        assertNullable(schemas, "BusinessOperationView", "start");
+        assertNullable(schemas, "BusinessOperationView", "end");
+        assertNullable(schemas, "SpanView", "parentSpanId");
+        assertNullable(schemas, "SpanView", "statusMessage");
+        assertNullable(schemas, "LinkView", "traceState");
+        assertNullable(schemas, "ScopeView", "version");
+        assertNullable(schemas, "ResourceView", "schemaUrl");
+
+        // обязательные поля не расширены: у частичного трейса корень подставной, но не null
+        assertNotNullable(schemas, "TraceView", "traceId");
+        assertNotNullable(schemas, "TraceSummaryView", "rootSpanName");
+        assertNotNullable(schemas, "TraceSummaryView", "rootServiceName");
+        assertNotNullable(schemas, "SpanView", "spanId");
+        assertNotNullable(schemas, "SpanView", "resource");
+        assertNotNullable(schemas, "BusinessOperationView", "definition");
+        assertNotNullable(schemas, "BusinessOperationDefinitionView", "description");
+        assertNotNullable(schemas, "LinkView", "traceId");
+
+        // свободная схема значения атрибута уже допускает null и не должна сужаться типом
+        JsonNode value = schemas.get("AttributeView").get("properties").get("value");
+        assertThat(value.has("type"))
+                .as("AttributeView.value должна оставаться свободной схемой")
+                .isFalse();
+    }
+
+    private static void assertNullable(JsonNode schemas, String schemaName, String field) {
+        JsonNode type = schemas.get(schemaName).get("properties").get(field).get("type");
+        String path = schemaName + "." + field;
+        assertThat(type).as("%s: тип объявлен", path).isNotNull();
+        assertThat(type.isArray()).as("%s: набор типов", path).isTrue();
+        List<String> types = new ArrayList<>();
+        type.forEach(entry -> types.add(entry.asString()));
+        assertThat(types).as("%s: nullable", path).contains("null");
+        assertThat(types).as("%s: исходный тип сохранён", path).hasSize(2);
+    }
+
+    private static void assertNotNullable(JsonNode schemas, String schemaName, String field) {
+        JsonNode type = schemas.get(schemaName).get("properties").get(field).get("type");
+        String path = schemaName + "." + field;
+        assertThat(type).as("%s: тип объявлен", path).isNotNull();
+        if (type.isArray()) {
+            List<String> types = new ArrayList<>();
+            type.forEach(entry -> types.add(entry.asString()));
+            assertThat(types).as("%s: не nullable", path).doesNotContain("null");
+        } else {
+            assertThat(type.asString()).as("%s: не nullable", path).isNotEqualTo("null");
+        }
     }
 }

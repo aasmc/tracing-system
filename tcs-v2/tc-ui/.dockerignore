@@ -1,0 +1,11 @@
+node_modules
+dist
+coverage
+.lighthouse
+public/mockServiceWorker.js
+playwright-report
+test-results
+*.log
+.git
+.idea
+src/api/generated
