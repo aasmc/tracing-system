@@ -4,10 +4,10 @@ Last updated: 2026-12-03 (orchestrator session 2)
 
 ## Position
 
-- **Current activity:** Phase 5 — **ACCEPTED** (`reports/5-acceptance.md`). Plan §7 and result §10.8 are updated; knowledge-base refresh and phase commits are in progress.
+- **Current activity:** Phase 5 — **ACCEPTED** (`reports/5-acceptance.md`), code/docs committed as `268ed6a`; knowledge-base refresh is complete and browser-verified. Phase 5 hand-over is complete.
 - **Previous phases:** 0, S, 1, 2, 3 — done through `e311d97` plus review `53ea330`/`677be5d`; Phase 4 ACCEPTED and committed as `e5fa722`/`14e18c4`.
-- **Next task packet:** Phase 6 — UI, NOT STARTED. Do not dispatch until the Phase 5 code/knowledge-base commits and hand-over are complete.
-- **Knowledge base:** agent-9 is updating the accepted REST/security/OpenAPI/fallback flows. Footer placeholder is replaced with the Phase 5 code commit hash before the separate page commit.
+- **Next task packet:** Phase 6 — UI, NOT STARTED; awaits the user's go-ahead after the Phase 5 hand-over.
+- **Knowledge base:** agent-9 updated the accepted REST/security/OpenAPI/fallback flows and verified desktop/mobile Chromium behaviour. Footer reflects code commit `268ed6a47f350b4e6a8941ae7706895d0261cb6e`.
 
 ## Phase 5 verification
 
@@ -39,7 +39,7 @@ Last updated: 2026-12-03 (orchestrator session 2)
 |---|---|---|---|
 | agent-0 | coder | ingester-side implementer | Phase 4 implementation and review corrections done |
 | agent-7 | coder | query-api implementer | Phase 5 REST/security/OpenAPI/fallback and all corrections done |
-| agent-9 | coder | knowledge-base agent | updating accepted Phase 5 flows and verifying the page |
+| agent-9 | coder | knowledge-base agent | Phase 5 flows updated; desktop/mobile Chromium verification green |
 | agent-10 | reviewer | Phase 3 review | APPROVE after fixes |
 | agent-11 | acceptor | phase gates | Phase 3 ACCEPT; Phase 4 ACCEPT; Phase 5 ACCEPT |
 | agent-14 | reviewer | independent reviews | Phases 0–3 corrected; Phase 4 final APPROVE; Phase 5 final APPROVE |

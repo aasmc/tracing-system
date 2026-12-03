@@ -169,6 +169,8 @@
     <a href="#ingester-db" class="lvl2">Работа с БД</a>
     <a href="#ingester-metrics" class="lvl2">Метрики</a>
     <a href="#query">tc-query-api</a>
+    <a href="#query-http" class="lvl2">HTTP API</a>
+    <a href="#query-security" class="lvl2">Безопасность</a>
     <a href="#query-flow" class="lvl2">Потоки данных</a>
     <a href="#query-db" class="lvl2">Работа с БД</a>
     <a href="#schema">Схема БД и мигратор</a>
@@ -192,11 +194,12 @@
     <code>tc.trace_attribute</code> → сервисы <code>tc-query-api</code> (поиск, сводки, представления).
     Отклонённые записи предназначены для мёртвой очереди <code>otlp-traces.dlq</code>; партиции создаются
     заранее и удаляются по окну хранения функциями схемы.</div>
-  <p><strong>Что уже работает, а что впереди.</strong> Путь трейса от топика до базы работает целиком: пакетный
-  Kafka-консьюмер с фиксацией смещений после коммита транзакции, реальная мёртвая очередь, обслуживание партиций
-  при старте и по расписанию, метрики приёма. Чтение реализовано сервисным слоем и покрыто интеграционными
-  тестами; HTTP-контроллеры API чтения — <span class="badge-planned">запланировано</span>, на диаграмме такая
-  граница показана пунктиром с пометкой «запланировано».</p>
+  <p><strong>Что уже работает, а что впереди.</strong> Путь трейса работает целиком, в обе стороны: запись —
+  пакетный Kafka-консьюмер с фиксацией смещений после коммита, реальная мёртвая очередь, обслуживание партиций
+  при старте и по расписанию, метрики приёма; чтение — REST API <code>/api/v2</code> с JWT-безопасностью,
+  RFC 9457-ошибками и генерируемым документом OpenAPI. Следующий этап — веб-интерфейс
+  (<span class="badge-planned">запланировано</span>); API для него уже полное, включая CORS и канонический
+  документ OpenAPI, по которому генерируется клиент.</p>
   <p>Реактор <code>tcs-v2</code> состоит из модулей: стартер (<code>otlp-kafka-export-tracing-starter</code>),
   домен (<code>tc-domain</code>), доступ к данным (<code>tc-persistence</code>), приём
   (<code>tc-ingester</code>), чтение (<code>tc-query-api</code>), схема БД (<code>tc-schema-changelog</code> +
@@ -745,11 +748,12 @@
   <h2>tc-query-api</h2>
 
   <h3>Назначение</h3>
-  <p>Прикладной API чтения (только чтение): поиск трейсов по значениям атрибутов страницами, сборка трейса целиком,
-  бизнес-операции из связанных трейсов и автодополнение ключей атрибутов. Сервисы — Spring-бины приложения
-  <code>QueryApiApplication</code> и покрыты интеграционными тестами; HTTP-контроллеры, которые будут принимать
-  запросы и сопоставлять стабильные коды ошибок (<code>QueryErrorCode</code>) статусам, —
-  <span class="badge-planned">запланировано</span>. Сейчас сервисы вызываются тестами и другими вызывающими.</p>
+  <p>Прикладной API чтения (только чтение): REST <code>/api/v2</code> поверх сервисного слоя — поиск трейсов по
+  значениям атрибутов страницами, чтение трейса и поиск трейсов по спану, бизнес-операции и автодополнение
+  ключей атрибутов. Каждый эндпоинт требует JWT со scope <code>tcs.read</code>, ошибки возвращаются как
+  RFC 9457 <code>ProblemDetail</code> со стабильным кодом, а документ OpenAPI генерируется springdoc и сверяется
+  с канонической копией в ресурсах модуля. Веб-интерфейс — следующий этап
+  (<span class="badge-planned">запланировано</span>); API для него уже полное.</p>
 
   <h3>Как устроен</h3>
   <ul>
@@ -789,7 +793,8 @@
       <code>trace_id</code> (см. «Работа с БД»).</li>
     <li><code>QueryProperties</code> (<span class="path">.../query/QueryProperties.java:23</span>) — настройки
       <code>tcs.query</code>: таймаут оператора, пределы спанов/критериев/страницы, допуск на расхождение часов
-      продюсеров и брокера (<code>clock-skew-allowance</code>), TTL кеша ключей. Проверки при связывании —
+      продюсеров и брокера (<code>clock-skew-allowance</code>), TTL кеша ключей и TTL кеша здоровья реплики
+      (<code>fallback-health-cache-ttl</code>). Проверки при связывании —
       недопустимая настройка роняет старт, а не первый запрос; счётчики обязаны быть меньше
       <code>Integer.MAX_VALUE</code>, чтобы пробное «на одну строку больше» (<code>limit + 1</code>) не могло
       переполниться.</li>
@@ -799,13 +804,136 @@
       Пишущие адаптеры модулю чтения не нужны.</li>
     <li><code>QueryApiApplication</code> (<span class="path">.../query/QueryApiApplication.java:15</span>) — точка
       входа; объявляет бин <code>Clock</code> (UTC): время читается только из него.</li>
+    <li><code>SearchController</code> (<span class="path">.../query/SearchController.java:26</span>) —
+      <code>GET /api/v2/traces</code> и <code>/attribute-keys</code>. Критерии читаются из сырого запроса:
+      параметры <code>attr.&lt;ключ&gt;=&lt;значение&gt;</code> динамические, поэтому в OpenAPI они описаны
+      расширением <code>x-attr-criteria</code>; каждое значение каждого повторённого параметра — отдельный
+      критерий (конъюнкция по спанам трейса), точные дубликаты считаются один раз. Предупреждения о послаблениях
+      (обрезанные <code>from</code>/<code>limit</code>) уходят заголовками <code>Warning</code> по RFC 7234 —
+      <code>299 - "&lt;текст&gt;"</code>, по одному заголовку на предупреждение.</li>
+    <li><code>TraceController</code> (<span class="path">.../query/TraceController.java:18</span>) —
+      <code>GET /traces/{traceId}</code>, <code>/spans/{spanId}</code> и
+      <code>/traces/{traceId}/business-operations</code>. Идентификаторы в путях — hex-строки любого регистра;
+      неразбираемый идентификатор — 400 <code>INVALID_TRACE_ID</code>/<code>INVALID_SPAN_ID</code>, а не 500.
+      Ответ <code>/spans/{spanId}</code> — <code>SpanMatches</code>: 64-битные идентификаторы спанов могут
+      повторяться в разных трейсах, поэтому совпадений может быть несколько (клиент открывает единственное
+      сразу, несколько показывает списком); пустой список — спана нет в окне хранения.</li>
+    <li><code>BusinessOperationController</code> (<span class="path">.../query/BusinessOperationController.java:17</span>) —
+      <code>GET /business-operation-definitions</code> (виды операций с пометкой <code>seenInWindow</code> у
+      ключей) и <code>GET /business-operations/{definition}?key=…&amp;value=…</code> (обход операции от значения;
+      неизвестное имя — <code>UNKNOWN_DEFINITION</code>, ключ вне определения —
+      <code>KEY_NOT_IN_DEFINITION</code>).</li>
+    <li><code>QueryApiExceptionHandler</code> (<span class="path">.../query/QueryApiExceptionHandler.java:16</span>) —
+      переводит исключения в RFC 9457 <code>ProblemDetail</code> со стабильным свойством <code>code</code>
+      (см. таблицу в «HTTP API»): нарушения параметров — 400, отсутствующие объекты — 404, таймаут оператора —
+      503 <code>QUERY_TIMEOUT</code> с подсказкой добавить критерий или сузить диапазон. Доменные нарушения
+      входных данных (идентификаторы путей, ключи корреляции) доходят как <code>DomainViolationException</code>
+      и тоже становятся 400 с их кодом.</li>
+    <li><code>SecurityConfiguration</code> + <code>SecurityProperties</code>,
+      <code>OpenApiConfiguration</code>, <code>ReplicaFirstDataSource</code> +
+      <code>QueryFallbackDataSourceConfiguration</code> — см. подразделы «Безопасность», «OpenAPI» и
+      «Работа с БД».</li>
   </ul>
 
-  <h3 id="query-flow">Потоки данных: поиск трейсов по атрибутам</h3>
+  <h3 id="query-http">HTTP API</h3>
+  <table class="plain">
+    <tr><th>Метод и путь</th><th>Ответ</th><th>Ошибки</th></tr>
+    <tr><td><code>GET /api/v2/traces</code></td><td>Страница поиска по критериям <code>attr.*</code> (повтор
+      параметра — отдельное «И»-условие, дубликаты считаются один раз) с <code>from</code>/<code>to</code>/
+      <code>limit</code>/<code>cursor</code>; послабления — заголовками <code>Warning</code> 299</td>
+      <td>400, 503</td></tr>
+    <tr><td><code>GET /api/v2/traces/{traceId}</code></td><td>Трейс целиком: спаны, ресурсы, сводка</td>
+      <td>400, 404, 503</td></tr>
+    <tr><td><code>GET /api/v2/spans/{spanId}</code></td><td>Трейсы, содержащие спан (совпадений может быть
+      несколько)</td><td>400, 503</td></tr>
+    <tr><td><code>GET /api/v2/traces/{traceId}/business-operations</code></td><td>Операции, которым принадлежит
+      трейс</td><td>400, 503</td></tr>
+    <tr><td><code>GET /api/v2/attribute-keys</code></td><td>Различные ключи атрибутов для автодополнения
+      (кешированный skip scan)</td><td>503</td></tr>
+    <tr><td><code>GET /api/v2/business-operation-definitions</code></td><td>Настроенные виды операций</td>
+      <td>503</td></tr>
+    <tr><td><code>GET /api/v2/business-operations/{definition}</code></td><td>Обход операции от значения
+      (<code>key</code> + <code>value</code>)</td><td>400, 404, 503</td></tr>
+  </table>
+  <p>Курсор страницы — только идентификатор трейса последней строки (см. «Работа с БД»). Атрибуты в ответах
+  типизированы (<code>AttributeViews</code>): 64-битные целые — десятичной строкой, чтобы не терять точность в
+  JavaScript; байты — <code>{"$bytes": …}</code>, вложенные карты — <code>{"$kvlist": {…}}</code>. Ошибки —
+  <code>application/problem+json</code> (RFC 9457) со стабильным свойством <code>code</code>:</p>
+  <table class="plain">
+    <tr><th>Статус</th><th>Коды</th></tr>
+    <tr><td>400</td><td><code>NO_CRITERIA</code>, <code>TOO_MANY_CRITERIA</code>,
+      <code>INVALID_TIME_RANGE</code>, <code>INVALID_CURSOR</code>, <code>INVALID_TRACE_ID</code>,
+      <code>INVALID_SPAN_ID</code>, <code>KEY_NOT_IN_DEFINITION</code></td></tr>
+    <tr><td>404</td><td><code>TRACE_NOT_FOUND</code>, <code>UNKNOWN_DEFINITION</code></td></tr>
+    <tr><td>503</td><td><code>QUERY_TIMEOUT</code> — реальное прерывание оператора по
+      <code>statement_timeout</code> (SQLSTATE <code>57014</code>)</td></tr>
+  </table>
+  <p>Ответы 401 (нет или недействителен токен) и 403 (токен без scope) формирует слой безопасности до
+  контроллеров.</p>
+
+  <h3 id="query-security">Безопасность</h3>
+  <ul>
+    <li><strong>JWT resource server</strong> (<code>SecurityConfiguration</code>,
+      <span class="path">.../query/SecurityConfiguration.java:27</span>): издатель задаётся
+      <code>issuer-uri</code> — декодер строится по OIDC discovery и проверяет подпись по JWKS, издателя и срок
+      действия токена. Каждый <code>/api/**</code> требует authority <code>SCOPE_&lt;required-scope&gt;</code>
+      (умолчание <code>tcs.read</code>, <code>tcs.security.required-scope</code>).</li>
+    <li><strong>Открытое и ограниченное.</strong> <code>/actuator/health/**</code> — публичен;
+      <code>/v3/api-docs*</code> — публичен (его читает генератор клиента UI);
+      <code>/actuator/prometheus</code> — только из сетей <code>tcs.security.prometheus-allowed-cidrs</code>
+      (пустой список закрывает его всем); всё остальное — <code>denyAll</code>. Сессий нет
+      (stateless), CSRF отключён — cookie-аутентификации нет.</li>
+    <li><strong>CORS</strong> — только для <code>/api/**</code>: источники из
+      <code>tcs.security.cors-allowed-origins</code> (пустой список запрещает кросс-доменные запросы), методы —
+      только GET, заголовки — <code>Authorization</code> и <code>Content-Type</code>, наружу открыт заголовок
+      <code>Warning</code>, чтобы кросс-доменный клиент читал предупреждения о послаблениях поиска.</li>
+  </ul>
+
+  <h3 id="query-openapi">OpenAPI</h3>
+  <p>Документ генерирует springdoc (только <code>/api/v2/**</code>): пути и схемы — из контроллеров и записей
+  представлений, а <code>OpenApiConfiguration</code> (<span class="path">.../query/OpenApiConfiguration.java:35</span>)
+  добавляет то, что из кода не выводится: схему безопасности Bearer JWT, расширение <code>x-attr-criteria</code>
+  у поиска (префикс <code>attr.</code>, строковые значения, хотя бы один критерий, повтор параметра — отдельное
+  «И»-условие), общую схему <code>ProblemDetail</code>, реальные ответы с ошибками (400/404/503) у каждой
+  операции и заголовок <code>Warning</code> у ответа поиска. Порядок наполнения фиксирован, поэтому документ
+  детерминирован; его каноническая копия — ресурс модуля
+  <code>openapi/tc-query-api.openapi.yaml</code>, и тест сверяет с ней живой документ байт в байт (плюс
+  JSON-вариант и семантику расширений).</p>
+
+  <h3 id="query-flow">Потоки данных</h3>
+  <p>Общий путь HTTP-запроса — от JWT до базы:</p>
+  <figure class="flow" data-flow="queryHttp">
+    <svg viewBox="0 0 1000 300" role="img" aria-label="HTTP-запрос проходит фильтр безопасности, контроллер, сервис и транзакцию к реплике или primary">
+      <g class="node" id="qh-client"><rect x="14" y="30" width="140" height="58" rx="8"/><text x="84" y="54" text-anchor="middle">Клиент</text><text class="small" x="84" y="72" text-anchor="middle">Bearer JWT</text></g>
+      <g class="node" id="qh-sec"><rect x="194" y="30" width="170" height="58" rx="8"/><text x="279" y="54" text-anchor="middle">SecurityFilter-</text><text class="small" x="279" y="72" text-anchor="middle">Chain · SCOPE_tcs.read</text></g>
+      <g class="node" id="qh-ctrl"><rect x="404" y="30" width="180" height="58" rx="8"/><text x="494" y="54" text-anchor="middle">Контроллеры /api/v2</text><text class="small" x="494" y="72" text-anchor="middle">search · trace · operations</text></g>
+      <g class="node" id="qh-svc"><rect x="624" y="30" width="160" height="58" rx="8"/><text x="704" y="54" text-anchor="middle">Сервисы</text><text class="small" x="704" y="72" text-anchor="middle">Search · Assembler · Ops</text></g>
+      <g class="node" id="qh-tx"><rect x="824" y="30" width="150" height="58" rx="8"/><text x="899" y="54" text-anchor="middle">QueryTransactions</text><text class="small" x="899" y="72" text-anchor="middle">read-only · timeout</text></g>
+      <g class="node" id="qh-ds"><rect x="624" y="200" width="160" height="58" rx="8"/><text x="704" y="224" text-anchor="middle">ReplicaFirstData-</text><text class="small" x="704" y="242" text-anchor="middle">Source</text></g>
+      <g class="node store" id="qh-pg"><rect x="824" y="200" width="150" height="58" rx="8"/><text x="899" y="224" text-anchor="middle">PostgreSQL</text><text class="small" x="899" y="242" text-anchor="middle">реплика / primary</text></g>
+      <g class="node danger" id="qh-problem"><rect x="194" y="200" width="170" height="58" rx="8"/><text x="279" y="224" text-anchor="middle">ProblemDetail</text><text class="small" x="279" y="242" text-anchor="middle">RFC 9457 · code</text></g>
+      <path class="edge" d="M154 59 H194"/>
+      <path class="edge" d="M364 59 H404"/>
+      <path class="edge" d="M584 59 H624"/>
+      <path class="edge" d="M784 59 H824"/>
+      <path class="edge" d="M874 88 C 860 150, 760 185, 710 200"/>
+      <path class="edge" d="M784 229 H824"/>
+      <path class="edge" d="M824 70 C 620 120, 420 170, 366 218" stroke-dasharray="4 3"/>
+      <text class="edge-label" x="580" y="132" text-anchor="middle">ошибки: 400 · 404 · 503</text>
+      <g class="token hidden" id="qh-t1"><circle r="8" fill="#1d4ed8"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">q</text></g>
+    </svg>
+    <div class="flow-bar">
+      <button type="button" class="flow-toggle" aria-pressed="false">Пауза</button>
+      <span class="flow-progress" aria-hidden="true"></span>
+    </div>
+    <figcaption class="flow-caption"></figcaption>
+    <details class="flow-steps"><summary>Шаги потока текстом</summary><ol></ol></details>
+  </figure>
+
+  <p>Поиск трейсов по атрибутам в деталях:</p>
   <figure class="flow" data-flow="querySearch">
     <svg viewBox="0 0 1000 320" role="img" aria-label="Путь поискового запроса от разбора критериев до страницы с курсором">
-      <g class="node planned" id="qs-http"><rect x="14" y="30" width="160" height="58" rx="8"/><text x="94" y="54" text-anchor="middle">Вызов поиска</text><text class="small" x="94" y="72" text-anchor="middle">attr.k=v · from · to · limit · cursor</text></g>
-      <g class="badge" id="qs-http-badge"><rect x="34" y="18" width="120" height="17" rx="8"/><text x="94" y="30" text-anchor="middle">REST — запланировано</text></g>
+      <g class="node" id="qs-http"><rect x="14" y="30" width="160" height="58" rx="8"/><text x="94" y="54" text-anchor="middle">GET /api/v2/traces</text><text class="small" x="94" y="72" text-anchor="middle">attr.k=v · from · to · limit · cursor</text></g>
       <g class="node" id="qs-parse"><rect x="214" y="30" width="170" height="58" rx="8"/><text x="299" y="54" text-anchor="middle">parseCriteria</text><text class="small" x="299" y="72" text-anchor="middle">границы · предупреждения</text></g>
       <g class="node" id="qs-tx"><rect x="424" y="30" width="180" height="58" rx="8"/><text x="514" y="54" text-anchor="middle">QueryTransactions</text><text class="small" x="514" y="72" text-anchor="middle">read-only · statement_timeout</text></g>
       <g class="node" id="qs-search"><rect x="644" y="30" width="170" height="58" rx="8"/><text x="729" y="54" text-anchor="middle">JdbcAttributeSearch-</text><text class="small" x="729" y="72" text-anchor="middle">Repository</text></g>
@@ -847,11 +975,32 @@
     <li><strong>Истёкшие трейсы.</strong> И поиск, и сборка бизнес-операции читают сводки отдельным запросом после
       нахождения трейсов; трейс, чьи спаны истекли между двумя чтениями, молча пропускается — страница просто
       короче.</li>
-    <li><strong>Коды ошибок.</strong> <code>NO_CRITERIA</code>, <code>TOO_MANY_CRITERIA</code>,
-      <code>INVALID_TIME_RANGE</code>, <code>INVALID_CURSOR</code>, <code>TRACE_NOT_FOUND</code>,
-      <code>UNKNOWN_DEFINITION</code> — стабильны и предназначены для показа клиентам как есть; сопоставление им
-      HTTP-статусов появится вместе с REST-слоем (<span class="badge-planned">запланировано</span>).</li>
+    <li><strong>Реплика с отказоустойчивостью.</strong> Чтения обычно идут на реплику, а не на primary:
+      <code>ReplicaFirstDataSource</code> (<span class="path">.../query/ReplicaFirstDataSource.java:17</span>)
+      выдаёт соединения реплики, пока проходит её проверка здоровья (валидация соединения с таймаутом 2 с —
+      проверка не должна сама стать долгим запросом); результат кэшируется на
+      <code>fallback-health-cache-ttl</code> (время — из бина <code>Clock</code>, тесты управляют сроком), а при
+      неуспехе соединения выдаёт primary. Маршрутизатор собирается только при настроенном
+      <code>tcs.query.fallback-datasource.url</code> (<code>QueryFallbackDataSourceConfiguration</code>) и без
+      fallback работает одиночный datasource автоконфигурации. Маршрутизатор — <code>@Primary</code> бин и
+      владелец обоих пулов: он один закрывает их при остановке; каждое соединение обоих пулов начинается с
+      <code>SET TIME ZONE 'UTC'</code>.</li>
+    <li><strong>Коды ошибок.</strong> Коды стабильны и уходят клиентам как есть в свойстве <code>code</code>
+      ProblemDetail; сопоставление со статусами выполняет <code>QueryApiExceptionHandler</code> (таблица в
+      «HTTP API»), а таймаут оператора — реальный 503 <code>QUERY_TIMEOUT</code>, а не теоретический случай.</li>
   </ul>
+
+  <p><strong>Тестовая обвязка модуля.</strong> REST-тесты ходят настоящим HTTP с настоящими JWT от
+  WireMock-издателя — с scope <code>tcs.read</code> и без него (403). Декодер JWT — боевой путь: тест либо
+  задаёт <code>issuer-uri</code> ранним <code>@DynamicPropertySource</code> (до оценки условий
+  авто-конфигурации), либо <code>QueryApiSecurityTestConfiguration</code> создаёт декодер через
+  <code>JwtDecoders.fromIssuerLocation</code> — с discovery, проверкой подписи по JWKS, издателя и срока
+  действия. HTTP-запросы обрабатывают потоки сервера, а роль привязана к потоку, поэтому фильтр
+  <code>queryRoleFilter</code> принимает <code>tc_query</code> на время запроса — чтения REST-слоя идут под
+  боевой ролью; фикстура <code>IdpLoginFixture</code> пишет сценарий входа через настоящий
+  <code>SpanBatchWriter</code> под ролью <code>tc_ingester</code>, партиции создаются боевым путём. Тест,
+  задающий <code>tcs.query.fallback-datasource.url</code>, проверяет боевую маршрутизацию с настоящим отказом
+  реплики.</p>
 </section>
 
 <section id="schema">
@@ -1027,7 +1176,7 @@
 
 </main>
 <footer>
-  База знаний TCS v2 · последнее обновление: 3 декабря 2026 · отражает коммит <code>e5fa72274626d6b89a0d0ff6cd1dd0cfb693c2fd</code>
+  База знаний TCS v2 · последнее обновление: 3 декабря 2026 · отражает коммит <code>268ed6a47f350b4e6a8941ae7706895d0261cb6e</code>
 </footer>
 
 <script>
@@ -1096,10 +1245,22 @@ const FLOWS = {
       { hl: ["ig-retry", "ig-consumer", "ig-gate"], text: "Сбой инфраструктуры (база, DLQ) откатывает пакет целиком: <code>DefaultErrorHandler</code> повторяет его бесконечно с экспоненциальным back-off от 500 мс до <code>tcs.ingest.retry-max-interval</code>. SQLSTATE <code>23514</code> («нет партиции для строки») слушатель обрабатывает сам: <code>ensureNow()</code> создаёт партиции — и пакет повторяется уже в них. Повторная запись идемпотентна; намеренный повтор (например, после сброса группы) считается метриками как новая попытка." }
     ]
   },
+  queryHttp: {
+    summary: "Итог: авторизованный GET прошёл через фильтр безопасности, контроллер, сервис и транзакцию чтения к реплике (при её отказе — к primary); ответ — представление или ProblemDetail со стабильным кодом.",
+    steps: [
+      { move: { "qh-t1": [84, 59] }, hl: ["qh-client"], text: "Клиент вызывает <code>GET /api/v2/**</code> с Bearer JWT. Веб-интерфейс — следующий этап, но API для него готово: CORS настроен, а клиент генерируется по документу OpenAPI." },
+      { move: { "qh-t1": [279, 59] }, hl: ["qh-sec"], text: "<code>SecurityFilterChain</code>: stateless, без сессий и CSRF. JWT проверяется по JWKS издателя (OIDC discovery, подпись, издатель, срок); нет или недействителен токен — 401, токен без scope <code>tcs.read</code> — 403. Открыты только <code>/actuator/health/**</code> и <code>/v3/api-docs</code>; <code>/actuator/prometheus</code> — только из настроенных CIDR." },
+      { move: { "qh-t1": [494, 59] }, hl: ["qh-ctrl"], text: "Контроллеры разбирают вход: критерии <code>attr.*</code> читаются из сырого запроса (повтор параметра — отдельное «И»-условие), идентификаторы путей разбираются доменом — неразбираемый даёт 400 <code>INVALID_TRACE_ID</code>/<code>INVALID_SPAN_ID</code>, а не 500." },
+      { move: { "qh-t1": [704, 59] }, hl: ["qh-svc"], text: "Дальше работает сервисный слой: поиск страницами, сборка трейса, поиск по спану, бизнес-операции — его путь показан на диаграмме поиска ниже." },
+      { move: { "qh-t1": [899, 59] }, hl: ["qh-tx"], text: "Каждое чтение — транзакция только для чтения с <code>statement_timeout</code>; прерывание (SQLSTATE <code>57014</code>) станет 503 <code>QUERY_TIMEOUT</code> с подсказкой сузить запрос." },
+      { move: { "qh-t1": [704, 229] }, hl: ["qh-ds"], text: "Соединение выдаёт <code>ReplicaFirstDataSource</code>: обычно реплика; результат её проверки здоровья кэшируется на <code>fallback-health-cache-ttl</code>, при неуспехе соединения идут на primary." },
+      { move: { "qh-t1": [899, 229] }, hl: ["qh-pg", "qh-problem"], text: "PostgreSQL читается под ролью <code>tc_query</code> (только SELECT). Ошибки сервиса <code>QueryApiExceptionHandler</code> переводит в RFC 9457 ProblemDetail со стабильным <code>code</code>; послабления поиска возвращаются заголовками <code>Warning</code> 299." }
+    ]
+  },
   querySearch: {
     summary: "Итог: страница сводок трейсов, покрывших все критерии, упорядоченная по trace_id DESC, с непрозрачным курсором следующей страницы.",
     steps: [
-      { move: { "qs-t1": [94, 59] }, hl: ["qs-http"], text: "Сервис поиска — Spring-бин приложения; сейчас его вызывают тесты и другие вызывающие, HTTP-контроллер — <strong>запланирован</strong>. Запрос: пары <code>attr.&lt;key&gt;=&lt;value&gt;</code> с необязательными <code>from</code>/<code>to</code>/<code>limit</code>/<code>cursor</code>." },
+      { move: { "qs-t1": [94, 59] }, hl: ["qs-http"], text: "<code>SearchController</code> принимает <code>GET /api/v2/traces</code> (JWT со scope <code>tcs.read</code> уже проверен фильтром): пары <code>attr.&lt;key&gt;=&lt;value&gt;</code> — критерии, плюс необязательные <code>from</code>/<code>to</code>/<code>limit</code>/<code>cursor</code>." },
       { move: { "qs-t1": [299, 59] }, hl: ["qs-parse"], text: "<code>parseCriteria</code>: критерии дедуплицируются (пусто — <code>NO_CRITERIA</code>; больше <code>max-criteria</code> — <code>TOO_MANY_CRITERIA</code>); <code>from</code> обрезается по началу окна хранения, <code>limit</code> — к максимуму, оба раза с предупреждением; <code>INVALID_TIME_RANGE</code> — только для присланного клиентом <code>from ≥ to</code>, а диапазон целиком раньше окна хранения даёт пустую страницу с предупреждением — база при этом не спрашивается; нечитаемый курсор — <code>INVALID_CURSOR</code>." },
       { move: { "qs-t1": [514, 59] }, hl: ["qs-tx"], text: "Чтение идёт в транзакции только для чтения с <code>set_config('statement_timeout', …, true)</code>; прерывание по таймауту (SQLSTATE <code>57014</code>) превращается в <code>QueryTimeoutException</code>." },
       { move: { "qs-t1": [729, 59] }, hl: ["qs-search"], text: "SQL поиска: criteria CTE из двух массивов → join по <code>(key, value)</code> → группировка по <code>trace_id</code> с <code>HAVING</code> по числу критериев → граница <code>received_at ≥ from − clockSkew</code> отсекает партиции → <code>ORDER BY trace_id DESC</code> с keyset-условием <code>trace_id &lt; курсора</code>. Запрошено <code>limit+1</code> строк." },
@@ -1262,7 +1423,7 @@ const spy = new IntersectionObserver(entries => {
     link.setAttribute("aria-current", "true");
     currentLink = link;
   });
-}, { rootMargin: "-10% 0px -75% 0px" });
+}, { rootMargin: "0px 0px -70% 0px" });
 navLinks.forEach((link, target) => spy.observe(target));
 </script>
 </body>
