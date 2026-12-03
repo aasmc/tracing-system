@@ -3,10 +3,13 @@ package ru.aasmc.tracing.collector.ingest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.sql.Connection;
 import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -43,16 +46,19 @@ class PartitionMaintainerIT {
     private final PartitionRepository partitions;
     private final MutableClock clock;
     private final TransactionTemplate tx;
+    private final MeterRegistry registry;
 
     PartitionMaintainerIT(
             PartitionMaintainer maintainer,
             PartitionRepository partitions,
             MutableClock clock,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            MeterRegistry registry) {
         this.maintainer = maintainer;
         this.partitions = partitions;
         this.clock = clock;
         this.tx = new TransactionTemplate(transactionManager);
+        this.registry = registry;
     }
 
     @BeforeEach
@@ -139,6 +145,8 @@ class PartitionMaintainerIT {
         Instant old = NOW_TIMEOUT.minus(Duration.ofHours(2));
         // покрыт диапазон и вперёд: шаг ensure тогда не берёт блокировок родителя, и цикл доходит до удаления
         new TestPartitions(partitions).ensure(old, NOW_TIMEOUT.plus(Duration.ofHours(1)), WIDTH);
+        double spanDroppedBefore = droppedCount("span");
+        double attributeDroppedBefore = droppedCount("trace_attribute");
         DataSource superuser = probe.dataSource();
         try (Connection connection = superuser.getConnection()) {
             connection.setAutoCommit(false);
@@ -154,5 +162,56 @@ class PartitionMaintainerIT {
         assertThat(probe.partitions("span"))
                 .anyMatch(partition -> partition.upperBound().isAfter(old)
                         && !partition.upperBound().isAfter(NOW_TIMEOUT.minus(Duration.ofHours(1))));
+        // откаченное удаление не считается: счётчики удалённых партиций не выросли
+        assertThat(droppedCount("span")).isEqualTo(spanDroppedBefore);
+        assertThat(droppedCount("trace_attribute")).isEqualTo(attributeDroppedBefore);
+    }
+
+    @Test
+    @DisplayName("gauge запаса партиций: покрытие в будущем даёт секунды от часов до coveredUntil")
+    void given_coverageAhead_when_gaugeRead_then_secondsBeyondNow() {
+        clock.setInstant(NOW_ENSURE);
+        maintainer.runOnce();
+
+        double expected = Duration.between(NOW_ENSURE, partitions.coveredUntil().orElseThrow())
+                .toSeconds();
+        assertThat(gaugeValue()).isEqualTo(expected).isPositive();
+    }
+
+    @Test
+    @DisplayName("gauge запаса партиций: исчерпанное покрытие прижимается к нулю, а не уходит в минус")
+    void given_exhaustedCoverage_when_gaugeRead_then_zero() {
+        Instant covered = partitions.coveredUntil().orElseThrow();
+        // часы за пределами любого покрытия: запас отрицательный, но публикуется ноль
+        clock.setInstant(covered.plus(Duration.ofDays(1)));
+
+        assertThat(gaugeValue()).isZero();
+    }
+
+    @Test
+    @DisplayName("gauge запаса партиций: без партиций запас нулевой, покрытие восстанавливается обслуживанием")
+    void given_noPartitions_when_gaugeRead_then_zero() {
+        for (String parent : List.of("span", "trace_attribute")) {
+            probe.partitions(parent)
+                    .forEach(partition -> probe.update("DROP TABLE IF EXISTS tc." + partition.name(), Map.of()));
+        }
+        probe.update("DELETE FROM tc.data_partition", Map.of());
+        try {
+            assertThat(gaugeValue()).isZero();
+        } finally {
+            // общая база: покрытие вокруг реального «сейчас» восстанавливается тем же обслуживанием
+            clock.reset();
+            maintainer.runOnce();
+        }
+    }
+
+    private double gaugeValue() {
+        return registry.get("tcs.partitions.ahead").gauge().value();
+    }
+
+    private double droppedCount(String table) {
+        Counter counter =
+                registry.find("tcs.partitions.dropped").tag("table", table).counter();
+        return counter == null ? 0.0 : counter.count();
     }
 }

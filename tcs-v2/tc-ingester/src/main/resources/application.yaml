@@ -5,6 +5,32 @@ spring:
     hikari:
       # каждое соединение TCS работает в UTC; опция JDBC URL не побеждает зону JVM по умолчанию
       connection-init-sql: SET TIME ZONE 'UTC'
+  kafka:
+    listener:
+      # потребителей на экземпляр — по числу партиций production-топика, чтобы партиции не простаивали
+      concurrency: 8
+    consumer:
+      group-id: tc-ingester
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
+      enable-auto-commit: false
+      auto-offset-reset: earliest
+      max-poll-records: 500
+      properties:
+        isolation.level: read_committed
+        max.poll.interval.ms: 300000
+        fetch.min.bytes: 1048576
+        fetch.max.wait.ms: 200
+    producer:
+      # мёртвая очередь: исходные ключ и байты без изменений
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
+management:
+  tracing:
+    export:
+      otlp:
+        # TCS не трассирует сам себя: иначе спаны ingester'а ушли бы обратно в его же топик
+        enabled: false
 tcs:
   ingest:
     topic: otlp-traces

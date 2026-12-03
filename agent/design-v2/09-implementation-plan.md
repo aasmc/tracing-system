@@ -280,8 +280,8 @@ Results and deviations are in §10.1. The spike was a throw-away Maven project o
 
 ### 6.1 Steps a, b
 
-- [ ] **4a-1** `IngesterKafkaConfiguration` (batch container, `AckMode.BATCH`, `DefaultErrorHandler` with exponential back-off), `OtlpRecordListener`, scheduler for `PartitionMaintainer`, start-up ordering (maintainer before the container).
-- [ ] **4b-1** `KafkaProbe` helpers for producing golden records with headers and reading committed offsets; `KafkaTopicsFixture` creates `otlp-traces` and `otlp-traces.dlq`.
+- [x] **4a-1** `IngesterKafkaConfiguration` (batch container, `AckMode.BATCH`, `DefaultErrorHandler` with exponential back-off), `OtlpRecordListener`, scheduler for `PartitionMaintainer`, start-up ordering (maintainer before the container).
+- [x] **4b-1** `KafkaProbe` helpers for producing golden records with headers and reading committed offsets; `KafkaTopicsFixture` creates `otlp-traces` and `otlp-traces.dlq`.
 
 ### 6.2 Step c — Tests (red)
 
@@ -298,7 +298,7 @@ Results and deviations are in §10.1. The spike was a throw-away Maven project o
 
 ### 6.3 Steps d, e
 
-- [ ] **4d-1** Implement. **4e-1** Gate incl. 10 flake-free CI runs of the M tests.
+- [x] **4d-1** Implement. **4e-1** Gate incl. 10 flake-free CI runs of the M tests.
 
 ---
 
@@ -489,3 +489,19 @@ Results and deviations are in §10.1. The spike was a throw-away Maven project o
 **Verification.** Orchestrator-run `mvn spotless:apply && mvn verify` in `tcs-v2`: **BUILD SUCCESS**, all 9 modules, 305 tests, zero failures/errors/skips, all JaCoCo gates green. Static scans found no raw JDBC, positional SQL, field injection, stale cursor model or lossy interval conversion outside the architecture-rule fixtures. The single-file knowledge base now has eight automatic visible-only looping JavaScript/SVG flows, reduced-motion and hidden/offscreen pausing, responsive navigation and explicit implemented/planned boundaries. Chromium checks passed at 1440 px and 390 px: autoplay and full loop, anchors, reduced motion, no console errors and no horizontal overflow.
 
 **Knowledge base.** `docs/knowledge-base/index.html` and `.agents/skills/tcs-knowledge-base/SKILL.md` are delivered in a separate commit whose footer identifies the review commit it reflects.
+
+
+### 10.7 Phase 4 (2026-12-03)
+
+**As built.**
+
+- **Messaging.** `IngesterKafkaConfiguration` uses Boot's container-factory configurer, batch listeners, `AckMode.BATCH`, production concurrency 8 and unlimited `DefaultErrorHandler` retries with exponential back-off. `OtlpRecordListener` commits database work before returning for offset acknowledgement; SQLSTATE 23514 triggers `PartitionMaintainer.ensureNow()` and retry. `KafkaDeadLetterPublisher` synchronously publishes original key/value plus reason, exception, source partition and source offset headers.
+- **Lifecycle/scheduling.** `StartupPartitionMaintenance` runs in SmartLifecycle phase 0, before the later-phase listener containers; failure aborts startup. `PartitionMaintenanceScheduler` uses fixed and initial delays equal to the maintenance interval because lifecycle owns the immediate run. Production wiring moved from test configuration to `IngesterConfiguration`; production self-OTLP export is disabled.
+- **Metrics.** `IngestMetrics` implements every ingest meter from 03 §3.11. Metrics have explicit **at-least-once processing semantics**: only successfully committed delivery attempts count, failed transactions count nothing, and an intentional replay counts another attempt although database writes remain idempotent. The listener records them after the transactional proxy commits. `PartitionMaintainer` exposes a live non-negative `tcs.partitions.ahead` gauge and exact per-table dropped counters; `countEndingBefore` runs in the same locked transaction as the drop, and counters increment after commit.
+- **Test infrastructure.** `KafkaProbe` produces records with headers and reads/resets offsets; `KafkaTopicsFixture` creates standard topics. The ingester test datasource defaults worker threads without an override to `tc_ingester`, so asynchronous listener/scheduler paths exercise production grants; independent probes remain superuser.
+
+**Tests and gates.** M-01…M-08 are 14 real integration tests covering rows-before-offsets, real DLQ and continuation, replay idempotence and metric semantics, PostgreSQL outage/recovery, missing-partition recovery, observer-proven startup ordering and failure-aborts-startup, actual scheduled create/drop with exact counters, and no self-tracing. Final 10/10 consecutive gate: every run had 14 M tests green. Orchestrator and acceptor full `mvn verify`: **BUILD SUCCESS**, all 9 modules, **327 tests**, zero failures/errors/skips, all JaCoCo gates green (tc-ingester 97.4 % line / 84.0 % branch).
+
+**Review addendum.** Independent review initially required seven corrections: concurrency 8, explicit replay-metric semantics, non-negative gauge, retry/DLQ duration validation, startup proof independent of 23514 recovery, asynchronous production roles and exact per-table/rollback counter assertions. Re-review required moving two plain tests into full-context ITs and using the real Kafka lifecycle phase. All were fixed; final independent verdict **APPROVE**, acceptance verdict **ACCEPT**. Reports: `agent/orchestration/reports/4-review.md`, `4-rereview.md`, `4-final-review.md`, `4-acceptance.md`, `4-flake-gate.md`.
+
+**Documentation.** 03 §3.4/§3.5/§3.10/§3.11 and 04 §6.5/§7.1/§7.5 reflect the actual wiring, post-commit metrics, lifecycle, count-before-drop mechanics and microsecond partition names. Knowledge base updated separately after acceptance.

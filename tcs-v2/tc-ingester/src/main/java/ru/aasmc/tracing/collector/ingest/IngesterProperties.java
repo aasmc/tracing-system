@@ -57,6 +57,21 @@ public record IngesterProperties(Ingest ingest, Indexing indexing, Retention ret
             Objects.requireNonNull(deadLetterSendTimeout, "deadLetterSendTimeout");
             Objects.requireNonNull(retryMaxInterval, "retryMaxInterval");
             Objects.requireNonNull(futureTimestampTolerance, "futureTimestampTolerance");
+            if (deadLetterSendTimeout.isZero()
+                    || deadLetterSendTimeout.isNegative()
+                    || retryMaxInterval.isZero()
+                    || retryMaxInterval.isNegative()) {
+                throw new IllegalArgumentException("ingest durations must be positive");
+            }
+            // оба значения уходят в Kafka/BackOff в миллисекундах: меньшая положительная настройка стала бы
+            // нулём — немедленным отказом публикации мёртвой записи и горячим циклом повторов пакета
+            if (deadLetterSendTimeout.toMillis() < 1) {
+                throw new IllegalArgumentException(
+                        "deadLetterSendTimeout must be at least 1 ms, got " + deadLetterSendTimeout);
+            }
+            if (retryMaxInterval.toMillis() < 1) {
+                throw new IllegalArgumentException("retryMaxInterval must be at least 1 ms, got " + retryMaxInterval);
+            }
         }
     }
 

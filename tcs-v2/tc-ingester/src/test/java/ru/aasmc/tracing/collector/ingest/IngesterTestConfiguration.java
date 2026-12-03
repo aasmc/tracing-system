@@ -2,16 +2,17 @@ package ru.aasmc.tracing.collector.ingest;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
-import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import java.util.Optional;
 import javax.sql.DataSource;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
-import org.springframework.transaction.PlatformTransactionManager;
-import ru.aasmc.tracing.collector.ingest.decode.OtlpRecordDecoder;
-import ru.aasmc.tracing.collector.ingest.partition.PartitionMaintainer;
-import ru.aasmc.tracing.collector.ingest.write.IngestBatchBuilder;
-import ru.aasmc.tracing.collector.ingest.write.ResourceWriteCache;
+import ru.aasmc.tracing.collector.persistence.IngestBatch;
 import ru.aasmc.tracing.collector.persistence.JdbcPartitionRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcSpanBatchWriter;
 import ru.aasmc.tracing.collector.persistence.PartitionRepository;
@@ -21,10 +22,13 @@ import ru.aasmc.tracing.testinfra.RoleSwitchingDataSource;
 import ru.aasmc.tracing.testinfra.TcContainers;
 
 /**
- * Бины тестового контекста ingester'а. Datasource входит под суперпользователем контейнера и принимает роль
- * {@code TestRoles} на каждой выдаче соединения; адаптеры персистентности объявлены здесь, потому что их пакет
- * вне сканирования приложения. Сервисы собираются здесь из своих классов — боевую сборку подключает
- * конфигурация консьюмера, и тогда этот класс уходит.
+ * Тестовые двойники контекста ingester'а: вся боевая сборка приходит из {@link IngesterConfiguration} и
+ * {@code IngesterKafkaConfiguration}. Здесь остаются только datasource под ролями {@code TestRoles} (вход под
+ * суперпользователем контейнера, {@code SET ROLE} на каждой выдаче; без явной роли поток получает боевую
+ * {@code tc_ingester} — так фоновые потоки слушателя и планировщика работают как в production) и записывающая
+ * замена мёртвой очереди — она {@code @Primary}, поэтому сервис приёма получает её вместо Kafka-реализации.
+ * Декораторы писателя и репозитория прозрачно делегируют и лишь записывают роль асинхронного потока в
+ * {@link AsyncRoleProbe}.
  */
 @TestConfiguration(proxyBeanMethods = false)
 class IngesterTestConfiguration {
@@ -39,75 +43,80 @@ class IngesterTestConfiguration {
         config.setPoolName("tc-ingester-it");
         // каждое соединение TCS работает в UTC; опция JDBC URL не побеждает зону JVM по умолчанию
         config.setConnectionInitSql("SET TIME ZONE 'UTC'");
-        return new RoleSwitchingDataSource(new HikariDataSource(config));
+        return new RoleSwitchingDataSource(new HikariDataSource(config), "tc_ingester");
     }
 
+    /**
+     * Записывающая замена мёртвой очереди; тесты реальной Kafka-публикации выключают её свойством
+     * {@code tc.test.recording-dlq=false} — тогда сервис получает боевой {@code KafkaDeadLetterPublisher}.
+     */
     @Bean
-    SpanBatchWriter spanBatchWriter(NamedParameterJdbcTemplate jdbc) {
-        return new JdbcSpanBatchWriter(jdbc);
-    }
-
-    @Bean
-    PartitionRepository partitionRepository(NamedParameterJdbcTemplate jdbc) {
-        return new JdbcPartitionRepository(jdbc);
-    }
-
-    @Bean
-    OtlpRecordDecoder otlpRecordDecoder() {
-        return new OtlpRecordDecoder();
-    }
-
-    @Bean
-    IngestBatchBuilder ingestBatchBuilder(IngesterProperties properties) {
-        return new IngestBatchBuilder(
-                properties.indexing().maxValueLength(), properties.indexing().maxValuesPerSpan());
-    }
-
-    @Bean
-    ResourceWriteCache resourceWriteCache(IngesterProperties properties, Clock clock) {
-        return new ResourceWriteCache(
-                properties.retention().resourceRefreshInterval(),
-                properties.retention().window(),
-                clock);
-    }
-
-    @Bean
+    @Primary
+    @ConditionalOnProperty(name = "tc.test.recording-dlq", havingValue = "true", matchIfMissing = true)
     RecordingDeadLetterPublisher deadLetterPublisher() {
         return new RecordingDeadLetterPublisher();
     }
 
     @Bean
-    IngestService ingestService(
-            OtlpRecordDecoder decoder,
-            IngestBatchBuilder batchBuilder,
-            SpanBatchWriter writer,
-            ResourceWriteCache resourceCache,
-            RecordingDeadLetterPublisher deadLetters,
-            IngesterProperties properties,
-            Clock clock) {
-        return new IngestService(
-                decoder,
-                batchBuilder,
-                writer,
-                resourceCache,
-                deadLetters,
-                properties.retentionWindow(),
-                properties.indexing().additionalKeys(),
-                clock);
+    AsyncRoleProbe asyncRoleProbe() {
+        return new AsyncRoleProbe();
     }
 
+    /** Писатель спанов с наблюдением роли: вызывается на потоке слушателя Kafka внутри транзакции приёма. */
     @Bean
-    PartitionMaintainer partitionMaintainer(
-            PartitionRepository partitions,
-            IngesterProperties properties,
-            Clock clock,
-            PlatformTransactionManager transactionManager) {
-        return new PartitionMaintainer(
-                partitions,
-                properties.retentionWindow(),
-                properties.retention().dropLockTimeout(),
-                properties.retention().resourceRefreshInterval(),
-                clock,
-                transactionManager);
+    @Primary
+    SpanBatchWriter roleObservingSpanBatchWriter(
+            JdbcSpanBatchWriter delegate, NamedParameterJdbcTemplate jdbc, AsyncRoleProbe probe) {
+        return new SpanBatchWriter() {
+            @Override
+            public void write(IngestBatch batch) {
+                probe.recordCurrent(jdbc);
+                delegate.write(batch);
+            }
+        };
+    }
+
+    /** Репозиторий партиций с наблюдением роли: {@code tryLock} вызывается на потоке планировщика. */
+    @Bean
+    @Primary
+    PartitionRepository roleObservingPartitionRepository(
+            JdbcPartitionRepository delegate, NamedParameterJdbcTemplate jdbc, AsyncRoleProbe probe) {
+        return new PartitionRepository() {
+            @Override
+            public boolean tryLock() {
+                probe.recordCurrent(jdbc);
+                return delegate.tryLock();
+            }
+
+            @Override
+            public int ensure(Instant from, Instant until, Duration width) {
+                return delegate.ensure(from, until, width);
+            }
+
+            @Override
+            public int dropEndingBefore(Instant bound, Duration lockTimeout) {
+                return delegate.dropEndingBefore(bound, lockTimeout);
+            }
+
+            @Override
+            public Map<String, Integer> countEndingBefore(Instant bound) {
+                return delegate.countEndingBefore(bound);
+            }
+
+            @Override
+            public int deleteResourcesLastSeenBefore(Instant bound) {
+                return delegate.deleteResourcesLastSeenBefore(bound);
+            }
+
+            @Override
+            public void analyzeTables() {
+                delegate.analyzeTables();
+            }
+
+            @Override
+            public Optional<Instant> coveredUntil() {
+                return delegate.coveredUntil();
+            }
+        };
     }
 }

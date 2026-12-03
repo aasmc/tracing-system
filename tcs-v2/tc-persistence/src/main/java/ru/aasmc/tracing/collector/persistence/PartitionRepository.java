@@ -2,6 +2,7 @@ package ru.aasmc.tracing.collector.persistence;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -69,6 +70,22 @@ public interface PartitionRepository {
      *     пробует снова
      */
     int dropEndingBefore(Instant bound, Duration lockTimeout);
+
+    /**
+     * Число партиций каждой родительской таблицы с верхней границей не позже {@code bound} — ровно то, что
+     * удалит {@link #dropEndingBefore} с той же границей.
+     *
+     * <p>Вызывать в той же транзакции непосредственно перед удалением: реестр партиций меняют только функции
+     * обслуживания под advisory-блокировкой, поэтому между подсчётом и удалением он не изменится, и карта
+     * совпадёт с фактически удалённым. Нужна для метрики удалённых партиций в разрезе таблиц — сама функция
+     * удаления возвращает лишь общее число.
+     *
+     * @param bound граница удаления, та же, что будет передана в {@link #dropEndingBefore}
+     * @return по имени родительской таблицы ({@code span}, {@code trace_attribute}) — число подлежащих удалению
+     *     партиций; пустая карта, если удалять нечего
+     * @throws org.springframework.dao.DataAccessException при любой ошибке базы
+     */
+    Map<String, Integer> countEndingBefore(Instant bound);
 
     /**
      * Удаляет ресурсы, последний раз виденные раньше {@code bound}.

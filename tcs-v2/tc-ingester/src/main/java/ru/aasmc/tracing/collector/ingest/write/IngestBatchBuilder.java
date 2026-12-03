@@ -73,12 +73,14 @@ public final class IngestBatchBuilder {
      * Строит пакет записи.
      *
      * @param records принятые записи пакета опроса, каждая со своим временем приёма и поисковыми ключами
-     * @return пакет для записи; может быть пустым, если записей не было или они не несли спанов
+     * @return построенный пакет и число поисковых значений, отброшенных по длине; пакет может быть пустым,
+     *     если записей не было или они не несли спанов
      */
-    public IngestBatch build(List<StampedRecord> records) {
+    public BuiltBatch build(List<StampedRecord> records) {
         Map<Long, ResourceRow> resources = new LinkedHashMap<>();
         Map<SpanKey, SpanRow> spans = new LinkedHashMap<>();
         List<AttributeRow> attributeRows = new ArrayList<>();
+        int tooLongValues = 0;
         for (StampedRecord stamped : records) {
             for (DecodedResourceSpans resourceSpans : stamped.record().resourceSpans()) {
                 long resourceHash = ResourceHash.of(
@@ -94,12 +96,33 @@ public final class IngestBatchBuilder {
                             continue;
                         }
                         spans.put(key, spanRow(span, scopeSpans.scope(), serviceName, resourceHash, stamped));
-                        attributeRows.addAll(attributeRows(span, stamped));
+                        IndexedRows indexed = attributeRows(span, stamped);
+                        attributeRows.addAll(indexed.rows());
+                        tooLongValues += indexed.tooLong();
                     }
                 }
             }
         }
-        return new IngestBatch(List.copyOf(resources.values()), List.copyOf(spans.values()), attributeRows);
+        return new BuiltBatch(
+                new IngestBatch(List.copyOf(resources.values()), List.copyOf(spans.values()), attributeRows),
+                tooLongValues);
+    }
+
+    /**
+     * Построенный пакет вместе с побочным итогом индексации: значения атрибутов, не попавшие в индекс из-за
+     * предела длины, иначе не наблюдаемы — вызывающий считает их в метрике.
+     *
+     * @param batch пакет для записи
+     * @param tooLongValues число поисковых форм, отброшенных по длине
+     */
+    public record BuiltBatch(IngestBatch batch, int tooLongValues) {
+
+        public BuiltBatch {
+            Objects.requireNonNull(batch, "batch");
+            if (tooLongValues < 0) {
+                throw new IllegalArgumentException("tooLongValues must not be negative");
+            }
+        }
     }
 
     private static void accumulateResource(
@@ -140,16 +163,18 @@ public final class IngestBatchBuilder {
                 span.links().isEmpty() ? null : OtlpJson.links(span.links()));
     }
 
-    private List<AttributeRow> attributeRows(Span span, StampedRecord stamped) {
+    private IndexedRows attributeRows(Span span, StampedRecord stamped) {
         List<AttributeRow> rows = new ArrayList<>();
+        int tooLong = 0;
         for (Map.Entry<String, AttributeValue> attribute :
                 span.attributes().values().entrySet()) {
             if (!stamped.searchableKeys().contains(attribute.getKey())) {
                 continue;
             }
+            tooLong += IndexedValues.tooLong(attribute.getValue(), maxValueLength);
             for (String form : IndexedValues.of(attribute.getValue(), maxValueLength)) {
                 if (rows.size() >= maxValuesPerSpan) {
-                    return rows;
+                    return new IndexedRows(rows, tooLong);
                 }
                 rows.add(new AttributeRow(
                         stamped.receivedAt(),
@@ -160,8 +185,11 @@ public final class IngestBatchBuilder {
                         form));
             }
         }
-        return rows;
+        return new IndexedRows(rows, tooLong);
     }
+
+    /** Строки индекса одного спана и число его поисковых форм, отброшенных по длине. */
+    private record IndexedRows(List<AttributeRow> rows, int tooLong) {}
 
     private record SpanKey(SpanId spanId, TraceId traceId, Instant receivedAt) {
 

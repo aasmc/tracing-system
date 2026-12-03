@@ -3,6 +3,7 @@ package ru.aasmc.tracing.collector.persistence;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -27,6 +28,10 @@ public class JdbcPartitionRepository implements PartitionRepository {
             "SELECT tc.drop_partitions_ending_before(:bound, make_interval(secs => :lockTimeoutSeconds))";
     private static final String DELETE_RESOURCES = "SELECT tc.delete_resources_last_seen_before(:bound)";
     private static final String ANALYZE = "SELECT tc.analyze_data_tables()";
+
+    /** Партиции, подлежащие удалению с той же границей, в разрезе родительских таблиц. */
+    private static final String COUNT_ENDING_BEFORE =
+            "SELECT parent_table, count(*) FROM tc.data_partition WHERE upper_bound <= :bound GROUP BY parent_table";
 
     /** Момент, до которого покрыты обе таблицы: меньший из максимумов по каждой родительской таблице. */
     private static final String COVERED_UNTIL =
@@ -68,6 +73,17 @@ public class JdbcPartitionRepository implements PartitionRepository {
                         Map.of("bound", Timestamp.from(bound), "lockTimeoutSeconds", seconds(lockTimeout)),
                         Integer.class),
                 "drop_partitions_ending_before returned no row");
+    }
+
+    @Override
+    public Map<String, Integer> countEndingBefore(Instant bound) {
+        return jdbc.query(COUNT_ENDING_BEFORE, Map.of("bound", Timestamp.from(bound)), resultSet -> {
+            Map<String, Integer> counts = new LinkedHashMap<>();
+            while (resultSet.next()) {
+                counts.put(resultSet.getString(1), resultSet.getInt(2));
+            }
+            return counts;
+        });
     }
 
     @Override

@@ -10,10 +10,14 @@ import java.util.List;
 import java.util.Map;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.header.Header;
+import org.jspecify.annotations.Nullable;
 import org.springframework.transaction.annotation.Transactional;
 import ru.aasmc.tracing.collector.domain.attribute.SearchableKeys;
 import ru.aasmc.tracing.collector.domain.retention.RetentionWindow;
+import ru.aasmc.tracing.collector.domain.trace.Span;
 import ru.aasmc.tracing.collector.ingest.decode.DecodedRecord;
+import ru.aasmc.tracing.collector.ingest.decode.DecodedResourceSpans;
+import ru.aasmc.tracing.collector.ingest.decode.DecodedScopeSpans;
 import ru.aasmc.tracing.collector.ingest.decode.OtlpRecordDecoder;
 import ru.aasmc.tracing.collector.ingest.decode.RejectionReason;
 import ru.aasmc.tracing.collector.ingest.kafka.DeadLetterPublisher;
@@ -27,16 +31,18 @@ import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
  * Обрабатывает один пакет опроса Kafka в одной транзакции базы; смещения консьюмер фиксирует после её коммита.
  *
  * <p>Судьба каждой записи решается по её метке (времени приёма) до разбора: запись старше окна хранения
- * пропускается и считается в метриках (её смещение всё равно фиксируется — догонять её некуда, партиции уже
- * удалены); запись дальше допуска в будущем уходит в мёртвую очередь с причиной {@code FUTURE_TIMESTAMP}.
- * Остальные записи разбираются: отклонённые — в мёртвую очередь с причиной, принятые — в пакет записи. Поисковые
- * ключи каждой записи — объединение заголовков {@code tcs-searchable-attribute} и настроенных дополнительных
- * ключей.
+ * пропускается (её смещение всё равно фиксируется — догонять её некуда, партиции уже удалены); запись дальше
+ * допуска в будущем уходит в мёртвую очередь с причиной {@code FUTURE_TIMESTAMP}. Остальные записи разбираются:
+ * отклонённые — в мёртвую очередь с причиной, принятые — в пакет записи. Поисковые ключи каждой записи —
+ * объединение заголовков {@code tcs-searchable-attribute} и настроенных дополнительных ключей.
  *
  * <p>Пакет пишется одной транзакцией; ресурсы, свежие в {@link ResourceWriteCache}, из upsert'а исключаются, а
  * записанные хеши попадают в кеш только после коммита. Любой сбой — недоступная база, недоступная мёртвая
  * очередь — откатывает пакет целиком, и консьюмер повторяет его: ничего не теряется и не задваивается, потому
  * что запись идемпотентна.
+ *
+ * <p>Метод не трогает метрики: итог возвращается {@link IngestResult} через прокси транзакции, и счётчики
+ * записывает слушатель уже после коммита — иначе повтор пакета после сбоя коммита задваивал бы их.
  */
 public class IngestService {
 
@@ -75,13 +81,14 @@ public class IngestService {
      * Обрабатывает пакет опроса.
      *
      * @param records записи пакета в порядке опроса
-     * @return итог обработки для метрик
+     * @return итог обработки; вызывающий записывает по нему метрики после коммита транзакции
      */
     @Transactional
     public IngestResult ingest(List<ConsumerRecord<String, byte[]>> records) {
         Instant now = clock.instant();
         int expired = 0;
         int deadLettered = 0;
+        int keyMismatches = 0;
         List<IngestBatchBuilder.StampedRecord> accepted = new ArrayList<>(records.size());
         for (ConsumerRecord<String, byte[]> record : records) {
             if (record.timestamp() == ConsumerRecord.NO_TIMESTAMP) {
@@ -100,18 +107,42 @@ public class IngestService {
                 continue;
             }
             switch (decoder.decode(record.value())) {
-                case DecodedRecord.Accepted decoded ->
+                case DecodedRecord.Accepted decoded -> {
+                    if (keyMismatch(decoded, record.key())) {
+                        keyMismatches++;
+                    }
                     accepted.add(new IngestBatchBuilder.StampedRecord(decoded, receivedAt, searchableKeys(record)));
+                }
                 case DecodedRecord.Rejected rejected -> {
                     deadLetters.publish(record, rejected.reason(), rejected.detail());
                     deadLettered++;
                 }
             }
         }
-        IngestBatch batch = withoutFreshResources(batchBuilder.build(accepted));
+        IngestBatchBuilder.BuiltBatch built = batchBuilder.build(accepted);
+        IngestBatch batch = withoutFreshResources(built.batch());
         writer.write(batch);
         recordWrittenResources(batch);
-        return IngestResult.of(records.size(), batch, expired, deadLettered);
+        return IngestResult.of(records.size(), batch, expired, deadLettered, keyMismatches, built.tooLongValues());
+    }
+
+    /**
+     * Ключ записи продюсер ставит равным идентификатору трейса полезной нагрузки. Ключу не доверяют:
+     * идентификаторы берутся из payload, а расхождение лишь считается. Запись без спанов расхождения не даёт.
+     */
+    private static boolean keyMismatch(DecodedRecord.Accepted record, @Nullable String key) {
+        boolean hasSpans = false;
+        for (DecodedResourceSpans resourceSpans : record.resourceSpans()) {
+            for (DecodedScopeSpans scopeSpans : resourceSpans.scopes()) {
+                for (Span span : scopeSpans.spans()) {
+                    hasSpans = true;
+                    if (key != null && span.traceId().toHex().equals(key)) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return hasSpans;
     }
 
     private SearchableKeys searchableKeys(ConsumerRecord<String, byte[]> record) {

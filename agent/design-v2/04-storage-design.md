@@ -426,7 +426,7 @@ ON CONFLICT DO NOTHING;
 
 - A replayed record has the same `received_at` (Kafka timestamp), trace id and span id, so `span_uk` and `trace_attribute_uk` conflict and nothing is inserted.
 - `resource` is an upsert with a monotonic `last_seen_at`.
-- There are no counters or derived rows (no `trace_summary`, 02 ADR-04), so nothing can be double-counted.
+- There are no database-maintained counters or derived rows (no `trace_summary`, 02 ADR-04), so replay cannot double-write them. Processing metrics live outside the database and deliberately count committed delivery attempts (03 §3.11).
 
 ---
 
@@ -435,7 +435,7 @@ ON CONFLICT DO NOTHING;
 ### 7.1 Bounds and names
 
 - Width `w` = `tcs.retention.partition-width` (default 10 min); bounds are aligned with `date_bin(w, t, '2000-01-01 UTC')`.
-- Names: `span_p20261128t101000`, `trace_attribute_p20261128t101000` (lower bound, UTC).
+- Names: `span_p20261128t101000000000`, `trace_attribute_p20261128t101000000000` (lower bound, UTC, including six microsecond digits).
 - After a width change, ranges already covered keep their partitions and bounds until they are dropped; new partitions use the new width and are cut short where they would overlap an existing partition.
 - A partition table dropped by hand is detected (`to_regclass` is `NULL`), its bookkeeping row is removed, and its range is created again on the next call (M-05).
 
@@ -475,6 +475,8 @@ Partitions are insert-only and dropped within ≈ 70 min, so autovacuum is disab
 - An open insert transaction also blocks the drop (`ROW EXCLUSIVE` conflicts with `ACCESS EXCLUSIVE`); ingester batches are short, so the drop normally gets the lock within the timeout.
 - Query statements are bounded by `statement_timeout` (5 s).
 - `DETACH PARTITION … CONCURRENTLY` would avoid the parent lock but cannot run inside a function or transaction block; it is the fallback if lock waits show up in the benchmark, at the cost of running maintenance as the owner role outside a transaction.
+
+**Deviation (Phase 4 metrics).** The SQL drop function returns one grand total, but `tcs.partitions.dropped` is tagged by table. `PartitionRepository.countEndingBefore(bound)` therefore counts candidates per parent in the same advisory-locked transaction immediately before `dropEndingBefore`; the maintainer increments each tagged counter only after that transaction commits. The live `tcs.partitions.ahead` gauge uses `coveredUntil()` and clamps exhausted/missing/error coverage to zero.
 
 ### 7.6 pg_partman as an alternative
 

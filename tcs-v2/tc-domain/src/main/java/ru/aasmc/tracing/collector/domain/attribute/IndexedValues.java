@@ -37,12 +37,29 @@ public final class IndexedValues {
      * @return формы, возможно пустой список
      */
     public static List<String> of(AttributeValue value, int maxLength) {
-        List<AttributeValue> scalars =
-                value instanceof ArrayValue(List<AttributeValue> elements) ? elements : List.of(value);
-        return scalars.stream()
+        return scalars(value).stream()
                 .flatMap(scalar -> scalarForm(scalar).stream())
                 .filter(form -> form.codePointCount(0, form.length()) <= maxLength)
                 .toList();
+    }
+
+    /**
+     * Число форм значения, которые {@link #of} отбросит из-за превышения {@code maxLength}: такие значения
+     * точным поиском не находятся, но вызывающий может захотеть посчитать их отдельно.
+     *
+     * @param value значение атрибута
+     * @param maxLength самая длинная сохраняемая форма в символах (кодовых точках Unicode)
+     * @return число отброшенных по длине форм, возможно ноль
+     */
+    public static int tooLong(AttributeValue value, int maxLength) {
+        return (int) scalars(value).stream()
+                .flatMap(scalar -> scalarForm(scalar).stream())
+                .filter(form -> form.codePointCount(0, form.length()) > maxLength)
+                .count();
+    }
+
+    private static List<AttributeValue> scalars(AttributeValue value) {
+        return value instanceof ArrayValue(List<AttributeValue> elements) ? elements : List.of(value);
     }
 
     /** Форма скаляра; пусто для массива, карты, байтов или пустого значения. */

@@ -58,8 +58,9 @@ class IngestBatchBuilderIT {
                 .build();
         DecodedRecord.Accepted accepted = accepted(RESOURCE_BYTES, null, resourceAttributes("svc-a"), span);
 
-        IngestBatch batch =
-                builder.build(List.of(stamped(accepted, T1, SearchableKeys.of(List.of("h.key"), List.of("cfg.key")))));
+        IngestBatch batch = builder.build(
+                        List.of(stamped(accepted, T1, SearchableKeys.of(List.of("h.key"), List.of("cfg.key")))))
+                .batch();
 
         assertThat(batch.attributes())
                 .extracting(row -> row.key() + "=" + row.value())
@@ -87,14 +88,17 @@ class IngestBatchBuilderIT {
                 .build();
         DecodedRecord.Accepted accepted = accepted(RESOURCE_BYTES, null, resourceAttributes("svc-a"), span);
 
-        IngestBatch batch =
+        IngestBatchBuilder.BuiltBatch built =
                 small.build(List.of(stamped(accepted, T1, SearchableKeys.of(List.of("k", "k2"), List.of()))));
+        IngestBatch batch = built.batch();
 
         assertThat(batch.attributes()).hasSize(2);
         assertThat(batch.attributes())
                 .allSatisfy(row -> assertThat(row.value().length()).isLessThanOrEqualTo(3));
         assertThat(batch.attributes())
                 .allSatisfy(row -> assertThat(List.of("ab", "c", "zz")).contains(row.value()));
+        // "abcd" длиннее предела 3: форма не проиндексирована и посчитана как слишком длинная
+        assertThat(built.tooLongValues()).isEqualTo(1);
     }
 
     @Test
@@ -116,8 +120,9 @@ class IngestBatchBuilderIT {
                         .build());
 
         IngestBatch batch = builder.build(List.of(
-                stamped(withName, T1, SearchableKeys.of(List.of(), List.of())),
-                stamped(withoutName, T1, SearchableKeys.of(List.of(), List.of()))));
+                        stamped(withName, T1, SearchableKeys.of(List.of(), List.of())),
+                        stamped(withoutName, T1, SearchableKeys.of(List.of(), List.of()))))
+                .batch();
 
         assertThat(batch.resources()).hasSize(2);
         assertThat(batch.resources()).anySatisfy(row -> {
@@ -146,9 +151,10 @@ class IngestBatchBuilderIT {
         SearchableKeys noKeys = SearchableKeys.of(List.of(), List.of());
 
         IngestBatch batch = builder.build(List.of(
-                stamped(accepted(RESOURCE_BYTES, null, resourceAttributes("svc-a"), spanA), T1, noKeys),
-                stamped(accepted(RESOURCE_BYTES, null, resourceAttributes("svc-a"), spanA), T1, noKeys),
-                stamped(accepted(RESOURCE_BYTES, null, resourceAttributes("svc-a"), spanC), T2, noKeys)));
+                        stamped(accepted(RESOURCE_BYTES, null, resourceAttributes("svc-a"), spanA), T1, noKeys),
+                        stamped(accepted(RESOURCE_BYTES, null, resourceAttributes("svc-a"), spanA), T1, noKeys),
+                        stamped(accepted(RESOURCE_BYTES, null, resourceAttributes("svc-a"), spanC), T2, noKeys)))
+                .batch();
 
         assertThat(batch.spans()).hasSize(2);
         assertThat(batch.resources()).hasSize(1);
@@ -166,9 +172,10 @@ class IngestBatchBuilderIT {
                 .build();
 
         IngestBatch batch = builder.build(List.of(stamped(
-                accepted(RESOURCE_BYTES, null, resourceAttributes("svc-a"), span),
-                T1,
-                SearchableKeys.of(List.of(), List.of()))));
+                        accepted(RESOURCE_BYTES, null, resourceAttributes("svc-a"), span),
+                        T1,
+                        SearchableKeys.of(List.of(), List.of()))))
+                .batch();
 
         assertThat(batch.spans().getFirst().startTime()).isEqualTo(Instant.parse("2026-11-28T09:15:00.123456Z"));
         assertThat(batch.spans().getFirst().durationNanos()).isEqualTo(1500L);
@@ -203,7 +210,8 @@ class IngestBatchBuilderIT {
                                 "scope", "1.2", attributes().put("sk", "sv").build()),
                         List.of(child))))));
 
-        IngestBatch batch = builder.build(List.of(stamped(accepted, T1, SearchableKeys.of(List.of(), List.of()))));
+        IngestBatch batch = builder.build(List.of(stamped(accepted, T1, SearchableKeys.of(List.of(), List.of()))))
+                .batch();
 
         ru.aasmc.tracing.collector.persistence.SpanRow row = batch.spans().getFirst();
         assertThat(row.parentSpanId())

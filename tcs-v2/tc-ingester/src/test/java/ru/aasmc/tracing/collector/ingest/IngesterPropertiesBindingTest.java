@@ -58,6 +58,34 @@ class IngesterPropertiesBindingTest {
                 .run(context -> assertThat(context).hasNotFailed());
     }
 
+    @Test
+    @DisplayName("таймаут мёртвой очереди: ноль, отрицательное и субмиллисекундное значения роняют старт")
+    void given_invalidDeadLetterSendTimeout_when_bound_then_contextFails() {
+        runner.withPropertyValues(with("tcs.ingest.dead-letter-send-timeout=0s"))
+                .run(context -> assertThat(context).hasFailed());
+        runner.withPropertyValues(with("tcs.ingest.dead-letter-send-timeout=-1s"))
+                .run(context -> assertThat(context).hasFailed());
+        // меньше миллисекунды — публикация отказывала бы немедленно
+        runner.withPropertyValues(with("tcs.ingest.dead-letter-send-timeout=500us"))
+                .run(context -> assertThat(context).hasFailed());
+        runner.withPropertyValues(with("tcs.ingest.dead-letter-send-timeout=1ms"))
+                .run(context -> assertThat(context).hasNotFailed());
+    }
+
+    @Test
+    @DisplayName("пауза повторов: ноль, отрицательное и субмиллисекундное значения роняют старт")
+    void given_invalidRetryMaxInterval_when_bound_then_contextFails() {
+        runner.withPropertyValues(with("tcs.ingest.retry-max-interval=0s"))
+                .run(context -> assertThat(context).hasFailed());
+        runner.withPropertyValues(with("tcs.ingest.retry-max-interval=-1s"))
+                .run(context -> assertThat(context).hasFailed());
+        // меньше миллисекунды — горячий бесконечный цикл повторов
+        runner.withPropertyValues(with("tcs.ingest.retry-max-interval=500us"))
+                .run(context -> assertThat(context).hasFailed());
+        runner.withPropertyValues(with("tcs.ingest.retry-max-interval=1ms"))
+                .run(context -> assertThat(context).hasNotFailed());
+    }
+
     private static String[] with(String override) {
         String[] values = new String[VALID.length];
         String key = override.substring(0, override.indexOf('='));

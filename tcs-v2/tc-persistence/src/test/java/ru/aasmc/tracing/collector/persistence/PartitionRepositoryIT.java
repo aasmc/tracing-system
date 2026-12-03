@@ -202,6 +202,28 @@ class PartitionRepositoryIT {
     }
 
     @Test
+    @DisplayName("countEndingBefore считает партиции под удаление в разрезе таблиц ровно так, как их удалит drop")
+    void given_partitionsAroundTheBound_when_counted_then_matchesWhatDropRemoves() {
+        Instant month = Instant.parse("2020-03-01T00:00:00Z");
+        Instant bound = month.plus(Duration.ofMinutes(20));
+        // в общей базе могут оставаться партиции других тестов с границей не позже bound — считаем дельту
+        Map<String, Integer> beforeEnsure = partitions.countEndingBefore(bound);
+        testPartitions().ensure(month, month.plus(Duration.ofMinutes(30)), WIDTH);
+
+        Map<String, Integer> beforeDrop = partitions.countEndingBefore(bound);
+
+        assertThat(beforeDrop.getOrDefault("span", 0) - beforeEnsure.getOrDefault("span", 0))
+                .isEqualTo(2);
+        assertThat(beforeDrop.getOrDefault("trace_attribute", 0) - beforeEnsure.getOrDefault("trace_attribute", 0))
+                .isEqualTo(2);
+        int dropped = partitions.dropEndingBefore(bound, Duration.ofSeconds(5));
+        assertThat(dropped)
+                .isEqualTo(
+                        beforeDrop.values().stream().mapToInt(Integer::intValue).sum());
+        assertThat(partitions.countEndingBefore(bound)).isEmpty();
+    }
+
+    @Test
     @DisplayName("dropEndingBefore сдаётся с 55P03 по таймауту блокировки, когда родитель заблокирован")
     void given_parentLocked_when_drop_then_lockTimeoutError() throws Exception {
         Instant month = Instant.parse("2020-02-01T00:00:00Z");

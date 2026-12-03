@@ -1,0 +1,119 @@
+package ru.aasmc.tracing.collector.ingest;
+
+import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Clock;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.transaction.PlatformTransactionManager;
+import ru.aasmc.tracing.collector.ingest.decode.OtlpRecordDecoder;
+import ru.aasmc.tracing.collector.ingest.kafka.DeadLetterPublisher;
+import ru.aasmc.tracing.collector.ingest.kafka.KafkaDeadLetterPublisher;
+import ru.aasmc.tracing.collector.ingest.partition.PartitionMaintainer;
+import ru.aasmc.tracing.collector.ingest.partition.PartitionMaintenanceScheduler;
+import ru.aasmc.tracing.collector.ingest.partition.StartupPartitionMaintenance;
+import ru.aasmc.tracing.collector.ingest.write.IngestBatchBuilder;
+import ru.aasmc.tracing.collector.ingest.write.ResourceWriteCache;
+import ru.aasmc.tracing.collector.persistence.JdbcPartitionRepository;
+import ru.aasmc.tracing.collector.persistence.JdbcSpanBatchWriter;
+import ru.aasmc.tracing.collector.persistence.PartitionRepository;
+import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
+
+/**
+ * Боевая сборка ingester'а: декодер, построитель пакетов, кеш ресурсов, сервис приёма, мёртвая очередь и
+ * обслуживание партиций. Адаптеры персистентности регистрируются явно ({@code @Import}), а не сканированием их
+ * пакета: на тестовом classpath рядом лежит тестовый модуль персистентности со своим приложением, и сканирование
+ * подхватило бы его. Kafka-часть — в {@code IngesterKafkaConfiguration}.
+ */
+@Configuration(proxyBeanMethods = false)
+@EnableScheduling
+@Import({JdbcSpanBatchWriter.class, JdbcPartitionRepository.class})
+public class IngesterConfiguration {
+
+    @Bean
+    Clock clock() {
+        return Clock.systemUTC();
+    }
+
+    @Bean
+    OtlpRecordDecoder otlpRecordDecoder() {
+        return new OtlpRecordDecoder();
+    }
+
+    @Bean
+    IngestBatchBuilder ingestBatchBuilder(IngesterProperties properties) {
+        return new IngestBatchBuilder(
+                properties.indexing().maxValueLength(), properties.indexing().maxValuesPerSpan());
+    }
+
+    @Bean
+    ResourceWriteCache resourceWriteCache(IngesterProperties properties, Clock clock) {
+        return new ResourceWriteCache(
+                properties.retention().resourceRefreshInterval(),
+                properties.retention().window(),
+                clock);
+    }
+
+    @Bean
+    KafkaDeadLetterPublisher kafkaDeadLetterPublisher(
+            KafkaTemplate<String, byte[]> kafkaTemplate, IngesterProperties properties) {
+        return new KafkaDeadLetterPublisher(
+                kafkaTemplate,
+                properties.ingest().deadLetterTopic(),
+                properties.ingest().deadLetterSendTimeout());
+    }
+
+    @Bean
+    IngestService ingestService(
+            OtlpRecordDecoder decoder,
+            IngestBatchBuilder batchBuilder,
+            SpanBatchWriter writer,
+            ResourceWriteCache resourceCache,
+            DeadLetterPublisher deadLetters,
+            IngesterProperties properties,
+            Clock clock) {
+        return new IngestService(
+                decoder,
+                batchBuilder,
+                writer,
+                resourceCache,
+                deadLetters,
+                properties.retentionWindow(),
+                properties.indexing().additionalKeys(),
+                clock);
+    }
+
+    @Bean
+    IngestMetrics ingestMetrics(MeterRegistry registry) {
+        return new IngestMetrics(registry);
+    }
+
+    @Bean
+    PartitionMaintainer partitionMaintainer(
+            PartitionRepository partitions,
+            IngesterProperties properties,
+            Clock clock,
+            PlatformTransactionManager transactionManager,
+            MeterRegistry registry) {
+        return new PartitionMaintainer(
+                partitions,
+                properties.retentionWindow(),
+                properties.retention().dropLockTimeout(),
+                properties.retention().resourceRefreshInterval(),
+                clock,
+                transactionManager,
+                registry);
+    }
+
+    @Bean
+    StartupPartitionMaintenance startupPartitionMaintenance(PartitionMaintainer maintainer) {
+        return new StartupPartitionMaintenance(maintainer);
+    }
+
+    @Bean
+    PartitionMaintenanceScheduler partitionMaintenanceScheduler(PartitionMaintainer maintainer) {
+        return new PartitionMaintenanceScheduler(maintainer);
+    }
+}

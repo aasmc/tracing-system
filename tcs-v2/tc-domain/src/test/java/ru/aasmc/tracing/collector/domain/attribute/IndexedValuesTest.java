@@ -73,4 +73,16 @@ class IndexedValuesTest {
         assertThat(IndexedValues.of(new ArrayValue(List.of(new StringValue("abcd"), new IntValue(123))), 3))
                 .containsExactly("123");
     }
+
+    @Test
+    @DisplayName("слишком длинные формы считаются отдельно: ровно предельная длина и непоисковые значения не считаются")
+    void given_longForms_when_tooLongCounted_then_onlyOverLimitCounted() {
+        assertThat(IndexedValues.tooLong(new StringValue("abcd"), 3)).isEqualTo(1);
+        assertThat(IndexedValues.tooLong(new StringValue("abc"), 3)).isZero();
+        assertThat(IndexedValues.tooLong(
+                        new ArrayValue(List.of(new StringValue("abcd"), new IntValue(123), new IntValue(1234))), 3))
+                .isEqualTo(2);
+        assertThat(IndexedValues.tooLong(new BytesValue(new byte[] {1, 2, 3, 4}), 3))
+                .isZero();
+    }
 }
