@@ -179,6 +179,10 @@
     <a href="#schema">Схема БД и мигратор</a>
     <a href="#schema-flow" class="lvl2">Потоки данных</a>
     <a href="#testinfra">tc-test-infra</a>
+    <a href="#demo">Демо-стенд</a>
+    <a href="#demo-flow" class="lvl2">Потоки T1–T3</a>
+    <a href="#demo-compose" class="lvl2">Топология Compose</a>
+    <a href="#demo-evidence" class="lvl2">Нагрузка и доказательства</a>
   </div>
 </nav>
 <main id="main">
@@ -201,14 +205,17 @@
   пакетный Kafka-консьюмер с фиксацией смещений после коммита, реальная мёртвая очередь, обслуживание партиций
   при старте и по расписанию, метрики приёма; чтение — REST API <code>/api/v2</code> с JWT-безопасностью,
   RFC 9457-ошибками и генерируемым документом OpenAPI, а поверх него — веб-интерфейс <code>tc-ui</code>
-  (поиск, водопад спанов, бизнес-операции, вход через OIDC). Впереди — эксплуатационные работы (сквозные
-  испытания с внешним провайдером идентификации, производительность, развёртывание) —
-  <span class="badge-planned">запланировано</span>.</p>
+  (поиск, водопад спанов, бизнес-операции, вход через OIDC). Полный живой демо-стенд (раздел «Демо-стенд»)
+  поднимает систему целиком в Docker Compose — три бизнес-сервиса, настоящий Keycloak и браузерный сценарий
+  без единой заглушки. Впереди — совместимость версий, удержание данных, отказоустойчивость, эталонный
+  бенчмарк и кластерное развёртывание (<span class="badge-planned">запланировано</span>).</p>
   <p>Реактор <code>tcs-v2</code> состоит из модулей: стартер (<code>otlp-kafka-export-tracing-starter</code>),
   домен (<code>tc-domain</code>), доступ к данным (<code>tc-persistence</code>), приём
   (<code>tc-ingester</code>), чтение (<code>tc-query-api</code>), схема БД (<code>tc-schema-changelog</code> +
   <code>tc-schema-migrator</code>) и общая тестовая инфраструктура (<code>tc-test-infra</code>). Веб-интерфейс
-  (<code>tc-ui</code>) — отдельный npm-проект внутри реактора, вне Maven. Ниже — по
+  (<code>tc-ui</code>) — отдельный npm-проект внутри реактора, вне Maven. Живой демо-стенд — корневые
+  <code>docker-compose.yml</code> и <code>deploy/</code> плюс вложенный репозиторий
+  <code>opentelemetry-demo</code> с тремя бизнес-сервисами. Ниже — по
   разделу на модуль. Все диаграммы проигрываются автоматически, пока видны на экране; при включённом
   «уменьшении движения» каждая показана статичным итоговым кадром с полным текстовым описанием шагов.</p>
 </section>
@@ -1369,9 +1376,146 @@
   </figure>
 </section>
 
+<section id="demo">
+  <h2>Демо-стенд (Docker Compose)</h2>
+
+  <h3>Назначение</h3>
+  <p>Живой стенд, поднимающий всю систему одной командой: три бизнес-сервиса с настоящим стартером трассировки,
+  вся инфраструктура TCS (PostgreSQL, Kafka, мигратор, ingester, query-api), настоящий Keycloak, веб-интерфейс,
+  генератор бизнес-нагрузки и верификатор. Он доказывает сквозной путь «вход пользователя → спаны в Kafka →
+  поиск и водопад в UI» без единой заглушки: браузерный сценарий проходит через настоящий Keycloak, а проверки
+  читают настоящие топики и базу. Полное руководство по запуску — корневой
+  <a href="../../README.md"><code>README.md</code></a>; вложенный репозиторий демо зафиксирован ревизией
+  <code>62332b809729d8731dd8bdc41658a2df7309fe07</code>.</p>
+
+  <h3>Как устроен: ровно три бизнес-сервиса</h3>
+  <ul>
+    <li><code>idp-service</code> (<span class="path">opentelemetry-demo/idp-service/.../IdpLoginService.java:11</span>,
+      порт 8082) — вход в три шага: <code>POST /demo/login/first-factor</code> (пароль → сессия),
+      <code>/second-factor</code> (OTP → код авторизации), <code>/token</code> (код → токен). Аннотации
+      <code>@TraceAttribute</code> ставят искомые <code>user_id</code>, <code>client_id</code>,
+      <code>auth.factor</code>, <code>idp.auth_session_id</code> и <code>oauth.authorization_code</code> —
+      последний только как SHA-256-хеш (SpEL вызывает <code>Hashes.sha256</code>); <code>otp.attempt</code>
+      объявлен с <code>searchable = false</code> — виден в спане, но не индексируется. Второй фактор атомарен:
+      критическая секция на мониторе сессии с повторной проверкой её идентичности — параллельные запросы не
+      выпустят два кода. Обмен кода привязан к клиенту-эмитенту (<code>consumeAuthorizationCode(codeHash,
+      clientId)</code>) и не поглощает код при чужом <code>client_id</code>. В <code>IdpLoginState</code>
+      хранятся только хеши кодов; сырые пароли, OTP, коды и токены не становятся атрибутами или значениями
+      логов.</li>
+    <li><code>account-service</code> (<span class="path">opentelemetry-demo/account-service/.../AccountService.java:9</span>,
+      порт 8083) — проверка пароля и OTP по синтетическому каталогу; каждая проверка записывает событие входа в
+      audit-service, поэтому первый и второй факторы — трейсы из трёх сервисов.</li>
+    <li><code>audit-service</code> (<span class="path">opentelemetry-demo/audit-service/.../AuditService.java:15</span>,
+      порт 8084) — журнал событий входа и выпуска/отклонения токенов; вызывается account-service (факторы) и
+      напрямую idp-service (токен), поэтому обмен кода — трейс из двух сервисов.</li>
+    <li>Все три — независимые Boot-приложения с прямой зависимостью на настоящий
+      <code>otlp-kafka-export-tracing-starter</code>; нижестоящие вызовы идут по инструментированному
+      <code>RestClient</code>, а W3C-пропагацию (<code>traceparent</code>) обеспечивает явный бин
+      <code>W3CTraceContextPropagator</code> в каждом приложении — без него Boot подставляет no-op-пропагатор,
+      и трейсы рвались бы на границах сервисов.</li>
+  </ul>
+
+  <h3 id="demo-flow">Потоки данных: операции входа T1–T3</h3>
+  <figure class="flow" data-flow="demoFlows">
+    <svg viewBox="0 0 1000 360" role="img" aria-label="Три операции входа: первый и второй фактор через три сервиса, обмен кода через два, спаны уходят в Kafka">
+      <g class="node" id="df-user"><rect x="14" y="30" width="150" height="58" rx="8"/><text x="89" y="54" text-anchor="middle">Клиент /</text><text class="small" x="89" y="72" text-anchor="middle">нагрузка · POST /demo/login/*</text></g>
+      <g class="node" id="df-idp"><rect x="214" y="30" width="170" height="58" rx="8"/><text x="299" y="54" text-anchor="middle">idp-service :8082</text><text class="small" x="299" y="72" text-anchor="middle">факторы · token</text></g>
+      <g class="node" id="df-account"><rect x="434" y="30" width="170" height="58" rx="8"/><text x="519" y="54" text-anchor="middle">account-service :8083</text><text class="small" x="519" y="72" text-anchor="middle">verifyPassword / verifyOtp</text></g>
+      <g class="node" id="df-audit"><rect x="654" y="30" width="150" height="58" rx="8"/><text x="729" y="54" text-anchor="middle">audit-service :8084</text><text class="small" x="729" y="72" text-anchor="middle">login / token события</text></g>
+      <g class="node store" id="df-kafka"><rect x="844" y="30" width="140" height="58" rx="8"/><text x="914" y="54" text-anchor="middle">otlp-traces</text><text class="small" x="914" y="72" text-anchor="middle">спаны всех сервисов</text></g>
+      <g class="node" id="df-state"><rect x="214" y="220" width="170" height="58" rx="8"/><text x="299" y="244" text-anchor="middle">IdpLoginState</text><text class="small" x="299" y="262" text-anchor="middle">сессии · только хеши кодов</text></g>
+      <g class="node" id="df-ann"><rect x="434" y="220" width="260" height="58" rx="8"/><text x="564" y="244" text-anchor="middle">@TraceAttribute</text><text class="small" x="564" y="262" text-anchor="middle">session · code hash · factor · otp.attempt (не индекс.)</text></g>
+      <path class="edge" d="M164 59 H214"/>
+      <path class="edge" d="M384 59 H434"/>
+      <path class="edge" d="M604 59 H654"/>
+      <path class="edge" d="M340 88 C 400 150, 560 150, 680 92"/>
+      <text class="edge-label" x="510" y="132" text-anchor="middle">T3: token — напрямую idp → audit</text>
+      <path class="edge" d="M299 88 V220"/>
+      <path class="edge" d="M384 249 H434"/>
+      <path class="edge" d="M804 59 H844"/>
+      <path class="edge" d="M519 30 C 640 4, 800 8, 880 30" stroke-dasharray="4 3"/>
+      <path class="edge" d="M299 30 C 500 2, 760 6, 876 28" stroke-dasharray="4 3"/>
+      <g class="token hidden" id="df-t1"><circle r="8" fill="#1d4ed8"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">T</text></g>
+    </svg>
+    <div class="flow-bar">
+      <button type="button" class="flow-toggle" aria-pressed="false">Пауза</button>
+      <span class="flow-progress" aria-hidden="true"></span>
+    </div>
+    <figcaption class="flow-caption"></figcaption>
+    <details class="flow-steps"><summary>Шаги потока текстом</summary><ol></ol></details>
+  </figure>
+
+  <h3 id="demo-compose">Топология Compose</h3>
+  <p>Четырнадцать сервисов в двух сетях; наружу (только <code>127.0.0.1</code>) смотрят четыре порта — UI 8080,
+  query-api 8081, IdP 8082 и Keycloak 9080. Сеть <code>backend</code> — <code>internal: true</code>, Docker
+  socket не смонтирован никуда, у каждого сервиса — <code>no-new-privileges</code> и лимиты CPU/памяти, все JVM
+  и пулы ограничены, время — UTC.</p>
+  <figure class="flow" data-flow="composeTopo">
+    <svg viewBox="0 0 1000 380" role="img" aria-label="Топология Compose: четыре loopback-входа в edge, внутренняя сеть backend с PostgreSQL, Kafka, init-заданиями и нагрузкой">
+      <rect x="14" y="104" width="972" height="262" rx="12" fill="none" stroke="#8d99a8" stroke-dasharray="6 4"/>
+      <text class="edge-label" x="30" y="122">backend · internal: true</text>
+      <g class="node" id="ct-browser"><rect x="14" y="24" width="140" height="50" rx="8"/><text x="84" y="44" text-anchor="middle">Браузер</text><text class="small" x="84" y="62" text-anchor="middle">только 127.0.0.1</text></g>
+      <g class="node" id="ct-ui"><rect x="194" y="24" width="130" height="50" rx="8"/><text x="259" y="44" text-anchor="middle">tc-ui :8080</text><text class="small" x="259" y="62" text-anchor="middle">nginx SPA</text></g>
+      <g class="node" id="ct-query"><rect x="364" y="24" width="140" height="50" rx="8"/><text x="434" y="44" text-anchor="middle">query-api :8081</text><text class="small" x="434" y="62" text-anchor="middle">JWT · JWKS из Keycloak</text></g>
+      <g class="node" id="ct-idp"><rect x="544" y="24" width="140" height="50" rx="8"/><text x="614" y="44" text-anchor="middle">idp-service :8082</text><text class="small" x="614" y="62" text-anchor="middle">+ account · audit</text></g>
+      <g class="node" id="ct-kc"><rect x="724" y="24" width="140" height="50" rx="8"/><text x="794" y="44" text-anchor="middle">Keycloak :9080</text><text class="small" x="794" y="62" text-anchor="middle">realm tcs · импорт</text></g>
+      <g class="node store" id="ct-pg"><rect x="44" y="160" width="150" height="54" rx="8"/><text x="119" y="182" text-anchor="middle">PostgreSQL 18.7</text><text class="small" x="119" y="200" text-anchor="middle">роли tc_owner/…</text></g>
+      <g class="node store" id="ct-kafka"><rect x="234" y="160" width="150" height="54" rx="8"/><text x="309" y="182" text-anchor="middle">Kafka 4.2.2</text><text class="small" x="309" y="200" text-anchor="middle">otlp-traces + DLQ</text></g>
+      <g class="node" id="ct-ing"><rect x="424" y="160" width="150" height="54" rx="8"/><text x="499" y="182" text-anchor="middle">ingester</text><text class="small" x="499" y="200" text-anchor="middle">concurrency 3</text></g>
+      <g class="node" id="ct-biz"><rect x="614" y="160" width="160" height="54" rx="8"/><text x="694" y="182" text-anchor="middle">account · audit</text><text class="small" x="694" y="200" text-anchor="middle">:8083 · :8084</text></g>
+      <g class="node" id="ct-init"><rect x="44" y="286" width="250" height="54" rx="8"/><text x="169" y="308" text-anchor="middle">init-задания (one-shot)</text><text class="small" x="169" y="326" text-anchor="middle">postgres-init · kafka-init · migrator · keycloak-init</text></g>
+      <g class="node" id="ct-load"><rect x="334" y="286" width="170" height="54" rx="8"/><text x="419" y="308" text-anchor="middle">load-generator</text><text class="small" x="419" y="326" text-anchor="middle">stdlib Python</text></g>
+      <g class="node" id="ct-ver"><rect x="544" y="286" width="170" height="54" rx="8"/><text x="629" y="308" text-anchor="middle">verifier</text><text class="small" x="629" y="326" text-anchor="middle">profile verify</text></g>
+      <path class="edge" d="M154 49 H194"/>
+      <path class="edge" d="M324 49 H364"/>
+      <path class="edge" d="M794 24 C 794 4, 120 4, 100 22" stroke-dasharray="4 3"/>
+      <text class="edge-label" x="450" y="12" text-anchor="middle">вход через настоящий Keycloak</text>
+      <path class="edge" d="M434 74 C 434 110, 200 130, 150 160"/>
+      <path class="edge" d="M614 74 C 614 120, 560 140, 530 160"/>
+      <path class="edge" d="M614 60 C 480 100, 360 130, 330 160" stroke-dasharray="4 3"/>
+      <text class="edge-label" x="440" y="118" text-anchor="middle">спаны → otlp-traces</text>
+      <path class="edge" d="M384 187 H424"/>
+      <path class="edge" d="M424 200 C 300 230, 220 200, 170 214" />
+      <path class="edge" d="M614 187 H574"/>
+      <path class="edge" d="M419 286 C 419 200, 520 120, 580 76"/>
+      <path class="edge" d="M169 286 C 169 250, 169 240, 169 214" stroke-dasharray="4 3"/>
+      <g class="token hidden" id="ct-t1"><circle r="8" fill="#1d4ed8"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">b</text></g>
+      <g class="token hidden" id="ct-t2"><circle r="8" fill="#177245"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">s</text></g>
+    </svg>
+    <div class="flow-bar">
+      <button type="button" class="flow-toggle" aria-pressed="false">Пауза</button>
+      <span class="flow-progress" aria-hidden="true"></span>
+    </div>
+    <figcaption class="flow-caption"></figcaption>
+    <details class="flow-steps"><summary>Шаги потока текстом</summary><ol></ol></details>
+  </figure>
+
+  <h3 id="demo-evidence">Нагрузка, живой UI и доказательства</h3>
+  <ul>
+    <li><strong>Генератор бизнес-нагрузки</strong> (<span class="path">deploy/demo/load-generator/load_generator.py</span>) —
+      только стандартная библиотека Python: сценарии по взвешенному выбору — успех 80 %, неверный OTP 10 %,
+      неверный пароль 5 %, неверный токен 5 %; жёсткие границы конфигурации (rate ≤ 10 000, workers ≤ 128,
+      users ≤ 50, таймаут ≤ 120 с, не более трёх попыток запроса с back-off, «раздумья» 10–50 мс). Наружу —
+      безопасные JSON-счётчики операций и исходов; секреты фиксируются только хеш-отпечатками.</li>
+    <li><strong>Живой UI-сценарий</strong> — настоящий Chromium против полного стека, без MSW и тестового
+      издателя JWT: вход через настоящий Keycloak пользователем <code>demo</code>, поиск, три полосы на оси
+      бизнес-операции, трейсы и drawer с целочисленным <code>otp.attempt</code> и подтверждением, что ключ не
+      индексирован; один прогон без повторов, ноль ошибок браузера.</li>
+    <li><strong>Принятые доказательства</strong> (три холодных прогона подряд, каждый с полной пересборкой):
+      300/300 операций нагрузки в каждом (~302–308 с, максимальный лаг консьюмера 0/16/28, финальный — 0);
+      реальные записи DLQ с исходными ключом/значением и заголовками <code>UNDECODABLE</code> — работа
+      продолжается после них; пауза PostgreSQL с лагом 11/1/11 и восстановлением без потерь и дублей
+      (13 строк спанов = 13 уникальных идентичностей, финальный лаг 0); сквозные объединения отпечатков
+      секретов 769/771/769 и ноль совпадений в ~4 тыс. токенов логов и ~51 тыс. значений PostgreSQL; стабильные
+      деревья исходников во всех снимках; гейты — демо 27/27, генератор 17/17, верификатор 14/14, TCS 365
+      тестов, UI 37 + 6, Lighthouse 100/100/100. Это конечный смоук полного стека, а не эталонный бенчмарк
+      профиля M — тот относится к запланированным работам.</li>
+  </ul>
+</section>
+
 </main>
 <footer>
-  База знаний TCS v2 · последнее обновление: 3 декабря 2026 · отражает коммит <code>21fef33df65353d9b8a2eba1f032bb623e57c93e</code>
+  База знаний TCS v2 · последнее обновление: 4 декабря 2026 · отражает коммит <code>8111b93cab4e7bcc99a1c71a05962a5c5502b0d9</code>
 </footer>
 
 <script>
@@ -1509,6 +1653,30 @@ const FLOWS = {
       { hl: ["sp-del"], text: "Только после успешного удаления — очистка ресурсов: строки <code>tc.resource</code> с <code>last_seen_at</code> старше границы удаления минус интервал обновления (их спаны уже истекли)." },
       { hl: ["sp-an"], text: "<code>analyze_data_tables</code>: <code>ANALYZE</code> родителей и партиций — свежая статистика планировщика после удаления. Не-владелец таблиц <code>ANALYZE</code>'ить не может, поэтому функция — <code>SECURITY DEFINER</code>." },
       { hl: [], text: "Все функции — <code>SECURITY DEFINER</code> с зафиксированным <code>search_path</code>: <code>tc_ingester</code> обслуживает партиции, не владея таблицами; владелец объектов — <code>tc_owner</code>, миграции выполняет <code>tc_migrator</code>." }
+    ]
+  },
+  demoFlows: {
+    summary: "Итог: три операции входа — три трейса (T1/T2: idp + account + audit, T3: idp + audit), связанные значениями сессии и хеша кода; сырых секретов в атрибутах и логах нет.",
+    steps: [
+      { move: { "df-t1": [89, 59] }, hl: ["df-user", "df-idp"], text: "T1, первый фактор: <code>POST /demo/login/first-factor</code>. Аннотации ставят на спан искомые <code>user_id</code>, <code>client_id</code>, <code>auth.factor=PASSWORD</code> и <code>idp.auth_session_id</code>." },
+      { move: { "df-t1": [299, 59] }, hl: ["df-idp"], text: "IdP вызывает account-service по инструментированному <code>RestClient</code>; W3C <code>traceparent</code> продолжает трейс — в каждом сервисе явный бин <code>W3CTraceContextPropagator</code>, иначе Boot подставил бы no-op-пропагатор." },
+      { move: { "df-t1": [519, 59] }, hl: ["df-account"], text: "<code>verifyPassword</code> проверяет пароль по синтетическому каталогу и помечает свой спан теми же искомыми ключами — значения сессии связывают трейсы T1 и T2 в одну бизнес-операцию." },
+      { move: { "df-t1": [729, 59] }, hl: ["df-audit"], text: "account-service записывает событие входа в audit-service — T1 охватывает три сервиса одним трейсом." },
+      { move: { "df-t1": [299, 249] }, hl: ["df-state"], text: "Сессия сохраняется в <code>IdpLoginState</code>; сырой пароль не становится атрибутом или значением лога — это закреплено сканами спанов и логов." },
+      { move: { "df-t1": [89, 59] }, hl: ["df-user", "df-idp"], text: "T2, второй фактор: <code>POST /second-factor</code>. Критическая секция на мониторе сессии с повторной проверкой её идентичности делает выпуск кода атомарным — параллельные запросы не выпустят два кода." },
+      { move: { "df-t1": [564, 249] }, hl: ["df-ann"], text: "<code>verifyOtp</code> и событие аудита; <code>otp.attempt</code> ставится с <code>searchable = false</code> — виден в спане, но не индексируется. Код авторизации хранится только как SHA-256-хеш, и в искомый <code>oauth.authorization_code</code> идёт тоже хеш (SpEL вызывает <code>Hashes.sha256</code>)." },
+      { move: { "df-t1": [729, 59] }, hl: ["df-audit", "df-kafka"], text: "T3, обмен кода: <code>consumeAuthorizationCode(codeHash, clientId)</code> привязан к клиенту-эмитенту и не поглощает код при чужом <code>client_id</code>; событие уходит в audit напрямую — T3 объединяет idp и audit. Спаны всех сервисов стартер отправляет в <code>otlp-traces</code>." }
+    ]
+  },
+  composeTopo: {
+    summary: "Итог: снаружи доступны только четыре loopback-порта; внутри изолированной сети init-задания, мигратор и healthcheck'и выстраивают порядок запуска, а спаны идут сервисы → Kafka → ingester → PostgreSQL.",
+    steps: [
+      { move: { "ct-t1": [84, 49] }, hl: ["ct-browser"], text: "Снаружи — только четыре loopback-порта: UI 8080, query-api 8081, IdP 8082 и Keycloak 9080. Сеть <code>backend</code> — <code>internal: true</code>, Docker socket не смонтирован никуда, у каждого сервиса <code>no-new-privileges</code> и лимиты ресурсов." },
+      { move: { "ct-t1": [259, 49] }, hl: ["ct-ui", "ct-kc"], text: "UI работает с query-api, а вход идёт через настоящий Keycloak: realm импортируется из файла, <code>keycloak-init</code> создаёт пользователей — <code>demo</code> получает роль со scope <code>tcs.read</code>, <code>noaccess</code> — нет (для проверки 403)." },
+      { move: { "ct-t1": [434, 49] }, hl: ["ct-query"], text: "query-api валидирует JWT по JWKS Keycloak через внутреннюю сеть (issuer — публичный адрес, audience <code>tcs-api</code>) и читает PostgreSQL под ролью <code>tc_query</code>." },
+      { move: { "ct-t1": [150, 187] }, hl: ["ct-pg"], text: "PostgreSQL инициализируется скриптом с ролями минимальных прав (<code>tc_owner</code>, <code>tc_migrator</code>, <code>tc_ingester</code>, <code>tc_query</code>); мигратор применяет схему и создаёт первые партиции до старта ingester'а — гейт <code>service_completed_successfully</code>." },
+      { move: { "ct-t2": [614, 49], "ct-t1": [309, 187] }, hl: ["ct-idp", "ct-kafka"], text: "Бизнес-сервисы отправляют спаны стартером в <code>otlp-traces</code>; топики создаёт one-shot <code>kafka-init</code> (автосоздание выключено, DLQ — рядом)." },
+      { move: { "ct-t2": [499, 187], "ct-t1": [419, 313] }, hl: ["ct-ing", "ct-load", "ct-ver"], text: "ingester (в демо concurrency 3) пишет под ролью <code>tc_ingester</code>. Нагрузку даёт stdlib-генератор, а профиль <code>verify</code> поднимает верификатор: он проверяет API и живой UI против реального стека и собирает доказательства." }
     ]
   },
   tiRun: {
