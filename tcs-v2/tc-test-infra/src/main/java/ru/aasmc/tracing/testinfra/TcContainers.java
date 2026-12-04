@@ -1,5 +1,9 @@
 package ru.aasmc.tracing.testinfra;
 
+import com.github.dockerjava.api.DockerClient;
+import java.util.Map;
+import org.testcontainers.DockerClientFactory;
+import org.testcontainers.containers.Network;
 import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
@@ -18,6 +22,15 @@ public final class TcContainers {
     public static final String DATABASE = "tracing";
     public static final String DEFAULT_POSTGRES_IMAGE = "postgres:18.7";
     public static final String DEFAULT_KAFKA_IMAGE = "apache/kafka:4.2.2";
+
+    /** Алиас Kafka в общей E2E-сети: по нему Collector и другие контейнеры достают брокер изнутри docker. */
+    public static final String KAFKA_NETWORK_ALIAS = "kafka";
+
+    /** Порт дополнительного listener'а Kafka для контейнеров E2E-сети (хостовым тестам он не нужен). */
+    public static final int KAFKA_E2E_PORT = 29094;
+
+    /** Фиксированное имя общей docker-сети E2E: стабильно между запусками JVM, как переиспользуемые контейнеры. */
+    private static final String E2E_NETWORK_NAME = "tcs-v2-e2e";
 
     /** Фиксированный (не случайный) идентификатор кластера KRaft, чтобы переиспользуемый контейнер сохранял свою личность между запусками. */
     public static final String TCS_CLUSTER_ID = "xJ82BNEoRzi9yBc7iE4nyg";
@@ -43,12 +56,55 @@ public final class TcContainers {
         return KafkaHolder.INSTANCE;
     }
 
+    /**
+     * Общая docker-сеть E2E-контейнеров: создаётся при первом обращении под фиксированным именем и, как
+     * переиспользуемые контейнеры, живёт между запусками JVM. Kafka подключена к ней под алиасом
+     * {@link #KAFKA_NETWORK_ALIAS}.
+     */
+    public static Network e2eNetwork() {
+        return E2eNetworkHolder.INSTANCE;
+    }
+
+    /** Bootstrap-адрес Kafka внутри E2E-сети (для контейнеров вроде OpenTelemetry Collector). */
+    public static String kafkaE2eBootstrapServers() {
+        return KAFKA_NETWORK_ALIAS + ":" + KAFKA_E2E_PORT;
+    }
+
     private static final class PostgresHolder {
         static final PostgreSQLContainer INSTANCE = startPostgres();
     }
 
     private static final class KafkaHolder {
         static final KafkaContainer INSTANCE = startKafka(TCS_CLUSTER_ID);
+    }
+
+    private static final class E2eNetworkHolder {
+        static final Network INSTANCE = createE2eNetwork();
+    }
+
+    /** Идемпотентно создаёт общую E2E-сеть и возвращает её как {@link Network} для {@code withNetwork}. */
+    private static Network createE2eNetwork() {
+        DockerClient docker = DockerClientFactory.instance().client();
+        String id = docker.listNetworksCmd().withNameFilter(E2E_NETWORK_NAME).exec().stream()
+                .filter(candidate -> E2E_NETWORK_NAME.equals(candidate.getName()))
+                .map(com.github.dockerjava.api.model.Network::getId)
+                .findFirst()
+                .orElseGet(() -> docker.createNetworkCmd()
+                        .withName(E2E_NETWORK_NAME)
+                        .withLabels(Map.of(REUSE_LABEL, REACTOR))
+                        .exec()
+                        .getId());
+        return new Network() {
+            @Override
+            public String getId() {
+                return id;
+            }
+
+            @Override
+            public void close() {
+                // общая сеть живёт между запусками JVM, как переиспользуемые контейнеры
+            }
+        };
     }
 
     @SuppressWarnings("resource") // закрывается Ryuk при завершении JVM
@@ -72,6 +128,9 @@ public final class TcContainers {
                 // топики создаются только администраторами платформы (TCS никогда не создаёт топики, поэтому
                 // автосоздание выключено)
                 .withEnv("KAFKA_AUTO_CREATE_TOPICS_ENABLE", "false")
+                // E2E-сеть и listener для контейнеров вроде Collector: алиас добавляется автоматически
+                .withNetwork(e2eNetwork())
+                .withListener(KAFKA_NETWORK_ALIAS + ":" + KAFKA_E2E_PORT)
                 .withLabel(REUSE_LABEL, REACTOR)
                 .withReuse(true);
         container.start();
