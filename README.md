@@ -1,21 +1,21 @@
-# Trace Collector System v2 — full-stack demo
+# Trace Collector System v2 — полнофункциональное демо
 
-This repository runs a complete trace path on Docker: three instrumented business services export OTLP/protobuf records to Kafka, TCS ingests them into PostgreSQL, and a React UI queries them through an OIDC-secured API. The demo produces three traces for one login and links them without storing credentials, OTPs, raw authorization codes, or tokens in traces or logs.
+Этот репозиторий запускает полный путь трассировки в Docker: три инструментированных бизнес-сервиса экспортируют записи OTLP/protobuf в Kafka, TCS сохраняет их в PostgreSQL, а React UI запрашивает их через API, защищённый OIDC. Демо создаёт три трейса для одного входа и связывает их, не сохраняя учётные данные, OTP, исходные коды авторизации или токены в трейсах и журналах.
 
-The full-stack entry point is this file. The business modules and their API are described in [opentelemetry-demo/README.md](opentelemetry-demo/README.md); the Kafka wire format is specified in [tcs-v2/otlp-kafka-export-tracing-starter/README.md](tcs-v2/otlp-kafka-export-tracing-starter/README.md).
+Этот файл является точкой входа для всего стека. Бизнес-модули и их API описаны в [opentelemetry-demo/README.md](opentelemetry-demo/README.md); формат записей Kafka определён в [tcs-v2/otlp-kafka-export-tracing-starter/README.md](tcs-v2/otlp-kafka-export-tracing-starter/README.md).
 
-**Verification status: Phase 7-0 ACCEPT.** `agent/orchestration/reports/7-acceptance.md` records the acceptance verdict and independently rerun gates; `7-final-review.md` records independent **APPROVE**. Three consecutive final cold runs in `7-live-complete.md` passed L-08…L-12 with real Keycloak and Chromium, real poison-record/DLQ handling, PostgreSQL pause/recovery, complete source provenance, and five-minute finite business load. The load is a smoke test, not a production capacity benchmark.
+**Статус проверки: Phase 7-0 ACCEPT.** В `agent/orchestration/reports/7-acceptance.md` зафиксированы вердикт приёмки и независимо повторно запущенные проверки; в `7-final-review.md` зафиксирован независимый вердикт **APPROVE**. Три последовательных финальных холодных запуска из `7-live-complete.md` прошли проверки L-08…L-12 с настоящими Keycloak и Chromium, обработкой повреждённых записей и DLQ, приостановкой и восстановлением PostgreSQL, полной фиксацией происхождения исходного кода и пятиминутным нагрузочным тестом ограниченной длительности. Этот тест проверяет работоспособность системы под нагрузкой, а не измеряет предельную производственную ёмкость.
 
-## Architecture
+## Архитектура
 
 ```mermaid
 flowchart LR
-    browser[Browser] -->|HTTP, loopback| ui[tc-ui]
+    browser[Браузер] -->|HTTP, loopback| ui[tc-ui]
     browser <-->|Authorization Code + S256| keycloak[Keycloak]
     ui -->|Bearer JWT| query[tc-query-api]
     query --> postgres[(PostgreSQL)]
 
-    load[Business load generator] --> idp[idp-service]
+    load[Генератор бизнес-нагрузки] --> idp[idp-service]
     idp --> account[account-service]
     idp --> audit[audit-service]
     account --> audit
@@ -25,94 +25,94 @@ flowchart LR
     audit -->|OTLP/protobuf| kafka
     kafka --> ingester[tc-ingester]
     ingester --> postgres
-    ingester -->|undecodable records| dlq[(Kafka<br/>otlp-traces.dlq)]
+    ingester -->|недекодируемые записи| dlq[(Kafka<br/>otlp-traces.dlq)]
     migrator[tc-schema-migrator] --> postgres
 ```
 
-There are **exactly three business services**. Their call graph and trace boundaries are:
+Существует **ровно три бизнес-сервиса**. Их граф вызовов и границы трейсов:
 
-| Trace | Top-level request | Calls in the trace |
+| Трейс | Запрос верхнего уровня | Вызовы в трейсе |
 |---|---|---|
-| T1 | IdP `POST /demo/login/first-factor` | IdP → account password verification → audit login event |
-| T2 | IdP `POST /demo/login/second-factor` | IdP → account OTP verification → audit login event |
-| T3 | IdP `POST /demo/login/token` | IdP → audit token event |
+| T1 | IdP `POST /demo/login/first-factor` | IdP → проверка пароля в account → событие входа в audit |
+| T2 | IdP `POST /demo/login/second-factor` | IdP → проверка OTP в account → событие входа в audit |
+| T3 | IdP `POST /demo/login/token` | IdP → событие токена в audit |
 
-Every downstream `RestClient` call propagates W3C `traceparent`. T1 and T2 share the searchable `idp.auth_session_id`. T2 and T3 share `oauth.authorization_code`, whose value is the **64-character lowercase SHA-256 hash** of the single-use code, never the code itself. Consequently, an `idp.login` operation starts with the session ID and follows the code hash to all three traces.
+Каждый нижестоящий вызов `RestClient` распространяет W3C `traceparent`. T1 и T2 используют общий индексируемый атрибут `idp.auth_session_id`. T2 и T3 используют общий атрибут `oauth.authorization_code`, значением которого является **шестнадцатеричный SHA-256-хеш из 64 символов в нижнем регистре**, а не сам одноразовый код. Поэтому операция `idp.login` начинается с идентификатора сессии и по хешу кода связывает все три трейса.
 
-Additional searchable annotations are `user_id`, `client_id`, `auth.factor`, and `audit.event_type`. `otp.attempt` is deliberately **stored as an integer span attribute but not indexed**: it appears in span details and does not appear in the searchable-key list or produce attribute-search results. Passwords, OTPs, raw authorization codes, business access tokens, Keycloak passwords, and database passwords must never become annotation values or log messages.
+Дополнительные индексируемые аннотации: `user_id`, `client_id`, `auth.factor` и `audit.event_type`. `otp.attempt` намеренно **сохраняется как целочисленный атрибут спана, но не индексируется**: он присутствует в деталях спана, отсутствует в списке индексируемых ключей и не даёт результатов поиска по атрибутам. Пароли, OTP, исходные коды авторизации, бизнес-токены доступа, пароли Keycloak и пароли базы данных никогда не должны становиться значениями аннотаций или сообщениями журналов.
 
-## Repository layout and compatible revisions
+## Структура репозитория и совместимые ревизии
 
-The expected layout is:
+Ожидаемая структура:
 
 ```text
-tracing-system/                  root git repository
+tracing-system/                  корневой git-репозиторий
 ├── docker-compose.yml
-├── tcs-v2/                      TCS Maven reactor and starter
-└── opentelemetry-demo/          independent nested git repository
+├── tcs-v2/                      Maven-реактор и starter TCS
+└── opentelemetry-demo/          независимый вложенный git-репозиторий
     ├── idp-service/
     ├── account-service/
     ├── audit-service/
-    └── ui-e2e/                  real Keycloak/Chromium journey
+    └── ui-e2e/                  реальный сценарий Keycloak/Chromium
 ```
 
-`opentelemetry-demo` is ignored by the root repository; it is **not** a submodule or a root-reactor module. Root Compose builds the two working trees together. Keep the demo at the revision paired with the root documentation/code; do not assume that two arbitrary `HEAD`s are compatible.
+`opentelemetry-demo` игнорируется корневым репозиторием; это **не** submodule и не модуль корневого реактора. Корневой Compose собирает оба рабочих дерева вместе. Демо должно оставаться на ревизии, соответствующей корневой документации и коду; нельзя считать совместимыми два произвольных `HEAD`.
 
-The accepted Phase 7-0 nested demo revision is **`62332b809729d8731dd8bdc41658a2df7309fe07`**. Acceptance verified that its content is byte-identical to the final live source tree (`d7ad754a12987d0b86240818ef6caa9728b7916934f3f96bf5e8adbad4f6da12`). Every final run also recorded the same root source tree (`1c71cccd3f3b3f534f679c88c6858504641df99b10ed2d22c38d2a35f52baf92`) at start and finish.
+Текущая ревизия вложенного демо — **`a556f9bb2e2809a2c950c2cd1a55cacfec8a7867`**. Она включает принятое демо Phase 7-0 и сквозной `IdpLoginE2EIT` Phase 7-1: 28/28 тестов, чистый Maven `package` и реальная no-cache Docker-сборка успешны. Предыдущая ревизия **`62332b809729d8731dd8bdc41658a2df7309fe07`** сохранена в доказательствах трёх принятых live-запусков Phase 7-0.
 
-Use this revision and root-commit/execution-report workflow:
+Используйте текущую ревизию и следующий процесс для корневого коммита и отчёта о выполнении:
 
 ```bash
-# Reproduce the accepted nested revision exactly.
-DEMO_SHA=62332b809729d8731dd8bdc41658a2df7309fe07
+# Воспроизведите проверенную вложенную ревизию точно.
+DEMO_SHA=a556f9bb2e2809a2c950c2cd1a55cacfec8a7867
 test "$(git -C opentelemetry-demo rev-parse HEAD)" = "$DEMO_SHA"
-# If a checkout is needed: git -C opentelemetry-demo checkout "$DEMO_SHA"
+# Если требуется checkout: git -C opentelemetry-demo checkout "$DEMO_SHA"
 
-# Commit root separately. Only after that commit, obtain its SHA:
+# Зафиксируйте корневой репозиторий отдельно. Только после этого получите его SHA:
 ROOT_SHA=$(git rev-parse HEAD)
-# Record ROOT_SHA, DEMO_SHA, the final evidence paths, hashes, and fingerprint
-# unions in the root execution report. A root commit cannot contain its own SHA.
+# Запишите ROOT_SHA, DEMO_SHA, финальные пути, хеши и объединения отпечатков в корневой отчёт.
+# Корневой коммит не может содержать собственный SHA.
 ```
 
-After any nested update, repeat the demo build and full live verification before recording a new pair. The final evidence hashes and complete source provenance below bind the accepted results to their executed content.
+После любого обновления вложенного репозитория повторите сборку демо и полную live-проверку, прежде чем записывать новую пару. Финальные хеши доказательств и полные сведения о происхождении исходного кода ниже связывают принятые результаты с фактически выполненным содержимым.
 
-## Prerequisites and ports
+## Требования и порты
 
-For normal runtime, **Docker with the Compose plugin is sufficient**; Java, Maven, Node.js, and Python are not required on the host. Docker builds install the TCS starter and its parent inside the image build. Allocate at least the recommended **4 CPUs, 8 GiB RAM, and 10 GiB free disk** for cold builds and the stack.
+Для обычного запуска **достаточно Docker с Compose plugin**; Java, Maven, Node.js и Python на хосте не требуются. При сборке образов Docker устанавливает starter, необходимые сквозному тесту артефакты TCS и их parent внутри сборки образа. Выделите как минимум рекомендуемые **4 CPU, 8 GiB RAM и 10 GiB свободного диска** для холодных сборок и стека.
 
-Reserve these loopback ports:
+Зарезервируйте следующие loopback-порты:
 
-| Host address | Purpose |
+| Адрес на хосте | Назначение |
 |---|---|
 | `http://localhost:8080` | TCS UI |
-| `http://localhost:8081` | Query API; `/api/**` requires a Keycloak JWT |
-| `http://localhost:8082` | IdP business API |
-| `http://localhost:9080` | Keycloak realm and browser login |
+| `http://localhost:8081` | Query API; `/api/**` требует Keycloak JWT |
+| `http://localhost:8082` | Бизнес-API IdP |
+| `http://localhost:9080` | Realm Keycloak и вход через браузер |
 
-All four bind to `127.0.0.1`. PostgreSQL, Kafka, account, audit, ingester, and Keycloak's management port are not published to the host. The nested demo's legacy Kafka-only Compose file was removed; use only the root stack and do not run a second host-9092 broker alongside it.
+Все четыре порта привязаны к `127.0.0.1`. PostgreSQL, Kafka, account, audit, ingester и management-порт Keycloak не публикуются на хост. Устаревший файл Compose только для Kafka во вложенном демо удалён; используйте только корневой стек и не запускайте рядом с ним второй брокер host-9092.
 
-## Cold start
+## Холодный запуск
 
-1. Create local configuration and replace **every** `replace-with-*` value. `.env` is git-ignored; never commit it or paste its real values into reports.
+1. Создайте локальную конфигурацию и замените **каждое** значение `replace-with-*`. `.env` игнорируется git; никогда не фиксируйте его и не вставляйте реальные значения в отчёты.
 
    ```bash
    cp .env.example .env
    chmod 600 .env
-   # Edit .env: choose passwords for PostgreSQL, TCS roles, Keycloak admin,
-   # Keycloak user "demo", and Keycloak user "noaccess".
+   # Отредактируйте .env: выберите пароли для PostgreSQL, ролей TCS, admin Keycloak,
+   # пользователей Keycloak "demo" и "noaccess".
    ```
 
-   `.env.example` also supplies non-secret defaults: database `tracing`, PostgreSQL administrator name `tcs_admin`, Keycloak administrator name `admin`, and Kafka topic retention `21600000` ms (six hours). The chosen `DEMO_USER_PASSWORD` and `NOACCESS_USER_PASSWORD` are the passwords for the two UI users; they are not the synthetic business credentials.
+   `.env.example` также задаёт несекретные значения по умолчанию: база данных `tracing`, имя администратора PostgreSQL `tcs_admin`, имя администратора Keycloak `admin` и срок хранения топиков Kafka `21600000` мс (шесть часов). Выбранные `DEMO_USER_PASSWORD` и `NOACCESS_USER_PASSWORD` являются паролями двух пользователей UI, а не синтетическими бизнес-учётными данными.
 
-2. From the repository root, cold-build and start everything:
+2. Из корня репозитория выполните холодную сборку и запустите всё:
 
    ```bash
    docker compose up --build
    ```
 
-   Use `docker compose up --build -d` for detached mode. The three final accepted runs used the equivalent explicit sequence `docker compose --profile verify build` followed by `docker compose up -d`, after a cold `down -v --remove-orphans`.
+   Используйте `docker compose up --build -d` для фонового режима. В трёх финальных принятых запусках применялась эквивалентная явная последовательность `docker compose --profile verify build`, затем `docker compose up -d`, после холодного `down -v --remove-orphans`.
 
-3. Inspect health and the three one-shot jobs:
+3. Проверьте работоспособность и три одноразовых задания:
 
    ```bash
    docker compose ps -a
@@ -122,75 +122,77 @@ All four bind to `127.0.0.1`. PostgreSQL, Kafka, account, audit, ingester, and K
    curl -fsS http://localhost:9080/realms/tcs/.well-known/openid-configuration
    ```
 
-   Expected steady state: `postgres`, `kafka`, `ingester`, `query-api`, `keycloak`, `idp-service`, `account-service`, `audit-service`, `tc-ui`, and the initial continuous `load-generator` are healthy. `kafka-init`, `migrator`, and `keycloak-init` show exit code **0**. Both Kafka topics have three partitions and replication factor 1.
+   Ожидаемое устойчивое состояние: `postgres`, `kafka`, `ingester`, `query-api`, `keycloak`, `idp-service`, `account-service`, `audit-service`, `tc-ui` и первоначальный непрерывный `load-generator` имеют статус healthy. `kafka-init`, `migrator` и `keycloak-init` показывают код выхода **0**. Оба топика Kafka имеют три партиции и replication factor 1.
 
-Startup dependencies enforce this order:
+Зависимости запуска обеспечивают следующий порядок:
 
-- healthy PostgreSQL → successful migrator;
-- healthy Kafka → successful topic initialization;
-- healthy Keycloak → successful user/scope initialization;
-- account and audit start after Kafka/Keycloak initialization, then IdP waits for both;
-- ingester waits for the migrator, topics, and Keycloak initialization;
-- query API waits for the migrator and Keycloak initialization;
-- UI waits for a healthy query API and Keycloak initialization;
-- continuous load starts only after healthy IdP and Keycloak initialization.
+- healthy PostgreSQL → успешный migrator;
+- healthy Kafka → успешная инициализация топиков;
+- healthy Keycloak → успешная инициализация пользователей и scope;
+- account и audit запускаются после инициализации Kafka/Keycloak, затем IdP ожидает оба;
+- ingester ожидает migrator, топики и инициализацию Keycloak;
+- query API ожидает migrator и инициализацию Keycloak;
+- UI ожидает healthy query API и инициализацию Keycloak;
+- непрерывная нагрузка запускается только после healthy IdP и инициализации Keycloak.
 
-The migrator creates the schema and initial time partitions. The topic initializer creates/configures `otlp-traces` and `otlp-traces.dlq`. The Keycloak job creates/updates the synthetic `demo` and `noaccess` users and the role-gated `tcs.read` scope.
+Migrator создаёт схему и первоначальные временные партиции. Инициализатор топиков создаёт и настраивает `otlp-traces` и `otlp-traces.dlq`. Задание Keycloak создаёт или обновляет синтетических пользователей `demo` и `noaccess` и ограниченный ролью scope `tcs.read`.
 
-## Guided UI journey
+<a id="guided-ui-journey"></a>
+## Экскурсия по UI
 
-1. Open **http://localhost:8080**. The UI redirects to Keycloak's Authorization Code + S256 flow.
-2. Sign in as `demo` with the value chosen for `DEMO_USER_PASSWORD`. This user has realm role `tcs-reader` and may receive scope `tcs.read`.
-3. Copy a generated `session_id` from a load-generator JSON line with **both** `"scenario":"success"` and `"outcome":"completed"`:
+1. Откройте **http://localhost:8080**. UI перенаправляет в Keycloak для потока Authorization Code + S256.
+2. Войдите как `demo` со значением, выбранным для `DEMO_USER_PASSWORD`. Этот пользователь имеет realm-роль `tcs-reader` и может получить scope `tcs.read`.
+3. Скопируйте созданный `session_id` из строки JSON генератора нагрузки, содержащей **одновременно** `"scenario":"success"` и `"outcome":"completed"`:
 
    ```bash
    docker compose logs --no-color load-generator
    ```
 
-   Other scenarios intentionally add a rejected/corrected request or token replay and therefore produce more than three traces. Logs never contain passwords, OTPs, raw codes, or tokens; a session ID can also appear on an abandoned/failed workflow, so check both fields rather than selecting any line with a session. Alternatively, complete the deterministic `u-42` business workflow described in the demo README and copy its `sessionId`.
-4. On the search page, add criterion `idp.auth_session_id` and paste the session ID. The search returns **T1 and T2**, not T3.
-5. Select operation definition `idp.login`, linking key `idp.auth_session_id`, and the same value. The operation page shows **three timeline bars** ordered T1, T2, T3. Open each bar to inspect all three traces.
-6. In T2, open the IdP or account second-factor span. Its details contain integer `otp.attempt` (`1` for an uncorrected successful attempt). The trace URL supports a deep link of the form `/traces/<trace-id>?span=<span-id>`, which opens that span's details drawer directly.
-7. Confirm that `otp.attempt` is absent from the searchable-key options. Searching `attr.otp.attempt=1` returns no traces even though the attribute remains visible in stored span details. T2/T3 are connected by the SHA-256 `oauth.authorization_code` linking value.
+   Другие сценарии намеренно добавляют отклонённый/исправленный запрос или повторное использование токена и поэтому создают более трёх трейсов. Журналы никогда не содержат пароли, OTP, исходные коды или токены; идентификатор сессии также может присутствовать в прерванном/неуспешном потоке, поэтому проверяйте оба поля, а не выбирайте любую строку с сессией. Альтернативно выполните детерминированный бизнес-поток `u-42`, описанный в README демо, и скопируйте его `sessionId`.
+4. На странице поиска добавьте критерий `idp.auth_session_id` и вставьте идентификатор сессии. Поиск возвращает **T1 и T2**, но не T3.
+5. Выберите определение операции `idp.login`, ключ связывания `idp.auth_session_id` и то же значение. Страница операции показывает **три полосы временной шкалы** в порядке T1, T2, T3. Откройте каждую полосу, чтобы изучить все три трейса.
+6. В T2 откройте спан второго фактора IdP или account. Его детали содержат целочисленный `otp.attempt` (`1` для успешной попытки без исправления). URL трейса поддерживает глубокую ссылку вида `/traces/<trace-id>?span=<span-id>`, которая непосредственно открывает панель деталей этого спана.
+7. Убедитесь, что `otp.attempt` отсутствует среди вариантов индексируемых ключей. Поиск `attr.otp.attempt=1` не возвращает трейсов, хотя атрибут остаётся видимым в сохранённых деталях спана. T2/T3 связаны значением SHA-256-хеша `oauth.authorization_code`.
 
-For the negative authorization journey, sign out and sign in as `noaccess` with `NOACCESS_USER_PASSWORD`. Its Keycloak token is valid and has audience `tcs-api`, but the role-gated `tcs.read` scope is absent, so the query API returns **403**. The UI provides an account-switch path. Missing or invalid tokens produce **401**.
+Для отрицательного сценария авторизации выйдите и войдите как `noaccess` с `NOACCESS_USER_PASSWORD`. Его токен Keycloak действителен и имеет audience `tcs-api`, но ограниченный ролью scope `tcs.read` отсутствует, поэтому query API возвращает **403**. UI предоставляет путь переключения учётной записи. Отсутствующие или недействительные токены дают **401**.
 
-## Business load generator
+<a id="business-load-generator"></a>
+## Генератор бизнес-нагрузки
 
-The root Compose stack starts continuous business load by default. A “rate” unit is a complete login workflow, not an isolated HTTP request.
+Корневой стек Compose по умолчанию запускает непрерывную бизнес-нагрузку. Единица «rate» — это полный поток входа, а не изолированный HTTP-запрос.
 
-| Variable | Compose default / generator default | Contract |
+| Переменная | Значение в Compose / значение генератора по умолчанию | Контракт |
 |---|---|---|
-| `LOAD_RATE` | `1` / `1.0` | Operations per second; finite, `0 < rate <= 10000` |
-| `LOAD_WORKERS` | `2` / `2` | Worker, queue, and peak in-flight bound; integer `1…128` |
-| `LOAD_USERS` | `50` / `50` | Synthetic user catalog size; integer `1…50` |
-| `LOAD_DURATION` | unset / unset | Optional finite seconds; unset runs until a signal |
-| `LOAD_SEED` | `42` / `0` | Integer seed for deterministic scenario selection and jitter |
-| `LOAD_BASE_URL` | `http://idp-service:8082` in Compose / `http://localhost:8082` otherwise | Absolute HTTP(S) base URL without query/fragment |
-| `LOAD_REQUEST_TIMEOUT` | `1.0` | Per-request seconds; finite, `0 < timeout <= 120` |
+| `LOAD_RATE` | `1` / `1.0` | Операций в секунду; конечное, `0 < rate <= 10000` |
+| `LOAD_WORKERS` | `2` / `2` | Число рабочих потоков; ограничивает размер очереди и пиковое число одновременно выполняемых операций; целое `1…128` |
+| `LOAD_USERS` | `50` / `50` | Размер каталога синтетических пользователей; целое `1…50` |
+| `LOAD_DURATION` | не задано / не задано | Необязательная длительность в секундах; если не задана, генератор работает до получения сигнала |
+| `LOAD_SEED` | `42` / `0` | Целочисленное начальное значение для детерминированного выбора сценария и случайных пауз |
+| `LOAD_BASE_URL` | `http://idp-service:8082` в Compose / иначе `http://localhost:8082` | Абсолютный HTTP(S) base URL без query/fragment |
+| `LOAD_REQUEST_TIMEOUT` | `1.0` | Тайм-аут запроса в секундах; конечное, `0 < timeout <= 120` |
 
-The deterministic scenario mix is 80% complete success; 10% wrong OTP followed by one corrected second-factor attempt; 5% bad password followed by a corrected new login; and 5% complete login followed by an expected single-use authorization-code replay rejection. Users are selected from `user-000`…`user-049`; server-issued sessions are never shared between operations.
+Детерминированное распределение сценариев: 80% полных успешных входов; 10% с неверным OTP и одной исправленной попыткой второго фактора; 5% с неверным паролем и новым успешным входом; 5% с полным входом и ожидаемым отклонением повторного использования одноразового кода авторизации. Пользователи выбираются из `user-000`…`user-049`; выданные сервером сессии никогда не используются совместно разными операциями.
 
-First-factor network errors and HTTP 5xx receive at most three total attempts with 50 ms/100 ms backoff. Business 4xx responses are not blindly retried. Network/5xx outcomes at second factor or token exchange are ambiguous single-use steps, so the workflow is abandoned rather than replayed. Accepted work is drained and worker threads are joined on finite completion, SIGINT, or SIGTERM.
+При сетевых ошибках и HTTP 5xx на первом факторе выполняется не более трёх попыток с интервалами 50 и 100 мс. Бизнес-ответы 4xx автоматически не повторяются. Если на втором факторе или при обмене токена возникает сетевая ошибка либо HTTP 5xx, результат одноразового шага неизвестен, поэтому поток безопасно прерывается без повтора. По истечении заданной длительности, а также при SIGINT или SIGTERM генератор прекращает принимать новые операции, дожидается завершения уже принятых и присоединяет рабочие потоки.
 
-Useful controls:
+Полезные команды управления:
 
 ```bash
-# Freeze and resume the continuous process (this is not a graceful drain).
+# Приостановите и возобновите непрерывный процесс без ожидания завершения принятых операций.
 docker compose pause load-generator
 docker compose unpause load-generator
 
-# Stop scheduling, drain accepted work, and join workers.
+# Прекратите приём новых операций и дождитесь завершения принятых и остановки рабочих потоков.
 docker compose stop load-generator
 
-# Start a fresh generator process after a stop; in-memory workflow state is not resumed.
+# Запустите новый процесс генератора после остановки; состояние потоков в памяти не восстанавливается.
 docker compose start load-generator
 
-# Observe safe JSON operation counters, outcomes, scenarios, and successful session IDs.
+# Наблюдайте безопасные JSON-счётчики операций, outcomes, сценарии и успешные идентификаторы сессий.
 docker compose logs -f --no-color load-generator
 ```
 
-The documented finite five-minute run used exactly:
+В документированном конечном пятиминутном запуске использовалась ровно следующая команда:
 
 ```bash
 docker compose stop load-generator
@@ -199,16 +201,16 @@ docker compose --profile verify run --rm --no-deps \
   load-generator
 ```
 
-A clean summary has `"event":"summary"`, `operations_started=300`, `operations_completed=300`, and `operations_failed=0` for this seed/rate in the final accepted runs. It also contains digest-only `secret_fingerprints` and `secret_fingerprint_count` for complete leak scanning, never a raw-secret ledger. A finite/signalled run exits 1 if any operation failed or was unexpectedly/ambiguously abandoned, otherwise 0; configuration errors exit 2. Stop the background generator before a deterministic finite run so their traffic does not overlap.
+Итоговая сводка без ошибок содержит `"event":"summary"`, `operations_started=300`, `operations_completed=300` и `operations_failed=0` для этого seed/rate в финальных принятых запусках. Поля `secret_fingerprints` и `secret_fingerprint_count` содержат только SHA-256-отпечатки для полной проверки утечек, а не реестр исходных секретов. Запуск с ограниченной длительностью или остановленный по сигналу возвращает код 1, если хотя бы одна операция завершилась с ошибкой либо была прервана из-за неожиданного или неопределённого результата; иначе возвращается 0. Ошибки конфигурации возвращают код 2. Остановите фоновый генератор перед детерминированным запуском с ограниченной длительностью, чтобы их трафик не пересекался.
 
-## Query API with real Keycloak tokens
+## Query API с настоящими токенами Keycloak
 
-The public client is `tcs-ui`; direct-password grants are disabled. Tokens come from the real Authorization Code + S256 flow at Keycloak realm `tcs`. The automated verifier performs that flow separately for `demo` and `noaccess` on every live run and then calls the secured API.
+Публичный клиент — `tcs-ui`; direct-password grants отключены. Токены получаются через настоящий поток Authorization Code + S256 в realm `tcs` Keycloak. Автоматический verifier выполняет этот поток отдельно для `demo` и `noaccess` в каждом live-запуске, а затем вызывает защищённый API.
 
-For manual calls, the following host wrappers invoke the **same** `verifier.keycloak_token` implementation used by the live tests. Python 3 and curl are needed only for these manual commands. The shell wrappers themselves were not separately counted as live checks.
+Для ручных вызовов следующие обёртки на хосте используют **ту же** реализацию `verifier.keycloak_token`, что и live-тесты. Python 3 и curl нужны только для этих ручных команд. Сами shell-обёртки не учитывались как отдельные live-проверки.
 
 ```bash
-# From the repository root. Do not put passwords on a command line.
+# Из корня репозитория. Не передавайте пароли в командной строке.
 read -rsp 'Keycloak demo password: ' DEMO_USER_PASSWORD; echo; export DEMO_USER_PASSWORD
 read -rsp 'Keycloak noaccess password: ' NOACCESS_USER_PASSWORD; echo; export NOACCESS_USER_PASSWORD
 
@@ -221,30 +223,30 @@ DEMO_TOKEN=$(keycloak_token demo DEMO_USER_PASSWORD)
 NOACCESS_TOKEN=$(keycloak_token noaccess NOACCESS_USER_PASSWORD)
 ```
 
-Do not print or commit the token variables. Given a completed workflow's copied session ID:
+Не выводите и не фиксируйте переменные токенов. Используйте скопированный идентификатор сессии завершённого потока:
 
 ```bash
 SESSION_ID='as-replace-with-copied-session-id'
 
-# Reader token: expected 200 and three traces after TCS has caught up.
+# Токен читателя: ожидаются 200 и три трейса после того, как TCS догонит поток.
 curl -fsS -G http://localhost:8081/api/v2/business-operations/idp.login \
   -H "Authorization: Bearer $DEMO_TOKEN" \
   --data-urlencode key=idp.auth_session_id \
   --data-urlencode "value=$SESSION_ID" | python3 -m json.tool
 
-# Direct trace search: expected 200 with T1 and T2.
+# Прямой поиск трейсов: ожидаются 200 с T1 и T2.
 curl -fsS -G http://localhost:8081/api/v2/traces \
   -H "Authorization: Bearer $DEMO_TOKEN" \
   --data-urlencode "attr.idp.auth_session_id=$SESSION_ID" \
   --data-urlencode limit=100 | python3 -m json.tool
 
-# Stored but non-indexed: expected 200 with an empty traces array.
+# Сохранено, но не индексируется: ожидаются 200 с пустым массивом traces.
 curl -fsS -G http://localhost:8081/api/v2/traces \
   -H "Authorization: Bearer $DEMO_TOKEN" \
   --data-urlencode attr.otp.attempt=1 \
   --data-urlencode limit=100 | python3 -m json.tool
 
-# Expected status codes: no token 401, malformed token 401, valid noaccess JWT 403.
+# Ожидаемые коды: без токена 401, неверный токен 401, действительный noaccess JWT 403.
 curl -sS -o /dev/null -w 'missing: %{http_code}\n' \
   http://localhost:8081/api/v2/attribute-keys
 curl -sS -o /dev/null -w 'invalid: %{http_code}\n' \
@@ -253,28 +255,28 @@ curl -sS -o /dev/null -w 'noaccess: %{http_code}\n' \
   -H "Authorization: Bearer $NOACCESS_TOKEN" http://localhost:8081/api/v2/attribute-keys
 ```
 
-The reader token observed in every live run had issuer `http://localhost:9080/realms/tcs`, audience `tcs-api`, and scope `openid profile tcs.read`. The API validates the public issuer while retrieving JWKS through the internal `keycloak:8080` address.
+Токен читателя, наблюдавшийся в каждом live-запуске, имел issuer `http://localhost:9080/realms/tcs`, audience `tcs-api` и scope `openid profile tcs.read`. API проверяет публичный issuer, получая JWKS через внутренний адрес `keycloak:8080`.
 
-**Business tokens are not OIDC tokens.** `POST /demo/login/token` returns a synthetic opaque `at-…` value for demonstrating business tracing. It is not signed by Keycloak and must not be used as the query API's Bearer token. Conversely, the Keycloak `demo`/`noaccess` passwords are UI identities, not the synthetic `u-42`/`user-*` business credentials.
+**Бизнес-токены не являются OIDC-токенами.** `POST /demo/login/token` возвращает синтетическое непрозрачное значение `at-…` для демонстрации бизнес-трассировки. Оно не подписано Keycloak и не должно использоваться как Bearer-токен query API. Аналогично, пароли Keycloak `demo`/`noaccess` относятся к учётным записям UI, а не к синтетическим бизнес-учётным данным `u-42`/`user-*`.
 
-The canonical endpoint and ProblemDetail contract is [tc-query-api.openapi.yaml](tcs-v2/tc-query-api/src/main/resources/openapi/tc-query-api.openapi.yaml).
+Канонический контракт endpoint и ProblemDetail находится в [tc-query-api.openapi.yaml](tcs-v2/tc-query-api/src/main/resources/openapi/tc-query-api.openapi.yaml).
 
-## Verified checks and live evidence
+## Проверенные проверки и live-доказательства
 
-### Fast static/unit gates
+### Быстрые статические/unit-проверки
 
-Final Phase 7-0 acceptance independently reran these commands:
+Финальная приёмка Phase 7-0 независимо повторно запустила следующие команды:
 
 ```bash
 python3 -B -m unittest discover -s deploy/demo/load-generator -v
 python3 -B -m unittest discover -s deploy/demo/verify -v
 ```
 
-Accepted result: **17/17 load-generator tests** and **14/14 verifier/evidence tests** passed. The verifier/evidence total includes **10/10 Compose contract tests** plus secret-scan/provenance coverage; the generator suite includes the bounded real loopback HTTP smoke and exact secret-fingerprint summary coverage. No live service is needed for these two commands.
+Принятый результат: прошли **17/17 тестов генератора нагрузки** и **14/14 тестов verifier/evidence**. Общее число verifier/evidence включает **10/10 тестов контракта Compose** плюс проверки секретов и происхождения исходного кода; набор генератора включает ограниченный реальный loopback HTTP smoke и точную проверку сводки отпечатков секретов. Для этих двух команд live-сервисы не нужны.
 
-### Complete real smoke, browser, DLQ, outage, and load gate
+### Полная проверка браузера, DLQ, сбоя и нагрузки в реальном стеке
 
-Use the wrapper rather than assembling a partial live proof:
+Используйте готовый скрипт-обёртку, а не отдельные команды, дающие лишь частичное доказательство:
 
 ```bash
 deploy/demo/verify/run-live.sh /tmp/tcs-live-phase7-complete/run1
@@ -282,7 +284,7 @@ deploy/demo/verify/run-live.sh /tmp/tcs-live-phase7-complete/run2
 deploy/demo/verify/run-live.sh /tmp/tcs-live-phase7-complete/run3
 ```
 
-For a new verification, use a new, non-existent evidence directory per run. The final accepted sequence used the three `/tmp/tcs-live-phase7-complete/run{1,2,3}` paths above, chained with `&&`; overall exit was 0 and total wrapper wall time was 1471.217 seconds. Each run performs a cold `down -v`, builds all nine local images, starts the stack, waits for health/jobs, captures and stops the initial background load, and then runs the following real checks:
+Для новой проверки указывайте отдельный, ещё не существующий каталог доказательств для каждого запуска. Финальная принятая последовательность использовала три указанных выше пути `/tmp/tcs-live-phase7-complete/run{1,2,3}`, соединённые `&&`; общий код выхода был 0, а полное время работы скрипта-обёртки — 1471.217 секунды. Каждый запуск выполняет холодный `down -v`, собирает все девять локальных образов, запускает стек, дожидается работоспособности сервисов и завершения заданий, сохраняет сводку первоначальной фоновой нагрузки и останавливает её, а затем выполняет следующие реальные проверки:
 
 ```bash
 docker compose --profile verify run --rm --no-deps verifier workflow
@@ -297,53 +299,53 @@ docker compose --profile verify run --rm --no-deps \
   -e LOAD_DURATION=300 -e LOAD_RATE=1 -e LOAD_WORKERS=2 -e LOAD_SEED=42 load-generator
 ```
 
-Around those commands, `live_smoke.py` also uses real Kafka console producer/consumer and consumer-group commands plus PostgreSQL `psql`. The Playwright test is one zero-retry, headless Chromium journey against the real UI and Keycloak—no MSW, fake token issuer, or substitute server. It requires the workflow/session/span variables supplied by the wrapper; running bare `npm test` without that environment is not the supported live procedure.
+Дополнительно `live_smoke.py` использует настоящие консольные команды Kafka producer/consumer и consumer-group, а также PostgreSQL `psql`. Тест Playwright представляет собой один сценарий headless Chromium без повторов против реальных UI и Keycloak — без MSW, поддельного issuer токенов или сервера-заглушки. Ему требуются переменные workflow/session/span, предоставляемые скриптом-обёрткой; запуск простого `npm test` без этого окружения не является поддерживаемой процедурой проверки реального стека.
 
-`run-live.sh` sets `COMPOSE_PROJECT_NAME=tcs-phase7-live`, disables `.env` loading, and generates runtime-only passwords for any absent required value. Its EXIT/INT/TERM trap and Python `finally` unpause PostgreSQL and remove only that project's containers, volumes, and networks. Evidence files and local images remain for inspection.
+`run-live.sh` устанавливает `COMPOSE_PROJECT_NAME=tcs-phase7-live`, отключает загрузку `.env` и создаёт временные пароли для любого отсутствующего обязательного значения. Его trap EXIT/INT/TERM и блок Python `finally` возобновляют работу PostgreSQL и удаляют только контейнеры, тома и сети этого проекта. Файлы доказательств и локальные образы остаются для изучения.
 
-Final accepted evidence from `agent/orchestration/reports/7-live-complete.md`, independently recomputed by final review and acceptance:
+Финальные принятые доказательства из `agent/orchestration/reports/7-live-complete.md`, независимо пересчитанные финальным ревью и приёмкой:
 
-| Run | Result / elapsed seconds | Evidence SHA-256 | `run.json` SHA-256 | Secret fingerprint union |
+| Запуск | Результат / прошло секунд | Evidence SHA-256 | `run.json` SHA-256 | Объединение отпечатков секретов |
 |---|---|---|---|---:|
 | 1 | PASS, L-08…L-12 / 483.355 | `8f38624406c3b3b067afffbc3f4471d8a078808756a852b7b26ab620544c91db` | `e9136142db1a460bcc6875a1a289287d9bf8b4296b6b8c06bdf44bb60f61e983` | **769** |
 | 2 | PASS, L-08…L-12 / 482.608 | `c0b2e40ebe2cea7d7cfa84e3566c6744238dad95c38500d64c0d90784c0ded0f` | `67ead030ac88f98e19603e34754778330415898acb9020bf1deed2461d87e814` | **771** |
 | 3 | PASS, L-08…L-12 / 495.741 | `7de9ef6558afc11b68f4df0237de70cb04c34f7d49bb9ec6294109550981a357` | `2db80d4cb502bff6381ba5ffb6c50cd5d28375d4f99ad374df2eecdde906fffc` | **769** |
 
-Final evidence is under `/tmp/tcs-live-phase7-complete/run{1,2,3}/`, including each run's `run.json` and `source-provenance.json`. Every source tree was identical at start/finish and across all three runs. Each 88-file evidence digest and each `run.json` hash was independently recomputed by the acceptance gate.
+Финальные доказательства находятся в `/tmp/tcs-live-phase7-complete/run{1,2,3}/`, включая `run.json` и `source-provenance.json` каждого запуска. Каждое дерево исходного кода было идентичным в начале/конце и во всех трёх запусках. Дайджест доказательств из 88 файлов и хеш `run.json` каждого запуска были независимо пересчитаны приёмочной проверкой.
 
-Expected proof, not merely successful process exit:
+Ожидаемые доказательства, а не только успешный код выхода процесса:
 
-- **L-08:** exactly three complete traces; expected services and IdP roots; session/code-hash linking; `otp.attempt` stored but not searchable; real token claims; 200/401/403 and positive/negative CORS.
-- **L-09:** one real Chromium journey passed with zero browser/JS errors, three bars, all three traces, and a deep-linked T2 span drawer.
-- **L-10:** genuinely invalid protobuf preserves its original key/value in the real DLQ with `tcs-dlq-reason:UNDECODABLE`, source partition/offset headers, an incremented `dead_letter` metric, and successful subsequent ingestion.
-- **L-11:** paused PostgreSQL produced lag **11/1/11** in runs 1/2/3 and bounded no-data query results; recovery exposed exactly three traces, 13 rows equal 13 distinct `(trace_id, span_id)` identities, final lag 0, and no offset loss.
-- **L-12:** each finite run completed 300/300 operations with 0 failures. Durations were **301.844/307.525/306.084 seconds**; maximum sampled lag was **0/16/28** against the enforced bound 500; final lag was 0. All nine remaining long-running services stayed healthy with zero restarts/OOM.
-- **Complete secret evidence:** the stopped initial background generator contributed 32/36/32 fingerprints from 8/9/8 clean operations. The verifier merged `initial_background ∪ finite_load ∪ verifier_flows` before both scans, producing the **769/771/769** unions above. Tokenized log scans and all-textual PostgreSQL value scans found zero secret matches in every run; secret-attribute and malformed-code-hash counts were also zero, with no raw-secret ledger persisted.
+- **L-08:** ровно три полных трейса; ожидаемые сервисы и корни IdP; связывание по сессии/хешу кода; `otp.attempt` сохранён, но не индексируется; реальные claims токена; 200/401/403 и положительная/отрицательная проверки CORS.
+- **L-09:** один реальный Chromium-сценарий прошёл без ошибок браузера/JS, с тремя полосами, всеми тремя трейсами и панелью спана T2, открытой глубокой ссылкой.
+- **L-10:** действительно недействительный protobuf сохраняет исходные key/value в реальном DLQ с `tcs-dlq-reason:UNDECODABLE`, заголовками исходной партиции/offset, увеличенной метрикой `dead_letter` и успешным последующим приёмом записей.
+- **L-11:** приостановка PostgreSQL дала отставание **11/1/11** в запусках 1/2/3 и ограниченные по времени ответы без данных; после восстановления обнаружились ровно три трейса и 13 строк с 13 уникальными парами `(trace_id, span_id)`, отставание вернулось к 0, потери offset не было.
+- **L-12:** каждый запуск с ограниченной длительностью завершил 300/300 операций без ошибок. Длительности составили **301.844/307.525/306.084 секунды**; максимальное измеренное отставание составило **0/16/28** при установленном ограничении 500, финальное отставание — 0. Все девять оставшихся долгоживущих сервисов сохраняли статус healthy, без перезапусков и OOM.
+- **Полные доказательства по секретам:** остановленный первоначальный фоновый генератор предоставил 32/36/32 отпечатка из 8/9/8 успешных операций. Verifier объединил `initial_background ∪ finite_load ∪ verifier_flows` перед обоими сканированиями, получив указанные выше объединения **769/771/769**. Токенизированные сканирования журналов и сканирования всех текстовых значений PostgreSQL не выявили совпадений с секретами ни в одном запуске; строк с секретными атрибутами и некорректными хешами кода также не обнаружено, реестр исходных секретов не сохранялся.
 
-## Development
+## Разработка
 
-Runtime images do not use host `target` output or the host Maven repository. For source development, install Java 25 and Maven for TCS; use the demo's Maven wrapper. Node.js/npm are needed for UI work, and Python 3 for the stdlib verification tools.
+Образы для выполнения не используют каталог `target` или локальный Maven-репозиторий хоста. Для разработки исходного кода установите Java 25 и Maven для TCS; для демо используйте Maven Wrapper. Node.js/npm нужны для работы с UI, а Python 3 — для инструментов проверки на стандартной библиотеке.
 
-### TCS starter, parent, and reactor
+### Starter, parent и реактор TCS
 
-The demo resolves `ru.aasmc:otlp-kafka-export-tracing-starter:0.1.0-SNAPSHOT` from the local Maven repository. Install **both the starter and its `trace-collector` parent** before testing demo changes:
+Демо разрешает snapshot-артефакты TCS из локального Maven-репозитория. Полный сквозной тест `IdpLoginE2EIT` запускает настоящие ingester и Query API вместе с тремя бизнес-приложениями, поэтому перед сборкой демо установите **starter, ingester, Query API, test-infra и их общий parent `trace-collector`**:
 
 ```bash
 cd tcs-v2
-mvn install -pl otlp-kafka-export-tracing-starter -am -DskipTests
+mvn install -pl otlp-kafka-export-tracing-starter,tc-ingester,tc-query-api,tc-test-infra -am -DskipTests -Djacoco.skip=true
 mvn verify
 ```
 
-`mvn verify` runs domain unit tests, full-context integration tests with Testcontainers PostgreSQL/Kafka, Spotless, and JaCoCo. Docker is therefore required for the complete TCS reactor verify. Final Phase 7-0 acceptance independently recorded **365 tests, 0 failures/errors/skips**, with all three JaCoCo gates and Spotless across all nine modules green. To format, run `mvn spotless:apply`.
+Установка с `-DskipTests` только подготавливает локальные зависимости и не заменяет проверку. `mvn verify` запускает unit-тесты домена, полноконтекстные интеграционные тесты с Testcontainers PostgreSQL/Kafka, Spotless и JaCoCo. Поэтому Docker необходим для полного verify реактора TCS. Финальная приёмка Phase 7-0 независимо зафиксировала **365 тестов, 0 failures/errors/skips**, все три JaCoCo-проверки и чистый Spotless во всех девяти модулях. После добавления Collector E2E текущий полный reactor также успешен: **366 тестов**. Для форматирования запустите `mvn spotless:apply`.
 
-### Three-module demo
+### Демо из трёх модулей
 
 ```bash
 cd opentelemetry-demo
 ./mvnw verify
 ```
 
-Final Phase 7-0 acceptance independently recorded **27/27 tests passed, 0 failures/errors/skips**: 3 Surefire tests plus 24 Failsafe integration tests (IdP 11, account 8, audit 5). The IdP total includes the atomic-second-factor and issuing-client-binding regressions. The command also runs Spotless, JaCoCo, test-JAR packaging, and executable-JAR repackaging. Use `./mvnw spotless:apply` before verification when formatting Java changes.
+Текущая проверка демо — **28/28 тестов, 0 failures/errors/skips**: 3 Surefire-теста плюс 25 интеграционных Failsafe-тестов (IdP 12, account 8, audit 5). Общее число IdP включает регрессии атомарности второго фактора, привязки к issuing-client и настоящий `IdpLoginE2EIT` с пятью приложениями, Kafka/PostgreSQL и защищённым Query API. Команда также запускает Spotless, JaCoCo, упаковку test-JAR и повторную упаковку исполняемых JAR. Изолированный `clean package -DskipTests` и no-cache Docker build IdP отдельно проверяют чистый путь сборки. Используйте `./mvnw spotless:apply` перед verify при форматировании изменений Java.
 
 ### TCS UI
 
@@ -359,13 +361,13 @@ npm run test:a11y
 npm run build
 ```
 
-Final Phase 7-0 acceptance independently reran **37/37 Vitest tests in 7 files**, **6/6 Chromium tests**, successful typecheck/generation/build, and Lighthouse accessibility **100/100/100** for search, trace/open drawer, and operation screens. `test:e2e` and Lighthouse use the UI's MSW fixture application; they are deterministic component/E2E gates, not substitutes for the separate real-Keycloak journey under `opentelemetry-demo/ui-e2e`. `build` regenerates the API types from the committed OpenAPI YAML before TypeScript and Vite run.
+Финальная приёмка Phase 7-0 независимо повторно запустила **37/37 Vitest-тестов в 7 файлах**, **6/6 Chromium-тестов**, успешные typecheck/generation/build и проверку доступности Lighthouse **100/100/100** для поиска, трейса с открытой панелью и экрана операции. `test:e2e` и Lighthouse используют тестовое приложение UI на MSW; это детерминированные component/E2E-проверки, которые не заменяют отдельный сценарий с настоящим Keycloak в `opentelemetry-demo/ui-e2e`. `build` повторно генерирует типы API из зафиксированного OpenAPI YAML перед запуском TypeScript и Vite.
 
-## Diagnostics
+## Диагностика
 
-All inspection commands below run from the repository root. They avoid printing `.env` or supplying PostgreSQL superuser passwords on a command line.
+Все команды проверки ниже выполняются из корня репозитория. Они не выводят `.env` и не передают пароли суперпользователя PostgreSQL в командной строке.
 
-### Logs, health, and metrics
+### Журналы, работоспособность и метрики
 
 ```bash
 docker compose ps -a
@@ -374,16 +376,16 @@ docker compose logs --no-color kafka-init migrator keycloak-init
 curl -fsS http://localhost:8081/actuator/health
 curl -fsS http://localhost:8082/actuator/health
 
-# Ingester health/metrics are intentionally internal, not host-published.
+# Health/metrics ingester намеренно внутренние и не публикуются на хост.
 docker compose exec -T ingester wget -qO- http://127.0.0.1:8080/actuator/health
 docker compose exec -T ingester wget -qO- http://127.0.0.1:8080/actuator/prometheus
 ```
 
-The live DLQ check reads `tcs_ingest_records_total{outcome="dead_letter",…}` from the Prometheus endpoint. The query API health endpoint is public; `/api/**` remains secured.
+Проверка DLQ в реальном стеке читает `tcs_ingest_records_total{outcome="dead_letter",…}` из endpoint Prometheus. Endpoint состояния query API общедоступен; `/api/**` остаётся защищённым.
 
 ### PostgreSQL
 
-Use the container's existing database/user environment without echoing it:
+Используйте существующее окружение базы данных/пользователя контейнера, не выводя его:
 
 ```bash
 docker compose exec -T postgres sh -c \
@@ -392,9 +394,9 @@ docker compose exec -T postgres sh -c \
   'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -c "SELECT key, count(*) FROM tc.trace_attribute GROUP BY key ORDER BY key;"'
 ```
 
-For a specific recovered operation, the live verifier compares total span rows with `count(DISTINCT (trace_id, span_id))`; equality proves no duplicate logical span identities after recovery. Do not run broad queries containing passwords, OTPs, raw codes, or tokens.
+Для конкретной восстановленной операции verifier сравнивает общее число строк спанов с `count(DISTINCT (trace_id, span_id))`; равенство доказывает отсутствие дубликатов логических спанов после восстановления. Не выполняйте широкие запросы, содержащие пароли, OTP, исходные коды или токены.
 
-### Kafka, lag, and DLQ
+### Kafka, lag и DLQ
 
 ```bash
 docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh \
@@ -409,10 +411,10 @@ docker compose exec -T kafka /opt/kafka/bin/kafka-console-consumer.sh \
   --property 'key.separator=|'
 ```
 
-The live poison check writes a unique ASCII record beginning `not-protobuf-` to `otlp-traces`, then reads it from the DLQ with the consumer command above. Its exact producer/metric primitives are:
+Проверка повреждённой записи в реальном стеке записывает уникальную ASCII-запись, начинающуюся с `not-protobuf-`, в `otlp-traces`, а затем читает её из DLQ приведённой выше командой consumer. Используются следующие точные команды producer и получения метрики:
 
 ```bash
-# Producer stdin is: <32-lowercase-hex-key> TAB not-protobuf-<unique-suffix> NEWLINE.
+# Stdin producer: <32-lowercase-hex-key> TAB not-protobuf-<unique-suffix> NEWLINE.
 docker compose exec -T kafka /opt/kafka/bin/kafka-console-producer.sh \
   --bootstrap-server 127.0.0.1:9092 --topic otlp-traces \
   --property parse.key=true --property $'key.separator=\t'
@@ -420,21 +422,21 @@ docker compose exec -T kafka /opt/kafka/bin/kafka-console-producer.sh \
 docker compose --profile verify run --rm --no-deps verifier metric
 ```
 
-The wrapper supplies unique input non-interactively and asserts original bytes, headers, metric growth, and a subsequent complete workflow; the producer alone is only a diagnostic primitive. Kafka may warn that `--property` is deprecated in favor of `--formatter-property`; the 7-live report treats that tooling warning separately from assertions.
+Скрипт-обёртка неинтерактивно передаёт уникальный ввод и проверяет исходные байты, заголовки, рост метрики и последующий полный поток; producer сам по себе является только диагностической командой. Kafka может предупреждать, что `--property` устарел в пользу `--formatter-property`; отчёт 7-live отделяет это предупреждение инструмента от результатов проверок.
 
-### PostgreSQL outage drill
+### Учебный сбой PostgreSQL
 
-The supported outage drill is the complete `run-live.sh` wrapper, whose traps are mandatory for unattended runs. Its exact outage primitives are:
+Поддерживаемый способ учебной проверки сбоя — полный скрипт-обёртка `run-live.sh`; его traps обязательны для автоматических запусков. Используются следующие точные команды:
 
 ```bash
 docker compose pause postgres
 docker compose --profile verify run --rm --no-deps verifier login
-# Poll lag and make two bounded assert-absent calls; never expect a normal 404 during the pause.
+# Опрашивайте lag и выполните два ограниченных вызова assert-absent; не ожидайте обычный 404 во время паузы.
 docker compose unpause postgres
-# The verifier then waits for exactly three recovered traces and checks identities and zero lag.
+# Затем verifier ожидает ровно три восстановленных трейса и проверяет уникальность спанов и нулевое отставание.
 ```
 
-If manually pausing PostgreSQL for any reason, install an EXIT trap first and always unpause:
+Если PostgreSQL приостанавливается вручную по любой причине, сначала установите EXIT trap и всегда возобновляйте работу:
 
 ```bash
 cleanup_postgres() { docker compose unpause postgres >/dev/null 2>&1 || true; }
@@ -442,60 +444,60 @@ trap cleanup_postgres EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 docker compose pause postgres
-# Run bounded diagnostics here.
+# Выполните здесь ограниченную диагностику.
 docker compose unpause postgres
 trap - EXIT INT TERM
 ```
 
-A paused query is expected to time out or return bounded no-data behavior, not necessarily 404. Recovery completeness, distinct identities, and zero Kafka lag are the correctness checks.
+Ожидается, что запрос во время паузы завершится по тайм-ауту или вернёт ограниченный результат без данных, а не обязательно 404. Корректность подтверждается полным восстановлением трейсов, уникальностью спанов и нулевым отставанием Kafka.
 
-### Common failures
+### Распространённые сбои
 
-| Symptom | Checks and correction |
+| Симптом | Проверки и исправление |
 |---|---|
-| Compose says a required variable is unset | Copy `.env.example` to `.env` and replace every placeholder. Do not bypass this with committed credentials. The live wrapper is the only documented path that generates ephemeral values automatically. |
-| Loopback bind fails on 8080/8081/8082/9080 | Stop the process/container using that port. The nested legacy Kafka-only Compose workflow has been removed; use the root stack and do not start a second host-9092 broker alongside it. |
-| A bootstrap job is not `Exited (0)` | Inspect that job and its healthy prerequisite. Do not start dependents manually and mistake that for a valid cold start; fix the root cause and recreate the stack. |
-| UI login/callback fails | Use exactly `localhost` rather than `127.0.0.1`, port 9080 for Keycloak, and port 8080 for the UI. The registered callback is `http://localhost:8080/auth/callback`. Verify the chosen user password and `keycloak-init` logs. |
-| API returns 401 | Obtain a fresh real Keycloak JWT through Authorization Code + S256; a synthetic business `at-…` token is invalid here. |
-| API returns 403 for `noaccess` | This is expected: valid issuer/audience but no role-gated `tcs.read` scope. Use `demo` for reader access. |
-| Search finds no new operation | Wait for export/ingestion (the verifier allows 120 seconds), confirm all services/jobs are healthy, inspect generator outcomes, ingester logs, topic topology, and `tc-ingester` lag. Remember the one-hour TCS retention window. |
-| CORS fails | The allowed UI origin is exactly `http://localhost:8080`. Other origins receive no allow-origin header; the live negative check returned 403. |
-| Containers restart, are OOM-killed, or cold builds exhaust resources | Check `docker compose ps -a` and Docker Desktop resource allocation. Raise CPU/RAM/disk toward or above the recommendation; do not describe an undersized run as a benchmark. |
-| State looks stale after configuration/credential changes | Use `docker compose down -v --remove-orphans` when intentional destruction of the PostgreSQL demo database is acceptable (Kafka container data is removed by either `down`), then cold-start again. |
+| Compose сообщает, что обязательная переменная не задана | Скопируйте `.env.example` в `.env` и замените каждый шаблонный маркер. Не подставляйте вместо этого постоянные учётные данные. Только документированный скрипт-обёртка для реальных запусков автоматически создаёт временные значения. |
+| Привязка loopback не удаётся на 8080/8081/8082/9080 | Остановите процесс/контейнер, использующий порт. Устаревший поток вложенного Compose только для Kafka удалён; используйте корневой стек и не запускайте рядом второй брокер host-9092. |
+| Bootstrap-задание не находится в `Exited (0)` | Изучите журналы этого задания и сервиса, от состояния которого оно зависит. Не запускайте зависимые сервисы вручную и не считайте такой обход корректным холодным запуском; устраните первопричину и пересоздайте стек. |
+| Вход/callback UI не удаётся | Используйте именно `localhost`, а не `127.0.0.1`, порт 9080 для Keycloak и порт 8080 для UI. Зарегистрированный callback — `http://localhost:8080/auth/callback`. Проверьте выбранный пароль пользователя и журналы `keycloak-init`. |
+| API возвращает 401 | Получите новый настоящий Keycloak JWT через Authorization Code + S256; синтетический бизнес-токен `at-…` здесь недействителен. |
+| API возвращает 403 для `noaccess` | Это ожидается: действительные issuer/audience, но нет ограниченного ролью scope `tcs.read`. Используйте `demo` для доступа читателя. |
+| Поиск не находит новую операцию | Дождитесь экспорта и обработки записей (verifier ожидает до 120 секунд), убедитесь, что все сервисы и задания успешно работают, изучите результаты генератора, журналы ingester, топологию топиков и отставание `tc-ingester`. Помните об одночасовом окне хранения TCS. |
+| CORS не работает | Разрешён ровно один UI origin — `http://localhost:8080`. Другие origins не получают заголовок разрешения origin; отрицательная проверка в реальном стеке вернула 403. |
+| Контейнеры перезапускаются, завершаются по OOM или холодные сборки исчерпывают ресурсы | Проверьте `docker compose ps -a` и ресурсы, выделенные Docker Desktop. Увеличьте CPU/RAM/диск до рекомендуемых значений или выше; не представляйте запуск с недостаточными ресурсами как нагрузочный эталонный тест. |
+| Состояние кажется устаревшим после изменения конфигурации/учётных данных | Используйте `docker compose down -v --remove-orphans`, если намеренное уничтожение демо-базы PostgreSQL допустимо (данные контейнера Kafka удаляются любым `down`), затем снова выполните холодный запуск. |
 
-## Security, retention, and cleanup
+## Безопасность, хранение и очистка
 
-This is a **local synthetic-data demo**, not a production deployment:
+Это **локальное демо с синтетическими данными**, а не производственное развёртывание:
 
-- HTTP and Keycloak hostname settings are loopback-oriented; there is no TLS, external HA, or production identity lifecycle.
-- Kafka is a single internal KRaft node with replication factor 1 and no client authentication. PostgreSQL is not host-published. Application database roles are least-privilege; only the migrator receives schema ownership through `tc_owner`.
-- The UI uses a public OIDC client with Authorization Code + S256. `tcs.read` is gated by `tcs-reader`; audience `tcs-api` and issuer are validated.
-- JVM and Python images run as non-root UID/GID 10001. Services have CPU/memory limits and `no-new-privileges`; no Docker socket is mounted and no service is privileged.
-- Business users, passwords, OTPs, authorization codes, and `at-…` tokens are synthetic. Account stores only password/OTP hashes in its catalog; IdP stores only authorization-code hashes in login state. Raw secrets must stay out of traces, logs, evidence, and git.
-- IdP sessions, IdP code state, and audit events are in memory and bounded at 1,000 entries each. Restarting a business service loses that state; starting a stopped generator starts a new process rather than resuming workflow state.
-- TCS retains trace data for **one hour** and maintains time partitions. Kafka topic retention defaults independently to **six hours** (`KAFKA_TOPIC_RETENTION_MS=21600000`); topic retention is not an extension of the TCS query window.
-- The five-minute load evidence demonstrates correctness and bounded operation under this profile only. It is not a production benchmark or a capacity claim.
+- Настройки HTTP и hostname Keycloak рассчитаны только на loopback; TLS, внешнее резервирование и производственное управление жизненным циклом учётных записей отсутствуют.
+- Kafka — один внутренний узел KRaft с replication factor 1 и без аутентификации клиентов. PostgreSQL не публикуется на хост. Роли базы данных приложений имеют минимальные привилегии; только migrator получает владение схемой через `tc_owner`.
+- UI использует публичный OIDC-клиент с Authorization Code + S256. `tcs.read` ограничен ролью `tcs-reader`; проверяются audience `tcs-api` и issuer.
+- Образы JVM и Python работают от имени non-root UID/GID 10001. Сервисы имеют ограничения CPU/памяти и параметр `no-new-privileges`; Docker socket не монтируется, и ни один сервис не является привилегированным.
+- Бизнес-пользователи, пароли, OTP, коды авторизации и токены `at-…` синтетические. Account хранит в каталоге только хеши паролей/OTP; IdP хранит в состоянии входа только хеши кодов авторизации. Исходные секреты должны оставаться вне трейсов, журналов, доказательств и git.
+- Сессии IdP, состояние кодов IdP и события audit находятся в памяти и ограничены 1,000 записей каждое. Перезапуск бизнес-сервиса теряет это состояние; запуск остановленного генератора создаёт новый процесс, а не возобновляет состояние потоков.
+- TCS хранит данные трейсов **один час** и поддерживает временные партиции. Срок хранения топиков Kafka независимо по умолчанию равен **шести часам** (`KAFKA_TOPIC_RETENTION_MS=21600000`); срок хранения топиков не расширяет окно запросов TCS.
+- Результаты пятиминутного нагрузочного теста подтверждают корректность и ограниченность работы только при этом профиле. Они не являются производственным бенчмарком и не определяют предельную ёмкость системы.
 
-Stop versus destroy:
+Остановка в сравнении с уничтожением:
 
 ```bash
-# Stop/remove containers and networks, preserving named volumes and local images.
-# PostgreSQL's named volume survives; Kafka's container-local data does not.
+# Остановить/удалить контейнеры и сети, сохранив именованные volumes и локальные образы.
+# Именованный volume PostgreSQL сохраняется; данные внутри контейнера Kafka — нет.
 docker compose down --remove-orphans
 
-# Also delete this project's named volumes, including the PostgreSQL database.
-# Kafka container data has already been removed with its container.
+# Также удалить именованные volumes этого проекта, включая базу данных PostgreSQL.
+# Данные контейнера Kafka уже удалены вместе с его контейнером.
 docker compose down -v --remove-orphans
 ```
 
-The live wrapper always performs the destructive `down -v` for its isolated `tcs-phase7-live` project. It intentionally leaves evidence and local images. Remove evidence only after retaining any required report data:
+Скрипт-обёртка реальных запусков всегда выполняет разрушительный `down -v` для изолированного проекта `tcs-phase7-live`. Он намеренно оставляет доказательства и локальные образы. Удаляйте доказательства только после сохранения необходимых данных отчёта:
 
 ```bash
 rm -rf /tmp/tcs-live-phase7-complete
 ```
 
-Generated development artifacts can be removed when no longer needed:
+Созданные артефакты разработки можно удалить, когда они больше не нужны:
 
 ```bash
 cd tcs-v2 && mvn clean
@@ -505,14 +507,17 @@ cd ../tcs-v2/tc-ui
 rm -rf node_modules dist .lighthouse test-results public/mockServiceWorker.js src/api/generated
 ```
 
-`src/api/generated` is regenerated by `npm run generate-api` or `npm run build`. Remove the root `.env` separately if it is no longer needed; never include it in cleanup logs, patches, or commits. Local Docker images are also retained by both normal cleanup paths; remove only explicitly named demo images if disk reclamation is required, rather than running a broad Docker prune.
+`src/api/generated` повторно создаётся командами `npm run generate-api` или `npm run build`. Удалите корневой `.env` отдельно, если он больше не нужен; никогда не включайте его в журналы очистки, patches или коммиты. Локальные образы Docker также сохраняются обоими обычными путями очистки; при необходимости освобождения диска удаляйте только явно названные образы демо, а не запускайте широкий Docker prune.
 
-## Execution references
+## Ссылки на результаты выполнения
 
-- `agent/orchestration/reports/7-infra.md` — Compose/infrastructure contract and image checks.
-- `agent/orchestration/reports/7-java-review-fix.md` — atomic second factor, issuing-client binding, and final **27/27** demo verification.
-- `agent/orchestration/reports/7-review-fix.md` — complete secret/provenance coverage, **17/17** generator tests, and final verifier/evidence suite corrections (accepted as **14/14**).
-- `agent/orchestration/reports/7-live-complete.md` — three final passing cold L-08…L-12 runs, source provenance, evidence paths/hashes, and **769/771/769** fingerprint unions.
-- `agent/orchestration/reports/7-final-review.md` — independent **APPROVE**.
-- `agent/orchestration/reports/7-acceptance.md` — **ACCEPT**, independently rerun build/test/UI gates, recomputed evidence, and final cleanup verification.
-- `agent/orchestration/reports/6-acceptance.md` — original accepted **37 unit / 6 Chromium / Lighthouse 100×3** UI gates, rerun again by Phase 7-0 acceptance.
+- `agent/orchestration/reports/7-1-e2e.md` — пять настоящих приложений в Java E2E, **28/28** тестов, чистый `package` и no-cache Docker build.
+- `agent/orchestration/reports/7-2-collector.md` — декодирование текущей записи starter настоящим OpenTelemetry Collector.
+- `agent/orchestration/reports/7-3-retention.md` — усиленный retention drill на реальном времени с доказательствами границы и cleanup.
+- `agent/orchestration/reports/7-infra.md` — контракт Compose/инфраструктуры и проверки образов.
+- `agent/orchestration/reports/7-java-review-fix.md` — атомарный второй фактор, привязка issuing-client и финальная проверка демо **27/27**.
+- `agent/orchestration/reports/7-review-fix.md` — полное покрытие секретов/происхождения, **17/17** тестов генератора и финальные исправления набора verifier/evidence (принято как **14/14**).
+- `agent/orchestration/reports/7-live-complete.md` — три финальных успешных холодных запуска L-08…L-12, происхождение исходного кода, пути/хеши доказательств и объединения отпечатков **769/771/769**.
+- `agent/orchestration/reports/7-final-review.md` — независимый **APPROVE**.
+- `agent/orchestration/reports/7-acceptance.md` — **ACCEPT**, независимо повторно запущенные проверки сборки/тестов/UI, пересчитанные доказательства и финальная проверка очистки.
+- `agent/orchestration/reports/6-acceptance.md` — первоначально принятые **37 unit / 6 Chromium / Lighthouse 100×3** проверки UI, повторно запущенные также приёмкой Phase 7-0.

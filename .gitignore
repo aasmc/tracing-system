@@ -9,6 +9,9 @@
 
 # Build output
 target/
+__pycache__/
+*.py[cod]
+.venv/
 
 # IDE and OS files
 .idea/

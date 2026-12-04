@@ -5,10 +5,20 @@
 ## Текущее положение
 
 - **Автономность:** постоянное указание пользователя — выполнять весь план без ревью человека на phase gates. Независимые ревью, acceptance, тесты и коммиты остаются обязательными автоматическими проверками. Остановка возможна только при подлинном внешнем блокере или завершении плана.
-- **Текущая работа:** Phase 7-0 полностью закоммичена. Phase 7-2 завершена: официальный Collector Contrib 0.166.0 декодирует реальные записи стартера через `otlp_proto`, focused reactor — 282 теста (`reports/7-2-collector.md`). Параллельно выполняются Phase 7-1 Java E2E и Phase 7-3 retention drill; языковые правила уточнены: пользовательская документация — на русском, внутренние промежуточные документы и оркестрация могут быть на английском.
-- **Завершённые этапы:** 0, S, 1, 2, 3 — через `e311d97` с ревью `53ea330`/`677be5d`; Phase 4 — `e5fa722`/`14e18c4`; Phase 5 — `268ed6a`/`57301d0`; Phase 6 — `21fef33`/`e7bb4c0`; Phase 7-0 — `8111b93`/`b3400a2`, nested demo `62332b8`.
-- **Следующие пакеты:** завершить Phase 7-1 и 7-3, затем 7-4 failover, 7-5 benchmarks профиля M и 7-6 deployment — автономно.
-- **База знаний:** разделы tc-ui и полного демо обновлены и проверены в Chromium. Footer корневого кода демо — `8111b93cab4e7bcc99a1c71a05962a5c5502b0d9`.
+- **Текущая работа:** приоритет пользователя — полноценное демо и готовность функционала. Phase 7-1…7-3 реализованы, независимо проверены и приняты. Полный backend — 366 тестов, демо — 28/28. Требуется повторный frozen-tree live-прогон: первый новый прогон прошёл L-08…L-12, но был отклонён provenance-гейтом из-за параллельного редактирования документации/KB.
+- **Завершённые этапы:** 0, S, 1, 2, 3 — через `e311d97` с ревью `53ea330`/`677be5d`; Phase 4 — `e5fa722`/`14e18c4`; Phase 5 — `268ed6a`/`57301d0`; Phase 6 — `21fef33`/`e7bb4c0`; Phase 7-0 — `8111b93`/`b3400a2`; Phase 7-1 — `257dafd`, nested `a556f9b`; Phase 7-2 — `c251de5`/`d55fa86`; Phase 7-3 — `f0032fa`/`73a4942`.
+- **Исключено из текущего объёма по указанию пользователя:** Phase 7-4 failover, Phase 7-5 profile-M benchmarks и Phase 7-6 production deployment (Helm/Grafana/runbook). Их незавершённые артефакты удалены; возобновление возможно только по отдельному указанию.
+- **Следующие пакеты:** зафиксировать документацию/KB, выполнить полный live-прогон без каких-либо изменений дерева, затем финальные коммиты.
+- **База знаний:** добавлены Java E2E, Collector и автономная retention-визуализация; 15 диаграмм, Chromium desktop/mobile, reduced-motion и anchors проверены. Footer корневого кода — `257dafd8d63a841e57037d56c7cfc4468d847a87`, nested — `a556f9bb2e2809a2c950c2cd1a55cacfec8a7867`.
+- **Документация:** текущие README, starter guide и design-v2 на русском; entry documents design-v1 вычитаны на русском, архивные 01…09 оставлены на английском как внутренние материалы замороженной версии по уточнению пользователя.
+
+## Проверка Phase 7-1…7-3
+
+- Phase 7-1: независимое повторное ревью **APPROVE**. Пять реальных Spring-контекстов, Testcontainers Kafka/PostgreSQL, JWT и ровно три связанных трейса. Demo **28/28**, isolated clean `package` и no-cache Docker build IdP успешны.
+- Phase 7-2: независимая повторная приёмка **ACCEPT**. Настоящий Collector Contrib 0.166.0 декодирует уникальную текущую запись starter; исторические записи reused Kafka исключены из false PASS.
+- Phase 7-3: независимая повторная приёмка **ACCEPT**. Новый 454,207-секундный drill доказал наличие 13/34/6 до границы, запрет раннего drop, точное сохранение fresh rows, физическое удаление старой партиции и cleanup. Evidence: `/tmp/tcs-retention-drill-review-fixed/`.
+- Полный `tcs-v2/mvn verify`: **BUILD SUCCESS, 366 тестов**, ноль failures/errors/skips, JaCoCo и Spotless зелёные.
+- Первый новый live `/tmp/tcs-live-functional-final`: L-08…L-12 фактически PASS, 300/300 операций, lag 0, секретов 0; итоговый статус FAIL только потому, что root source hash изменился при параллельном редактировании docs/KB. В acceptance не включать; повторить на неподвижном дереве.
 
 ## Проверка Phase 7-0
 
@@ -61,13 +71,18 @@
 | agent-19 | coder | UI | Phase 6 и все исправления завершены |
 | agent-20 | reviewer | UI review | Phase 6 — final APPROVE |
 | agent-21 | planner | full-stack demo | План 7-0 добавлен в §9 |
-| agent-22 | coder | demo | Выполняется Phase 7-1 Java full-stack E2E |
-| agent-26 | coder | инфраструктура | Выполняется Phase 7-3 retention drill |
+| agent-22 | coder | demo | Phase 7-1 и чистая package/Docker сборка завершены |
+| agent-26 | coder | инфраструктура | Phase 7-3 и усиленный retention drill завершены |
 | agent-27 | coder | генератор | L-06 и генератор завершены, 17/17 с fingerprint evidence |
-| agent-28 | coder | live verifier | Финальные L-08…L-12 3/3 и provenance завершены |
+| agent-28 | coder | live verifier | Финальные L-08…L-12 3/3 Phase 7-0 завершены |
 | agent-29 | reviewer | full demo review | Phase 7-0 — final APPROVE |
-| agent-30 | coder | README/перевод | Root/demo guides готовы; переводит README/CLAUDE/skill |
-| agent-35 | planner | failover B7 | Готовит Patroni/replication drill |
-| agent-36 | coder | языковые правила orchestration | Частичный перевод сохранён; массовый перевод briefs/reports остановлен по уточнению |
-| agent-37 | coder | перевод design-v2 | Переводит все документы design-v2 |
-| agent-38 | coder | перевод design-v1 | Переводит все документы design-v1 |
+| agent-30 | coder | README/перевод | Root/demo/starter guides и языковые правила завершены |
+| agent-35 | planner | failover B7 | Остановлен; production scope исключён пользователем |
+| agent-36 | coder | языковые правила orchestration | Правила зафиксированы; массовый перевод внутренних reports не требуется |
+| agent-37 | coder | перевод design-v2 | Все текущие design-v2 документы переведены и закоммичены |
+| agent-38 | coder | design-v1 | Entry docs вычитаны на русском; архив 01…09 оставлен английским, temp files удалены |
+| agent-39 | coder | failover B7 | Остановлен пользователем; незавершённые файлы удалены |
+| agent-40 | coder | Helm/Grafana | Остановлен пользователем; незавершённые файлы удалены |
+| agent-41 | coder | profile-M benchmarks | Остановлен пользователем; незавершённые файлы удалены |
+| agent-42 | acceptor | Phase 7-2/7-3 | Повторная приёмка: ACCEPT для обеих фаз |
+| agent-43 | reviewer | Phase 7-1 Java E2E | Повторное ревью: APPROVE |

@@ -1,6 +1,6 @@
-# Trace Collector System — design documents
+# Trace Collector System — проектная документация
 
-| Version | Directory | Summary |
+| Версия | Каталог | Краткое описание |
 |---|---|---|
-| **v2 (current)**, code in `tcs-v2/` | [design-v2](design-v2/README.md) | Plain OTLP/protobuf on Kafka, one-hour retention in PostgreSQL, search by trace id, span id and `@TraceAttribute(s)` attributes, query-time business operation linking, no enrichment |
-| v1 (superseded), code in `tcs-v1/` (frozen) | [design-v1](design-v1/README.md) | Starter-specific `TraceMessage` JSON, runtime-defined enrichment sources, two-tier retention (7 d full + 90 d digest), persisted business operations; includes the original brief `trace-collector-design-prompt.md` |
+| **v2 (текущая)**, код в `tcs-v2/` | [design-v2](design-v2/README.md) | OTLP/protobuf поверх Kafka без дополнительных преобразований, хранение в PostgreSQL один час, поиск по trace id, span id и атрибутам `@TraceAttribute(s)`, связывание бизнес-операций во время запроса, без обогащения |
+| v1 (заменена), код в `tcs-v1/` (заморожен) | [design-v1](design-v1/README.md) | Специфичный для starter JSON `TraceMessage`, источники обогащения, настраиваемые во время выполнения, двухуровневое хранение (7 дней полных данных + 90 дней дайджестов), персистентные бизнес-операции; включает исходное задание `trace-collector-design-prompt.md` |

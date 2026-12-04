@@ -182,6 +182,7 @@
     <a href="#demo">Демо-стенд</a>
     <a href="#demo-flow" class="lvl2">Потоки T1–T3</a>
     <a href="#demo-compose" class="lvl2">Топология Compose</a>
+    <a href="#demo-retention" class="lvl2">Retention drill</a>
     <a href="#demo-evidence" class="lvl2">Нагрузка и доказательства</a>
   </div>
 </nav>
@@ -207,8 +208,10 @@
   RFC 9457-ошибками и генерируемым документом OpenAPI, а поверх него — веб-интерфейс <code>tc-ui</code>
   (поиск, водопад спанов, бизнес-операции, вход через OIDC). Полный живой демо-стенд (раздел «Демо-стенд»)
   поднимает систему целиком в Docker Compose — три бизнес-сервиса, настоящий Keycloak и браузерный сценарий
-  без единой заглушки. Впереди — совместимость версий, удержание данных, отказоустойчивость, эталонный
-  бенчмарк и кластерное развёртывание (<span class="badge-planned">запланировано</span>).</p>
+  без единой заглушки. Совместимость проводного контракта стартера подтверждена настоящим OpenTelemetry
+  Collector, а удержание данных — изолированным retention-прогоном на реальном времени. Впереди —
+  отказоустойчивость, эталонный бенчмарк и кластерное развёртывание
+  (<span class="badge-planned">запланировано</span>).</p>
   <p>Реактор <code>tcs-v2</code> состоит из модулей: стартер (<code>otlp-kafka-export-tracing-starter</code>),
   домен (<code>tc-domain</code>), доступ к данным (<code>tc-persistence</code>), приём
   (<code>tc-ingester</code>), чтение (<code>tc-query-api</code>), схема БД (<code>tc-schema-changelog</code> +
@@ -272,6 +275,15 @@
       Умолчания продюсера: <code>acks=all</code>, идемпотентность, <code>max.block.ms=5000</code> (собственные
       60 с Kafka блокировали бы единственный поток экспорта на минуту на трейс при недоступном брокере).
       Пакетирование — настройка самого Boot: <code>management.opentelemetry.tracing.export.*</code>.</li>
+    <li><strong>Проводная совместимость подтверждена настоящим Collector'ом.</strong> Контракт топика (значение —
+      OTLP/protobuf <code>ExportTraceServiceRequest</code>, ключ — 32 hex идентификатора трейса, заголовки
+      <code>tcs-searchable-attribute</code>) проверен контейнером
+      <code>otel/opentelemetry-collector-contrib:0.166.0</code>: kafka-ресивер с кодировкой <code>otlp_proto</code>
+      читает <code>otlp-traces</code> общего брокера через E2E-listener <code>kafka:29094</code>, а
+      debug-экспортёр (verbosity detailed) печатает декодированный спан — в журнале коллектора нет строк
+      error/fatal/panic. Тест — <code>CollectorCompatibilityE2EIT</code> в tc-ingester: идентификаторы и
+      consumer-группа уникальны на прогон, потому что переиспользуемый брокер хранит записи прошлых запусков,
+      а ресивер читает с <code>earliest</code>.</li>
   </ul>
 
   <h3 id="starter-flow">Потоки данных</h3>
@@ -727,6 +739,11 @@
     <li><strong>Границы.</strong> Все границы считаются доменным <code>RetentionWindow</code> от бина
       <code>Clock</code>: окно хранения, ширина партиции, запас на удаление и допуск будущего — настройки
       <code>tcs.retention.*</code> и <code>tcs.ingest.future-timestamp-tolerance</code>.</li>
+    <li><strong>Проверено на живом стенде.</strong> Изолированный retention-прогон на полном Compose-стенде
+      (окно 5 минут, партиции по минуте, реальное время без тестовых часов) подтвердил: старые партиции
+      физически удаляются не раньше ожидаемой границы (последняя <code>upper_bound</code> + окно + запас),
+      свежие данные переживают удаление с точными счётчиками, а в логах нет «no partition»/
+      <code>23514</code>/<code>55P03</code> — см. диаграмму в разделе «Демо-стенд».</li>
   </ul>
 
   <h3 id="ingester-metrics">Метрики</h3>
@@ -1318,7 +1335,11 @@
       контейнеры-синглтоны: PostgreSQL (образ из системного свойства <code>tc.image.postgres</code>, 1 ГБ shared
       memory, 200 соединений) и Kafka в KRaft с фиксированным cluster id и выключенным автосозданием топиков.
       Контейнеры переиспользуемые и помечены меткой реактора, чтобы не делиться с другим реактором на тех же
-      образах. PostgreSQL возвращается только после миграции.</li>
+      образах. PostgreSQL возвращается только после миграции. Для контейнерных E2E-проверок Kafka дополнительно
+      слушает порт <code>29094</code> под алиасом <code>kafka</code> в общей docker-сети
+      <code>tcs-v2-e2e</code> (<code>TcContainers.e2eNetwork()</code> /
+      <code>kafkaE2eBootstrapServers()</code>) — по нему, например, контейнер OpenTelemetry Collector читает
+      топик изнутри docker; хостовым тестам этот listener не нужен.</li>
     <li><code>LiquibaseMigrations</code> (<span class="path">.../testinfra/LiquibaseMigrations.java:32</span>) —
       строит схему в точности как продакшн: сначала <code>testinfra/iac-bootstrap.sql</code> под суперпользователем
       (роли и пустая схема <code>tc</code> с владельцем <code>tc_owner</code> — в проде это делает инфраструктура
@@ -1386,7 +1407,7 @@
   поиск и водопад в UI» без единой заглушки: браузерный сценарий проходит через настоящий Keycloak, а проверки
   читают настоящие топики и базу. Полное руководство по запуску — корневой
   <a href="../../README.md"><code>README.md</code></a>; вложенный репозиторий демо зафиксирован ревизией
-  <code>62332b809729d8731dd8bdc41658a2df7309fe07</code>.</p>
+  <code>a556f9bb2e2809a2c950c2cd1a55cacfec8a7867</code>.</p>
 
   <h3>Как устроен: ровно три бизнес-сервиса</h3>
   <ul>
@@ -1413,6 +1434,17 @@
       <code>RestClient</code>, а W3C-пропагацию (<code>traceparent</code>) обеспечивает явный бин
       <code>W3CTraceContextPropagator</code> в каждом приложении — без него Boot подставляет no-op-пропагатор,
       и трейсы рвались бы на границах сервисов.</li>
+    <li><strong>Сквозной тест пяти контекстов</strong> (<code>IdpLoginE2EIT</code>, во вложенном репозитории) —
+      один JVM-тест поднимает пять настоящих Spring Boot контекстов: <code>IdpServiceApplication</code>,
+      <code>AccountServiceApplication</code>, <code>AuditServiceApplication</code>,
+      <code>IngesterApplication</code> и <code>QueryApiApplication</code> — против общих контейнеров
+      tc-test-infra (PostgreSQL + Kafka), с уникальными топиком, DLQ и consumer-группой и настоящим JWT от
+      <code>TestJwtIssuer</code>. Три HTTP-запроса входа становятся тремя связанными распределёнными трейсами в
+      защищённом API бизнес-операций (без токена — 401), со значениями сессии и хеша кода и с
+      <code>otp.attempt</code>, сохранённым, но не проиндексированным. Тестовый classpath IdP получает
+      account/audit через classifier <code>original</code> и test-jar (сборка прикрепляет их сразу после
+      repackage, поэтому зависимости разрешаются уже в фазе <code>package</code>), а контексты ingester и
+      query-api исключают автоконфигурацию стартера, чтобы не экспортировать свои спаны.</li>
   </ul>
 
   <h3 id="demo-flow">Потоки данных: операции входа T1–T3</h3>
@@ -1490,6 +1522,47 @@
     <details class="flow-steps"><summary>Шаги потока текстом</summary><ol></ol></details>
   </figure>
 
+  <h3 id="demo-retention">Retention drill: удержание на реальном времени</h3>
+  <p>Изолированный прогон (<code>deploy/demo/retention/</code>) поднимает полный стек отдельным Compose-проектом
+  с уникальным именем и одноразовыми паролями (без <code>.env</code>; trap удаляет только свой проект) и
+  переопределяет лишь удержание: окно 5 минут, партиции по минуте, обслуживание каждые 5 секунд, запас 2 минуты,
+  grace 5 секунд. Прогон идёт на настоящем времени — ни <code>MutableClock</code>, ни тестовых часов: хост
+  спит ~275 секунд между записью старого workflow и ожидаемой границей. Ожидаемая граница вычисляется из
+  учётной таблицы партиций (последняя <code>upper_bound</code> + окно + grace); контрольная точка строго до
+  неё доказывает, что старые строки ещё на месте, а первое обнаружение «ноль строк» обязано иметь метку не
+  раньше границы — раннее удаление тоже провал. Принятый прогон: 454 секунды, PASS.</p>
+  <figure class="flow" data-flow="retentionDrill">
+    <svg viewBox="0 0 1000 360" role="img" aria-label="Retention drill: старая партиция удаляется не раньше ожидаемой границы, свежие данные сохраняют точные счётчики">
+      <g class="node" id="rd-old"><rect x="14" y="30" width="180" height="58" rx="8"/><text x="104" y="54" text-anchor="middle">Старый workflow</text><text class="small" x="104" y="72" text-anchor="middle">13 спанов · 34 атр. · 6 сесс.</text></g>
+      <g class="node" id="rd-sleep"><rect x="234" y="30" width="190" height="58" rx="8"/><text x="329" y="54" text-anchor="middle">Реальное ожидание</text><text class="small" x="329" y="72" text-anchor="middle">~275 с · без тестовых часов</text></g>
+      <g class="node" id="rd-check"><rect x="464" y="30" width="200" height="58" rx="8"/><text x="564" y="54" text-anchor="middle">Контрольная точка</text><text class="small" x="564" y="72" text-anchor="middle">до границы: строки на месте</text></g>
+      <g class="node" id="rd-drop"><rect x="704" y="30" width="180" height="58" rx="8"/><text x="794" y="54" text-anchor="middle">Плановое удаление</text><text class="small" x="794" y="72" text-anchor="middle">≥ ожидаемой границы</text></g>
+      <line x1="50" y1="232" x2="950" y2="232" stroke="#c3ccd8" stroke-width="2"/>
+      <g id="rd-grid">
+        <rect id="rd-po" x="60" y="205" width="100" height="46" rx="6" fill="#fbecea" stroke="#b3372f"/><text id="rd-pot" x="110" y="228" text-anchor="middle" font-size="11">…t0559</text>
+        <rect x="170" y="205" width="100" height="46" rx="6" fill="#eef1f5" stroke="#8d99a8"/><text x="220" y="228" text-anchor="middle" font-size="11">…t0600</text>
+        <rect x="280" y="205" width="100" height="46" rx="6" fill="#eef1f5" stroke="#8d99a8"/><text x="330" y="228" text-anchor="middle" font-size="11">…t0601</text>
+        <rect x="390" y="205" width="100" height="46" rx="6" fill="#eef1f5" stroke="#8d99a8"/><text x="440" y="228" text-anchor="middle" font-size="11">…t0602</text>
+        <rect x="500" y="205" width="100" height="46" rx="6" fill="#eef1f5" stroke="#8d99a8"/><text x="550" y="228" text-anchor="middle" font-size="11">…t0603</text>
+        <rect x="610" y="205" width="100" height="46" rx="6" fill="#eef1f5" stroke="#8d99a8"/><text x="660" y="228" text-anchor="middle" font-size="11">…t0604</text>
+        <rect id="rd-pn" class="hidden" x="760" y="205" width="100" height="46" rx="6" fill="#e7f4ec" stroke="#177245"/><text id="rd-pnt" class="hidden" x="810" y="228" text-anchor="middle" font-size="11">…t0605+</text>
+      </g>
+      <line id="rd-boundary-line" class="hidden" x1="735" y1="190" x2="735" y2="268" stroke="#b3372f" stroke-width="1.6" stroke-dasharray="6 4"/>
+      <text id="rd-boundary" class="edge-label hidden" x="735" y="182" text-anchor="middle" fill="#b3372f">ожидаемая граница = upper_bound + 5 мин + 5 с</text>
+      <g class="node" id="rd-query"><rect x="234" y="300" width="230" height="46" rx="8"/><text x="349" y="318" text-anchor="middle">Защищённый Query API</text><text class="small" x="349" y="334" text-anchor="middle">старая операция исчезла · свежие видны</text></g>
+      <g class="node" id="rd-logs"><rect x="504" y="300" width="250" height="46" rx="8"/><text x="629" y="318" text-anchor="middle">Логи чистые</text><text class="small" x="629" y="334" text-anchor="middle">no partition · 23514 · 55P03 · lock timeout</text></g>
+      <path class="edge" d="M104 88 V205"/>
+      <path class="edge" d="M794 88 C 794 140, 760 165, 742 190" stroke-dasharray="4 3"/>
+      <g class="token hidden" id="rd-t1"><circle r="8" fill="#1d4ed8"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">r</text></g>
+    </svg>
+    <div class="flow-bar">
+      <button type="button" class="flow-toggle" aria-pressed="false">Пауза</button>
+      <span class="flow-progress" aria-hidden="true"></span>
+    </div>
+    <figcaption class="flow-caption"></figcaption>
+    <details class="flow-steps"><summary>Шаги потока текстом</summary><ol></ol></details>
+  </figure>
+
   <h3 id="demo-evidence">Нагрузка, живой UI и доказательства</h3>
   <ul>
     <li><strong>Генератор бизнес-нагрузки</strong> (<span class="path">deploy/demo/load-generator/load_generator.py</span>) —
@@ -1507,15 +1580,24 @@
       продолжается после них; пауза PostgreSQL с лагом 11/1/11 и восстановлением без потерь и дублей
       (13 строк спанов = 13 уникальных идентичностей, финальный лаг 0); сквозные объединения отпечатков
       секретов 769/771/769 и ноль совпадений в ~4 тыс. токенов логов и ~51 тыс. значений PostgreSQL; стабильные
-      деревья исходников во всех снимках; гейты — демо 27/27, генератор 17/17, верификатор 14/14, TCS 365
+      деревья исходников во всех снимках; гейты — демо 28/28, генератор 17/17, верификатор 14/14, TCS 366
       тестов, UI 37 + 6, Lighthouse 100/100/100. Это конечный смоук полного стека, а не эталонный бенчмарк
       профиля M — тот относится к запланированным работам.</li>
+    <li><strong>Принятые проверки совместимости и удержания:</strong> проводной контракт стартера декодируется
+      настоящим OpenTelemetry Collector (образ contrib 0.166.0, kafka-ресивер с <code>otlp_proto</code> через
+      E2E-listener <code>kafka:29094</code>, debug-экспортёр печатает спан, ноль строк ошибок в журнале);
+      сквозной <code>IdpLoginE2EIT</code> поднимает пять настоящих контекстов в одном JVM-тесте; retention
+      drill на реальном времени доказал границу удаления, выживание свежих данных с точными счётчиками и
+      чистоту логов (см. диаграмму выше). Отказоустойчивость, эталонный бенчмарк и кластерное развёртывание
+      этими проверками не покрываются — они остаются запланированными.</li>
   </ul>
 </section>
 
 </main>
 <footer>
-  База знаний TCS v2 · последнее обновление: 4 декабря 2026 · отражает коммит <code>8111b93cab4e7bcc99a1c71a05962a5c5502b0d9</code>
+  База знаний TCS v2 · последнее обновление: 4 декабря 2026 · отражает коммиты
+  <code>257dafd8d63a841e57037d56c7cfc4468d847a87</code> (root, функциональный код) и
+  <code>a556f9bb2e2809a2c950c2cd1a55cacfec8a7867</code> (opentelemetry-demo)
 </footer>
 
 <script>
@@ -1653,6 +1735,18 @@ const FLOWS = {
       { hl: ["sp-del"], text: "Только после успешного удаления — очистка ресурсов: строки <code>tc.resource</code> с <code>last_seen_at</code> старше границы удаления минус интервал обновления (их спаны уже истекли)." },
       { hl: ["sp-an"], text: "<code>analyze_data_tables</code>: <code>ANALYZE</code> родителей и партиций — свежая статистика планировщика после удаления. Не-владелец таблиц <code>ANALYZE</code>'ить не может, поэтому функция — <code>SECURITY DEFINER</code>." },
       { hl: [], text: "Все функции — <code>SECURITY DEFINER</code> с зафиксированным <code>search_path</code>: <code>tc_ingester</code> обслуживает партиции, не владея таблицами; владелец объектов — <code>tc_owner</code>, миграции выполняет <code>tc_migrator</code>." }
+    ]
+  },
+  retentionDrill: {
+    summary: "Итог: старые партиции физически удалены не раньше ожидаемой границы, свежие данные пережили удаление с точными счётчиками 13/34/6, старая операция исчезла из защищённого API — всё на настоящем времени, без тестовых часов.",
+    steps: [
+      { move: { "rd-t1": [104, 59] }, hl: ["rd-old", "rd-po"], text: "Старый workflow входит в 05:59: три HTTP-запроса входа, записано ровно 13 спанов, 34 строки поискового индекса и 6 атрибутов сессии; строки легли в партицию [05:59, 06:00)." },
+      { move: { "rd-t1": [329, 59] }, hl: ["rd-sleep"], show: ["rd-boundary", "rd-boundary-line"], text: "Ожидаемая граница вычисляется заранее из учётной таблицы партиций: последняя <code>upper_bound</code> (06:00) + окно 5 минут + запас 5 секунд = 06:05:05Z. Стенд засыпает на реальные ~275 секунд — никаких тестовых часов." },
+      { move: { "rd-t1": [564, 59] }, hl: ["rd-check"], text: "Контрольная точка строго до границы: старые строки всё ещё ровно 13/34/6. Ноль здесь или контрольная точка после границы — провал прогона, а не PASS." },
+      { move: { "rd-t1": [794, 59] }, hl: ["rd-drop"], hide: ["rd-po", "rd-pot"], text: "Плановое обслуживание (интервал 5 с) физически удаляет старую партицию; первое обнаружение «ноль строк» обязано иметь метку ≥ ожидаемой границы — раннее удаление тоже провал." },
+      { move: { "rd-t1": [810, 228] }, show: ["rd-pn", "rd-pnt"], hl: ["rd-drop"], text: "Свежий workflow, записанный до границы, после удаления сохраняет ровно 13/34/6; новый workflow после границы полностью виден — данные в свежих партициях не задеты." },
+      { move: { "rd-t1": [349, 322] }, hl: ["rd-query"], text: "Старая операция исчезает из защищённого ответа <code>idp.login</code> (запрос с настоящим JWT Keycloak), свежие операции остаются видимыми." },
+      { move: { "rd-t1": [629, 322] }, hl: ["rd-logs"], text: "В логах нет «no partition», <code>23514</code>, <code>55P03</code> и lock timeout; изолированный Compose-проект удалён (<code>down -v</code> с trap), счётчики контейнеров, томов и сетей после cleanup записаны в доказательства." }
     ]
   },
   demoFlows: {

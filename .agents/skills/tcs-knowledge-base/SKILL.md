@@ -1,32 +1,33 @@
 ---
 name: tcs-knowledge-base
-description: Builds and maintains the TCS v2 knowledge base — a single self-contained HTML page with one section per module, explaining how the code works with dynamic data-flow and database visualizations. Use when creating or updating the knowledge base after a phase, or when the user asks how a module works.
+description: Создаёт и поддерживает базу знаний TCS v2 — одну самодостаточную HTML-страницу с разделом для каждого модуля, объясняющую работу кода с помощью динамических визуализаций потоков данных и базы данных. Использовать при создании или обновлении базы знаний после фазы либо когда пользователь спрашивает, как работает модуль.
 ---
 
-# TCS Knowledge Base
+# База знаний TCS
 
-The knowledge base is a single self-contained HTML page: `docs/knowledge-base/index.html` in the repository root (`/Users/aasmc/Desktop/tracing-system`). It exists so that the user and future readers understand how the system works without reading every source file.
+База знаний представляет собой одну самодостаточную HTML-страницу: `docs/knowledge-base/index.html` в корне репозитория (`/Users/aasmc/Desktop/tracing-system`). Она существует для того, чтобы пользователь и будущие читатели понимали работу системы без чтения каждого исходного файла.
 
-## Hard requirements
+## Жёсткие требования
 
-- **One file.** All CSS and JS inline; no external dependencies, no CDN, no build step. Must work opened from the filesystem (`file://`).
-- **Language: Russian.** Technical terms may stay English where that is clearer (span, trace, partition, advisory lock).
-- **One top-level section per module** of the `tcs-v2` reactor: starter (`otlp-kafka-export-tracing-starter`), `tc-domain`, `tc-persistence`, `tc-ingester`, `tc-query-api`, `tc-schema-changelog` + `tc-schema-migrator` (one shared section), `tc-test-infra`. A section appears only when the module has real code; skeleton modules get a one-line placeholder.
-- **Subsections per module:** «Назначение» (what it is for, 2–4 sentences), «Как устроен» (key classes and their roles, with `file:line`-style path references as plain text), «Потоки данных» (dynamic visualization), «Работа с БД» (where applicable: what each repository does and *why*, with the query mechanics summarized from the adapter Javadoc).
-- **Autonomous dynamic visualizations.** Every flow starts automatically in JavaScript, loops continuously while visible, and shows a record/request travelling through the real components — e.g. decoded record → batch builder → cache check → writer → partition; search criteria → service → repository → SQL → partitioned tables. Do not make the reader press a button to see the flow. Use `IntersectionObserver` to run only visible diagrams and `requestAnimationFrame` or a single efficient scheduler; pause when the page is hidden. Honour `prefers-reduced-motion` with an immediately readable static final/overview state. A small pause control is allowed for accessibility, but playback must never depend on it.
-- **Animation must reflect actual code paths**, not an idealized picture. Clearly mark future integrations as «запланировано» and never describe them as working now. Application services that currently have no listener/controller must be shown as invoked by tests or callers, not by nonexistent Kafka/HTTP adapters.
-- **Truthfulness.** Every statement must come from reading the actual code. Never invent behaviour. Where the code and a design doc disagree, the code wins.
-- **Self-containment.** No references to design-doc section numbers or plan items in the page text (readers of the page may not have the docs).
+- **Один файл.** Весь CSS и JS встроены; никаких внешних зависимостей, CDN или этапа сборки. Должна работать при открытии из файловой системы (`file://`).
+- **Язык: русский.** Технические термины могут оставаться английскими там, где это яснее (span, trace, partition, advisory lock). Комментарии и Javadoc пишутся на русском. **Предназначенные пользователю README, руководства и проектные документы (design docs) должны быть написаны на качественном русском, без машинных калек. Внутренние промежуточные документы и материалы оркестрации, включая reports и briefs, могут быть на английском**; идентификаторы и неизбежная техническая терминология сохраняются.
+- **Автономность (постоянная инструкция пользователя, 2026-12-03).** Выполнять оставшийся план реализации без обязательного утверждения каждого этапа пользователем. Независимое ревью кода, приёмка, проверка и коммиты остаются обязательными автоматическими контрольными этапами; останавливаться только при возникновении реального внешнего препятствия или после завершения плана.
+- **Один раздел верхнего уровня на каждый модуль** реактора `tcs-v2`: starter (`otlp-kafka-export-tracing-starter`), `tc-domain`, `tc-persistence`, `tc-ingester`, `tc-query-api`, `tc-schema-changelog` + `tc-schema-migrator` (один общий раздел), `tc-test-infra`. Раздел появляется только при наличии у модуля реального кода; модули-заглушки получают пояснение из одной строки.
+- **Подразделы каждого модуля:** «Назначение» (для чего предназначен модуль, 2–4 предложения), «Как устроен» (ключевые классы и их роли, со ссылками на пути в формате `file:line` простым текстом), «Потоки данных» (динамическая визуализация), «Работа с БД» (где применимо: что делает каждый репозиторий и *почему*, с кратким описанием механики запросов на основе Javadoc адаптера).
+- **Автономные динамические визуализации.** Каждый поток запускается автоматически в JavaScript, непрерывно повторяется, пока виден, и показывает прохождение записи или запроса через реальные компоненты — например, decoded record → batch builder → cache check → writer → partition; search criteria → service → repository → SQL → partitioned tables. Читатель не должен нажимать кнопку, чтобы увидеть поток. Использовать `IntersectionObserver` для запуска только видимых диаграмм и `requestAnimationFrame` или один эффективный планировщик; при скрытии страницы приостанавливать анимацию. Для `prefers-reduced-motion` сразу показывать понятное статическое финальное или обзорное состояние. Небольшой элемент управления паузой разрешён для доступности, но воспроизведение никогда не должно зависеть от него.
+- **Анимация должна отражать фактические пути кода**, а не идеализированную схему. Будущие интеграции явно помечать как «запланировано» и никогда не описывать как уже работающие. Если у сервиса приложения пока нет listener/controller, показывать его вызов из тестов или другого вызывающего кода, а не из несуществующих Kafka/HTTP-адаптеров.
+- **Достоверность.** Каждое утверждение должно получаться из чтения фактического кода. Никогда не выдумывать поведение. При расхождении кода и проектного документа побеждает код.
+- **Самодостаточность.** Никаких ссылок на номера разделов проектной документации или пункты плана в тексте страницы (у читателей страницы может не быть документов).
 
-## Update protocol
+## Протокол обновления
 
-- The page is updated after every accepted phase and after any user-visible behavioural change, by the dedicated knowledge-base subagent.
-- When updating, re-read the changed module's code (git log/diff since the last KB update helps) and update only the affected sections; keep the rest byte-identical where possible.
-- The page footer carries the date of the last update and the git commit it reflects.
+- Страница обновляется после каждой принятой фазы и после любого видимого пользователю изменения поведения выделенным субагентом базы знаний.
+- При обновлении повторно читать код изменённого модуля (git log/diff с последнего обновления базы знаний помогает) и обновлять только затронутые разделы; по возможности сохранять остальное побайтово неизменным.
+- Нижний колонтитул страницы содержит дату последнего обновления и соответствующий git commit.
 
-## Style
+## Стиль
 
-- Modern editorial technical-documentation design: restrained colour palette, strong typographic hierarchy, generous whitespace, responsive grid/cards, clear active navigation, visible keyboard focus and sufficient contrast. Use a fixed/collapsible table of contents on the left and anchored sections. Avoid decorative gradients, animation overload and dense dashboard chrome.
-- Diagrams are inline SVG animated with CSS/JS; no raster images, no canvas-heavy scenes that obscure the flows. Every diagram has a readable caption and remains understandable without animation.
-- Verify the delivered page in a real browser at desktop and mobile widths: autoplay and looping, no horizontal overflow, working anchors, no JavaScript errors, and reduced-motion behaviour.
-- Code identifiers in `<code>`; short code/SQL excerpts allowed in `<pre>` blocks (max ~15 lines each).
+- Современный журнальный стиль технической документации: сдержанная цветовая палитра, выразительная типографическая иерархия, достаточное свободное пространство, адаптивная сетка и карточки, понятная активная навигация, заметный фокус клавиатуры и достаточный контраст. Использовать фиксированное или сворачиваемое оглавление слева и разделы с якорями. Избегать декоративных градиентов, чрезмерной анимации и плотного оформления в стиле панели мониторинга.
+- Диаграммы — inline SVG, анимируемые CSS/JS; не использовать растровые изображения или сложные canvas-сцены, скрывающие потоки. Каждая диаграмма имеет читаемую подпись и остаётся понятной без анимации.
+- Проверять готовую страницу в реальном браузере при настольной и мобильной ширине: автозапуск и повторение анимации, отсутствие горизонтального переполнения, рабочие якоря, отсутствие ошибок JavaScript и корректное поведение reduced-motion.
+- Идентификаторы кода в `<code>`; короткие фрагменты кода/SQL разрешены в блоках `<pre>` (не более ~15 строк каждый).

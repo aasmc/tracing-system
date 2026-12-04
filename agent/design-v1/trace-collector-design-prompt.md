@@ -1,66 +1,66 @@
-# Role
-You are an expert Java, Spring Boot, Tempo, Grafana, Opentelemetry consultant. 
+# Роль
+Вы — эксперт-консультант по Java, Spring Boot, Tempo, Grafana и OpenTelemetry.
 
-# Goal
-Your goal is to design a system for collecting, storing, enriching traces, produced by microservices that use the starter
-otlp-kafka-export-tracing-starter. 
+# Цель
+Необходимо спроектировать систему сбора, хранения и обогащения трассировок, создаваемых микросервисами, которые используют стартер
+`otlp-kafka-export-tracing-starter`.
 
-# Details
-Microservices will send traces to a kafka topic in the format of a TraceMessage. 
+# Подробности
+Микросервисы будут отправлять трассировки в топик Kafka в формате `TraceMessage`.
 
-The system must provide a mechanism for enriching the traces, collected from the topic. 
+Система должна предоставлять механизм обогащения трассировок, собранных из этого топика.
 
-Enrichment sources are kafka topics as well, and they are not known beforehand. That is, the system must provide
-a mechanism for a client, using it, to describe the enrichment source, how to connect to it, how to extract fields,
-that will be used for enrichment, etc. It is assumed that all events, coming from those enrichment topics will contain
-trace headers, so that it is possible to enrich traces. E.g. the system received a number of trace events from main trace topic,
-then it receives an event from an enrichment topic, the headers contain trace_id information, and description of the 
-enrichment source shows, which fields must be used to enrich the traces for that trace_id. 
+Источниками обогащения также являются топики Kafka, заранее неизвестные системе. Иными словами, система должна позволять
+клиенту описывать источник обогащения: способ подключения к нему, правила извлечения полей, используемых для обогащения, и т. д.
+Предполагается, что все события из таких топиков обогащения содержат заголовки трассировки, позволяющие обогащать трассировки.
+Например, система получила несколько событий трассировки из основного топика, а затем — событие из топика обогащения. Заголовки
+этого события содержат `trace_id`, а описание источника обогащения указывает, какие поля следует использовать для обогащения
+трассировок с этим `trace_id`.
 
-The system must provide a mechanism to link traces together. Let's say, we use the system in an Identity Provider microservices.
-A user is authenticated with the IdP by first factor - this is one trace_id, then the second factor - this is second trace_id,
-then authorization code is exchanged for access, refresh and id tokens - this is third trace_id, but all of them are related
-to a single business operation, that can be correlated by something like a business operation id. Therefore this system must
-provide a mechanism for linking traces together with this business operation id. 
+Система должна предоставлять механизм связывания трассировок. Допустим, система используется в микросервисах Identity Provider.
+Пользователь проходит аутентификацию в IdP по первому фактору — это первая `trace_id`; затем по второму фактору — это вторая
+`trace_id`; после этого код авторизации обменивается на access token, refresh token и ID token — это третья `trace_id`.
+Все эти трассировки относятся к одной бизнес-операции, которую можно сопоставить по некоторому идентификатору, например
+`business_operation_id`. Следовательно, система должна позволять связывать трассировки с помощью такого идентификатора бизнес-операции.
 
-The system must provide mechanism for querying the traces by trace_id, by a date range, by trace attributes, that are added 
-to the traces by microservices using the system. E.g. let's again take the Identity Provider. Microservices will add trace
-attributes like user_id - main identifier of a user being authenticated with the IdP. client_id - main identifier of a client 
-the user is authenticated to - I mean the user with user_id wants to be authenticated by means of this IdP in a web application, say, 
-some book store. Here the book store is the client of the IdP with unique client_id. Among other attributes provided by the IdP
-microservices may be authentication factors like (SMS, PUSH, COOKIE, QR etc.). But this is only an example, it is assumed that
-the tracing system could be used by any microservices applications written in Java and Spring Boot 4+. 
+Система должна предоставлять механизм запроса трассировок по `trace_id`, диапазону дат и атрибутам, которые добавляют
+к трассировкам микросервисы, использующие систему. В качестве примера снова рассмотрим Identity Provider. Микросервисы будут
+добавлять атрибуты трассировки, например `user_id` — основной идентификатор пользователя, проходящего аутентификацию в IdP,
+и `client_id` — основной идентификатор клиента, в котором пользователь проходит аутентификацию. То есть пользователь с `user_id`
+хочет пройти аутентификацию посредством этого IdP в некотором веб-приложении, например книжного магазина. В данном случае
+книжный магазин является клиентом IdP и имеет уникальный `client_id`. Среди прочих атрибутов, предоставляемых микросервисами IdP,
+могут быть факторы аутентификации: SMS, PUSH, COOKIE, QR и т. д. Это лишь пример: предполагается, что система трассировки может использоваться любыми микросервисными приложениями на Java и Spring Boot 4+.
 
-In terms of efficiency, the system must be able to handle a sampling probability of 1.0, that is all the requests are traced. 
-You must calculate the storage requirements in terms of RAM, CPU, disk space etc, as well as the type of the storage. 
-The goal is to use PostgreSQL as the primary storage, but other types may also be considered as alternatives (only as alternatives). 
+С точки зрения производительности система должна поддерживать вероятность сэмплирования 1.0, то есть трассировку всех запросов.
+Необходимо рассчитать требования к оперативной памяти, процессорам, дисковому пространству и другим ресурсам, а также выбрать
+тип хранилища. Основным хранилищем должен быть PostgreSQL; другие типы хранилищ можно рассматривать только как альтернативы.
 
-The queried results must be shown on a custom UI written in React.
+Результаты запросов должны отображаться в собственном пользовательском интерфейсе, написанном на React.
 
-You must provide both high level C4 design of the system, as well as a lower level design of the microservices in that 
-trace collecting system. The microservices must be written in Java 25, Spring Boot 4.1.2 or higher. 
+Необходимо представить как высокоуровневое проектирование системы с использованием C4, так и детальное проектирование
+микросервисов системы сбора трассировок. Микросервисы должны быть написаны на Java 25 и Spring Boot 4.1.2 или новее.
 
-# Restrictions
-No kafka streams are acceptable, because they must create topics on demand dynamically - it is not permitted in many
-systems. If you CAN though provide a system that uses kafka streams with all the necessary topics, created beforehand,
-then it is a viable option as well. 
+# Ограничения
+Kafka Streams использовать нельзя, поскольку эта технология должна динамически создавать топики по требованию, что во многих
+системах запрещено. Вместе с тем, если можно построить решение на Kafka Streams, заранее создав все необходимые топики,
+такой вариант также допустим.
 
-Your design must take all the best properties of currently existing trace collection services like Tempo or Opentelemetry or
-others. You MUST first examine their architecture before proceeding. 
+Проект должен вобрать все лучшие свойства существующих систем сбора трассировок, таких как Tempo и OpenTelemetry.
+Перед проектированием ОБЯЗАТЕЛЬНО изучите их архитектуру.
 
-You do not assume anything. If in doubt - go see source code or official documentation. 
+Ничего не принимайте на веру без проверки. При сомнениях обращайтесь к исходному коду или официальной документации.
 
-# Expected output
-You MUST provide output in the form of several markdown files in English in this directory (agent). 
-They must contain: 
-- overview of current technologies like Tempo, Opentelemetry etc.
-- high level overview of the system that is being designed
-- detailed low level overview of the system that is being designed
-- detailed low level overview of the storage system to be used
-- detailed low level overview of the domain model to be used in the system
-- detailed low level overview of the use cases that the system will handle 
-- sequence diagrams
-- ER diagrams
+# Ожидаемый результат
+Результат ОБЯЗАТЕЛЬНО должен быть представлен в виде нескольких Markdown-файлов на английском языке в каталоге `agent`.
+Они должны содержать:
+- обзор существующих технологий, таких как Tempo и OpenTelemetry;
+- высокоуровневый обзор проектируемой системы;
+- детальное описание проектируемой системы;
+- детальное описание используемой системы хранения;
+- детальное описание доменной модели системы;
+- детальное описание сценариев использования, которые будет поддерживать система;
+- диаграммы последовательности;
+- ER-диаграммы.
 
-Since the task is VERY complex and expensive in terms of tokens and context used by the model, use several independent subagents
-to explore it. 
+Поскольку задача очень сложная и требует значительных затрат токенов и контекста модели, используйте несколько независимых
+субагентов для её исследования.
