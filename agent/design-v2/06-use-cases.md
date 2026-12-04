@@ -1,20 +1,20 @@
-# 06 — TCS v2: Use Cases
+# 06 — TCS v2: варианты использования
 
-**Related documents:** [02 High-level design](02-high-level-design.md) · [03 Low-level design](03-low-level-design.md) · [04 Storage](04-storage-design.md) · [07 Sequence diagrams](07-sequence-diagrams.md)
+**Связанные документы:** [02 Высокоуровневый проект](02-high-level-design.md) · [03 Низкоуровневый проект](03-low-level-design.md) · [04 Хранение](04-storage-design.md) · [07 Диаграммы последовательности](07-sequence-diagrams.md)
 
 ---
 
-## 1. Actors
+## 1. Участники
 
-| Actor | Description |
+| Участник | Описание |
 |---|---|
-| **Service developer** | Instruments a Spring Boot service with the starter and `@TraceAttribute(s)`. |
-| **Instrumented service** | Produces OTLP records to `otlp-traces` at runtime. |
-| **Support engineer** (analyst) | Looks up traces in the UI by trace id, span id, user id, client id, and follows business operations. |
-| **TCS operator** | Deploys TCS, sets configuration (window, definitions), watches metrics, handles the DLQ. |
-| **Clock** | Drives partition maintenance in `tc-ingester`. |
+| **Разработчик сервиса** | Инструментирует сервис Spring Boot стартером и `@TraceAttribute(s)`. |
+| **Инструментированный сервис** | Производит записи OTLP в `otlp-traces` во время выполнения. |
+| **Инженер поддержки** (аналитик) | Ищет трейсы в UI по trace id, span id, user id, client id и прослеживает бизнес-операции. |
+| **Оператор TCS** | Развёртывает TCS, задаёт конфигурацию (окно, определения), наблюдает метрики, обрабатывает DLQ. |
+| **Часы** | Управляют обслуживанием партиций в `tc-ingester`. |
 
-## 2. Use-case diagram
+## 2. Диаграмма вариантов использования
 
 ```mermaid
 flowchart LR
@@ -54,28 +54,28 @@ flowchart LR
     op --> UC09
 ```
 
-## 3. Global targets
+## 3. Общие целевые показатели
 
-| Target | Value |
+| Показатель | Значение |
 |---|---|
-| Freshness | p95 ≤ 10 s from Kafka append to queryable |
-| Trace by id | p95 < 500 ms (≤ 10 000 spans) |
-| Span by id | p95 < 300 ms |
-| Attribute search | p95 < 1 s |
-| Business operation | p95 < 1 s (≤ 200 traces) |
-| Retention | 60–70 min with defaults |
+| Актуальность | p95 ≤ 10 с от добавления в Kafka до доступности для запроса |
+| Трейс по id | p95 < 500 мс (≤ 10 000 спанов) |
+| Спан по id | p95 < 300 мс |
+| Поиск по атрибутам | p95 < 1 с |
+| Бизнес-операция | p95 < 1 с (≤ 200 трейсов) |
+| Retention | 60–70 мин со значениями по умолчанию |
 
-## 4. The Identity Provider example used throughout
+## 4. Сквозной пример Identity Provider
 
-An end user `u-42` logs into the book store (`client_id = bookstore`) through the IdP. Three HTTP requests produce three traces:
+Конечный пользователь `u-42` входит в книжный магазин (`client_id = bookstore`) через IdP. Три HTTP-запроса производят три трейса:
 
-| Trace | Request | Services | `@TraceAttribute`s set |
+| Трейс | Запрос | Сервисы | Установленные `@TraceAttribute` |
 |---|---|---|---|
-| **T1** `4bf92f3577b34da6a3ce929d0e0e4736` | `POST /login` (password, first factor) | `idp-gateway` → `idp-auth-service` → `idp-user-store` | `user_id=u-42`, `client_id=bookstore`, `auth.factor=PASSWORD`, `idp.auth_session_id=as-777` |
-| **T2** `0af7651916cd43dd8448eb211c80319c` | `POST /login/otp` (second factor, SMS) | `idp-gateway` → `idp-auth-service` → `idp-sms-sender` | `user_id=u-42`, `auth.factor=SMS`, `idp.auth_session_id=as-777`, `oauth.authorization_code=c0de…` (SHA-256 of the code) |
-| **T3** `b7ad6b7169203331b7ad6b7169203331` | `POST /oauth/token` (code exchange by the book store backend) | `idp-gateway` → `idp-token-service` | `client_id=bookstore`, `user_id=u-42`, `oauth.authorization_code=c0de…` |
+| **T1** `4bf92f3577b34da6a3ce929d0e0e4736` | `POST /login` (пароль, первый фактор) | `idp-gateway` → `idp-auth-service` → `idp-user-store` | `user_id=u-42`, `client_id=bookstore`, `auth.factor=PASSWORD`, `idp.auth_session_id=as-777` |
+| **T2** `0af7651916cd43dd8448eb211c80319c` | `POST /login/otp` (второй фактор, SMS) | `idp-gateway` → `idp-auth-service` → `idp-sms-sender` | `user_id=u-42`, `auth.factor=SMS`, `idp.auth_session_id=as-777`, `oauth.authorization_code=c0de…` (SHA-256 кода) |
+| **T3** `b7ad6b7169203331b7ad6b7169203331` | `POST /oauth/token` (обмен кода бэкендом книжного магазина) | `idp-gateway` → `idp-token-service` | `client_id=bookstore`, `user_id=u-42`, `oauth.authorization_code=c0de…` |
 
-T1 and T3 share no value directly; T2 bridges them. Configuration in `tc-query-api`:
+T1 и T3 напрямую не имеют общего значения; T2 связывает их. Конфигурация в `tc-query-api`:
 
 ```yaml
 tcs:
@@ -88,138 +88,138 @@ tcs:
 
 ---
 
-## 5. Use-case specifications
+## 5. Спецификации вариантов использования
 
-### UC-01 — Ingest OTLP trace records
+### UC-01 — Приём записей трейсов OTLP
 
-| Field | Value |
+| Поле | Значение |
 |---|---|
-| **Primary actor** | Instrumented service (via the starter) |
-| **Trigger** | `BatchSpanProcessor` exports a batch (every 5 s or 512 spans). |
-| **Preconditions** | Topic `otlp-traces` exists; partitions exist for the current time (UC-04). |
-| **Sequence** | [SD-01](07-sequence-diagrams.md#sd-01--uc-01-ingest-one-poll-batch), [SD-00](07-sequence-diagrams.md#sd-00--uc-12-producer-path-inside-a-service) |
+| **Основной участник** | Инструментированный сервис (через стартер) |
+| **Триггер** | `BatchSpanProcessor` экспортирует пакет (каждые 5 с или 512 спанов). |
+| **Предусловия** | Топик `otlp-traces` существует; партиции существуют для текущего времени (UC-04). |
+| **Последовательность** | [SD-01](07-sequence-diagrams.md#sd-01--uc-01-приём-одного-пакета-poll), [SD-00](07-sequence-diagrams.md#sd-00--uc-12-путь-производителя-внутри-сервиса) |
 
-**Main success scenario**
+**Основной успешный сценарий**
 
-1. `idp-auth-service` finishes the T2 server span. The exporter groups the batch by trace id and sends one record for T2: key `0af7651916cd43dd8448eb211c80319c`, value = `ExportTraceServiceRequest` with one `ResourceSpans` (`service.name = idp-auth-service`) and 6 spans, headers `tcs-searchable-attribute: user_id`, `…: auth.factor`, `…: idp.auth_session_id`, `…: oauth.authorization_code`.
-2. A `tc-ingester` consumer polls a batch of 500 records including this one (record timestamp 09:15:31.600Z).
-3. It checks the timestamp: not expired (expiry boundary 08:10), not in the future.
-4. It decodes the value and validates ids and times.
-5. It builds rows: 1 resource (hash `0x5c1e…`), 6 spans, and attribute rows only for the four declared keys: on the span that carries them, `user_id=u-42`, `auth.factor=SMS`, `idp.auth_session_id=as-777`, `oauth.authorization_code=c0de…`.
-6. In one transaction it upserts the resource (skipped: fresh in the cache), inserts spans and attribute rows with `ON CONFLICT DO NOTHING`, and commits.
-7. The container commits the offsets of the batch.
-8. T2 is queryable (UC-05, UC-07) — typically 1–6 s after the span ended (export delay + poll).
+1. `idp-auth-service` завершает server-спан T2. Экспортёр группирует пакет по trace id и отправляет одну запись для T2: ключ `0af7651916cd43dd8448eb211c80319c`, значение = `ExportTraceServiceRequest` с одним `ResourceSpans` (`service.name = idp-auth-service`) и 6 спанами, заголовки `tcs-searchable-attribute: user_id`, `…: auth.factor`, `…: idp.auth_session_id`, `…: oauth.authorization_code`.
+2. Потребитель `tc-ingester` получает через poll пакет из 500 записей, включая эту (временная метка записи 09:15:31.600Z).
+3. Он проверяет временную метку: не истекла (граница истечения 08:10), не в будущем.
+4. Декодирует значение и валидирует идентификаторы и время.
+5. Строит строки: 1 resource (хеш `0x5c1e…`), 6 спанов и строки атрибутов только для четырёх объявленных ключей: на спане, который их содержит, `user_id=u-42`, `auth.factor=SMS`, `idp.auth_session_id=as-777`, `oauth.authorization_code=c0de…`.
+6. В одной транзакции выполняет upsert resource (пропущен: свеж в кэше), вставляет спаны и строки атрибутов с `ON CONFLICT DO NOTHING` и фиксирует.
+7. Контейнер фиксирует смещения пакета.
+8. T2 доступен для запросов (UC-05, UC-07) — обычно через 1–6 с после завершения спана (задержка экспорта + poll).
 
-**Alternative and exception flows**
+**Альтернативные и исключительные потоки**
 
-- **1a. The record contains no searchable keys.** No headers; only `span` and `resource` rows.
-- **1b. The service does not use the starter** (e.g. an OTel Collector writes to the topic). There are no headers; only keys in `tcs.indexing.additional-keys` are indexed.
-- **3a. Record older than the window** → UC-04 alternative 2a.
-- **3b. Record timestamp more than `future-timestamp-tolerance` ahead** (CreateTime with a broken producer clock) → DLQ with `FUTURE_TIMESTAMP` (UC-03).
-- **4a. Undecodable or invalid** → UC-03.
-- **6a. PostgreSQL unavailable.** The transaction fails; the error handler retries the batch with back-off up to 30 s; nothing is committed; Kafka buffers. When PostgreSQL returns, ingestion catches up at the maximum rate.
-- **6b. No partition for a row (`23514`).** The listener ensures partitions and the batch is retried (UC-04).
-- **Partial traces.** T2's `idp-sms-sender` spans arrive in another record, possibly in another poll batch or seconds later. They are written independently; the trace is assembled when read.
+- **1a. Запись не содержит searchable-ключей.** Заголовков нет; только строки `span` и `resource`.
+- **1b. Сервис не использует стартер** (например, OTel Collector пишет в топик). Заголовков нет; индексируются только ключи в `tcs.indexing.additional-keys`.
+- **3a. Запись старше окна** → альтернатива 2a UC-04.
+- **3b. Временная метка записи более чем на `future-timestamp-tolerance` впереди** (CreateTime со сломанными часами производителя) → DLQ с `FUTURE_TIMESTAMP` (UC-03).
+- **4a. Недекодируемая или недопустимая** → UC-03.
+- **6a. PostgreSQL недоступен.** Транзакция завершается сбоем; обработчик ошибок повторяет пакет с задержкой до 30 с; ничего не фиксируется; Kafka буферизует. Когда PostgreSQL возвращается, приём догоняет с максимальной скоростью.
+- **6b. Нет партиции для строки (`23514`).** Слушатель обеспечивает партиции, и пакет повторяется (UC-04).
+- **Частичные трейсы.** Спаны `idp-sms-sender` T2 поступают в другой записи, возможно, в другом пакете poll или секундами позже. Они записываются независимо; трейс собирается при чтении.
 
-**Postconditions**
+**Постусловия**
 
-- Every span of the batch is stored exactly once; searchable values are indexed; offsets are committed after the database commit.
+- Каждый спан пакета хранится ровно один раз; searchable-значения индексируются; смещения фиксируются после фиксации базы данных.
 
-**Business rules**
+**Бизнес-правила**
 
-- BR-01-1: Only declared keys are indexed (02 ADR-05). Other attributes are stored but not searchable.
-- BR-01-2: The partition time is the record timestamp, not the span time (02 ADR-03).
-- BR-01-3: A key-vs-payload mismatch is counted, not rejected.
+- BR-01-1: Индексируются только объявленные ключи (02 ADR-05). Остальные атрибуты хранятся, но по ним нельзя искать.
+- BR-01-2: Временем партиции является временная метка записи, а не время спана (02 ADR-03).
+- BR-01-3: Несоответствие ключа полезной нагрузке учитывается, а не отклоняется.
 
 ---
 
-### UC-02 — Replay and duplicates are harmless
+### UC-02 — Повторное воспроизведение и дубликаты безвредны
 
-| Field | Value |
+| Поле | Значение |
 |---|---|
-| **Primary actor** | TCS operator (deliberate replay) or the system (crash between database commit and offset commit) |
-| **Trigger** | `kafka-consumer-groups --reset-offsets --to-datetime …` for group `tc-ingester`, or a rebalance after a crash. |
-| **Sequence** | [SD-02](07-sequence-diagrams.md#sd-02--uc-02-replay-after-a-crash-between-database-commit-and-offset-commit) |
+| **Основной участник** | Оператор TCS (намеренное повторное воспроизведение) или система (авария между фиксацией базы данных и фиксацией смещения) |
+| **Триггер** | `kafka-consumer-groups --reset-offsets --to-datetime …` для группы `tc-ingester` или rebalance после аварии. |
+| **Последовательность** | [SD-02](07-sequence-diagrams.md#sd-02--uc-02-повторное-воспроизведение-после-аварии-между-фиксацией-базы-данных-и-фиксацией-смещения) |
 
-**Main success scenario**
+**Основной успешный сценарий**
 
-1. An ingester pod commits a transaction and dies before committing offsets.
-2. Another consumer receives the same records (same partitions, offsets, timestamps).
-3. It builds identical rows; `received_at` equals the Kafka timestamp, so `span_uk` and `trace_attribute_uk` conflict; nothing is inserted.
-4. Offsets are committed.
+1. Pod инжестора фиксирует транзакцию и завершается до фиксации смещений.
+2. Другой потребитель получает те же записи (те же партиции, смещения, временные метки).
+3. Он строит идентичные строки; `received_at` равен временной метке Kafka, поэтому `span_uk` и `trace_attribute_uk` конфликтуют; ничего не вставляется.
+4. Смещения фиксируются.
 
-**Alternatives**
+**Альтернативы**
 
-- **Operator replay of the last hour** (e.g. after restoring PostgreSQL, 04 §13). Records still in the window are written (or skipped as duplicates); older ones are counted as expired.
+- **Повторное воспроизведение последнего часа оператором** (например, после восстановления PostgreSQL, 04 §13). Записи, всё ещё находящиеся в окне, записываются (или пропускаются как дубликаты); более старые учитываются как истёкшие.
 
-**Postconditions**: the set of rows is the same as without the replay.
+**Постусловия**: набор строк такой же, как без повторного воспроизведения.
 
 ---
 
-### UC-03 — Poison record to DLQ
+### UC-03 — Poison-запись в DLQ
 
-| Field | Value |
+| Поле | Значение |
 |---|---|
-| **Primary actor** | System |
-| **Trigger** | A record cannot be decoded or fails validation. |
-| **Sequence** | [SD-03](07-sequence-diagrams.md#sd-03--uc-03-poison-record-to-the-dlq) |
+| **Основной участник** | Система |
+| **Триггер** | Запись невозможно декодировать или она не проходит валидацию. |
+| **Последовательность** | [SD-03](07-sequence-diagrams.md#sd-03--uc-03-poison-запись-в-dlq) |
 
-**Main success scenario**
+**Основной успешный сценарий**
 
-1. A record's value is a v1 `TraceMessage` JSON (a service still on the old starter).
-2. `ExportTraceServiceRequest.parseFrom` throws `InvalidProtocolBufferException`.
-3. The ingester publishes the original key and value to `otlp-traces.dlq` with headers `tcs-dlq-reason=UNDECODABLE`, `tcs-dlq-exception=<message>`, `tcs-dlq-source-partition`, `tcs-dlq-source-offset`, and waits for the acknowledgement.
-4. The rest of the batch is written normally; offsets are committed.
-5. `tcs.ingest.records{outcome=dead_letter}` increments; the operator is alerted.
+1. Значение записи — JSON `TraceMessage` v1 (сервис всё ещё на старом стартере).
+2. `ExportTraceServiceRequest.parseFrom` выбрасывает `InvalidProtocolBufferException`.
+3. Инжестор публикует исходные ключ и значение в `otlp-traces.dlq` с заголовками `tcs-dlq-reason=UNDECODABLE`, `tcs-dlq-exception=<message>`, `tcs-dlq-source-partition`, `tcs-dlq-source-offset` и ждёт подтверждения.
+4. Остальная часть пакета записывается нормально; смещения фиксируются.
+5. `tcs.ingest.records{outcome=dead_letter}` увеличивается; оператор получает оповещение.
 
-**Alternatives**
+**Альтернативы**
 
-- **2a. Invalid id length or all-zero id** → `INVALID_ID`. **2b. `end < start`** → `INVALID_TIME`. **2c. Timestamp too far ahead** → `FUTURE_TIMESTAMP`.
-- **3a. DLQ unavailable.** The send times out; the batch fails and is retried (no record is lost; the poison record may be published twice).
-- **Re-drive.** After fixing the producer or TCS, the operator replays DLQ records into `otlp-traces` with a standard tool (e.g. `kcat`); TCS has no re-drive endpoint in v2.
+- **2a. Недопустимая длина id или полностью нулевой id** → `INVALID_ID`. **2b. `end < start`** → `INVALID_TIME`. **2c. Временная метка слишком далеко впереди** → `FUTURE_TIMESTAMP`.
+- **3a. DLQ недоступен.** Отправка истекает по времени; пакет завершается сбоем и повторяется (запись не теряется; poison-запись может быть опубликована дважды).
+- **Повторная обработка.** После исправления производителя или TCS оператор повторно воспроизводит записи DLQ в `otlp-traces` стандартным инструментом (например, `kcat`); в v2 у TCS нет эндпоинта повторной обработки.
 
-**Business rules**: BR-03-1: one invalid span rejects the whole record.
+**Бизнес-правила**: BR-03-1: один недопустимый спан отклоняет всю запись.
 
 ---
 
-### UC-04 — Retention and partition management
+### UC-04 — Retention и управление партициями
 
-| Field | Value |
+| Поле | Значение |
 |---|---|
-| **Primary actor** | Clock (`PartitionMaintainer`, every minute, one instance via advisory lock) |
-| **Preconditions** | Configuration `tcs.retention.*` (defaults: window 1 h, width 10 min, ahead 30 min, grace 1 min, lock timeout 2 s). |
-| **Sequence** | [SD-04](07-sequence-diagrams.md#sd-04--uc-04-partition-maintenance) |
+| **Основной участник** | Часы (`PartitionMaintainer`, каждую минуту, один экземпляр через advisory lock) |
+| **Предусловия** | Конфигурация `tcs.retention.*` (по умолчанию: окно 1 ч, ширина 10 мин, ahead 30 мин, grace 1 мин, lock timeout 2 с). |
+| **Последовательность** | [SD-04](07-sequence-diagrams.md#sd-04--uc-04-обслуживание-партиций) |
 
-**Main success scenario** (now = 10:47:00Z)
+**Основной успешный сценарий** (now = 10:47:00Z)
 
-1. Each of the following steps runs in its own transaction that first takes `pg_try_advisory_xact_lock`; an instance that does not get the lock skips the step.
-2. `tc.ensure_partitions(09:40, 11:17, 10 min)` creates partitions up to `[11:10, 11:20)` for `span` and `trace_attribute` (those that do not exist yet).
-3. `tc.drop_partitions_ending_before(09:40, 2 s)` drops `span_p20261128t093000` and `trace_attribute_p20261128t093000` and commits at once, releasing the parents.
-4. Only after a successful drop: `tc.delete_resources_last_seen_before(09:30)` removes resources of services that stopped sending, and
-5. `tc.analyze_data_tables()` refreshes planner statistics of the parents and partitions (same transaction as step 4).
-6. `tcs.partitions.ahead` reports 30 min.
+1. Каждый из следующих шагов выполняется в собственной транзакции, которая сначала берёт `pg_try_advisory_xact_lock`; экземпляр, не получивший блокировку, пропускает шаг.
+2. `tc.ensure_partitions(09:40, 11:17, 10 min)` создаёт партиции до `[11:10, 11:20)` для `span` и `trace_attribute` (те, которые ещё не существуют).
+3. `tc.drop_partitions_ending_before(09:40, 2 s)` удаляет `span_p20261128t093000` и `trace_attribute_p20261128t093000` и сразу фиксирует, освобождая родителей.
+4. Только после успешного drop: `tc.delete_resources_last_seen_before(09:30)` удаляет resource сервисов, прекративших отправку, и
+5. `tc.analyze_data_tables()` обновляет статистику планировщика родителей и партиций (та же транзакция, что шаг 4).
+6. `tcs.partitions.ahead` сообщает 30 мин.
 
-**Alternatives**
+**Альтернативы**
 
-- **2a. Expired records arrive** (an ingester outage longer than the window, then catch-up). Records with timestamp < 09:40 are counted in `tcs.ingest.records{outcome=expired}` and skipped; their offsets are committed.
-- **3a. The drop cannot get its lock within 2 s** (a long query on the parent). The function fails; the transaction rolls back; the next run retries. An alert fires after 3 consecutive failures.
-- **First start on an empty schema.** The migrator has created the first partitions; the maintainer also runs before the listener starts.
-- **Width changed from 10 to 5 min.** New partitions continue from the newest upper bound with 5 min width; old ones are dropped on schedule.
-- **Window changed from 1 h to 2 h.** Takes effect at the next run: nothing is dropped until data is 2 h old. Disk usage doubles (04 §9.3).
+- **2a. Поступают истёкшие записи** (сбой инжестора дольше окна, затем догон). Записи с временной меткой < 09:40 учитываются в `tcs.ingest.records{outcome=expired}` и пропускаются; их смещения фиксируются.
+- **3a. Drop не может получить блокировку в течение 2 с** (длительный запрос на родителе). Функция завершается сбоем; транзакция откатывается; следующий запуск повторяет. Оповещение срабатывает после 3 последовательных сбоев.
+- **Первый запуск на пустой схеме.** Migrator создал первые партиции; maintainer также выполняется до запуска слушателя.
+- **Ширина изменена с 10 на 5 мин.** Новые партиции продолжаются от новейшей верхней границы с шириной 5 мин; старые удаляются по расписанию.
+- **Окно изменено с 1 ч на 2 ч.** Вступает в силу при следующем запуске: ничего не удаляется, пока данным не исполнится 2 ч. Использование диска удваивается (04 §9.3).
 
-**Postconditions**: partitions exist from the expiry boundary to `now + ahead`; nothing older than `now − window − grace − width` remains.
+**Постусловия**: партиции существуют от границы истечения до `now + ahead`; ничего старше `now − window − grace − width` не остаётся.
 
 ---
 
-### UC-05 — Get trace by id
+### UC-05 — Получение трейса по id
 
-| Field | Value |
+| Поле | Значение |
 |---|---|
-| **Primary actor** | Support engineer (UI) |
-| **Trigger** | A trace id from a log line, an error report, or a search result. |
-| **Sequence** | [SD-05](07-sequence-diagrams.md#sd-05--uc-05-get-trace-by-id) |
+| **Основной участник** | Инженер поддержки (UI) |
+| **Триггер** | Trace id из строки лога, отчёта об ошибке или результата поиска. |
+| **Последовательность** | [SD-05](07-sequence-diagrams.md#sd-05--uc-05-получение-трейса-по-id) |
 
-**Main success scenario**
+**Основной успешный сценарий**
 
 ```http
 GET /api/v2/traces/0af7651916cd43dd8448eb211c80319c
@@ -273,26 +273,26 @@ HTTP/1.1 200 OK
 }
 ```
 
-(12 further spans omitted.)
+(Ещё 12 спанов опущены.)
 
-**Alternatives**
+**Альтернативы**
 
-- **Not found** → `404 TRACE_NOT_FOUND`, detail "not found within the retention window of 1 h".
-- **Invalid id** (`0af7…` with 31 characters) → `400 INVALID_TRACE_ID`.
-- **Root fragment expired or not yet arrived** → `rootSpanFound = false`; the UI shows "partial trace".
-- **More than 10 000 spans** → first 10 000 by start time, `truncated = true`.
+- **Не найдено** → `404 TRACE_NOT_FOUND`, detail "not found within the retention window of 1 h".
+- **Недопустимый id** (`0af7…` из 31 символа) → `400 INVALID_TRACE_ID`.
+- **Корневой фрагмент истёк или ещё не поступил** → `rootSpanFound = false`; UI показывает «partial trace».
+- **Более 10 000 спанов** → первые 10 000 по времени начала, `truncated = true`.
 
 ---
 
-### UC-06 — Find trace by span id
+### UC-06 — Поиск трейса по span id
 
-| Field | Value |
+| Поле | Значение |
 |---|---|
-| **Primary actor** | Support engineer |
-| **Trigger** | A span id from a log line (`spanId` in the MDC) or another tool. |
-| **Sequence** | [SD-06](07-sequence-diagrams.md#sd-06--uc-06-find-trace-by-span-id) |
+| **Основной участник** | Инженер поддержки |
+| **Триггер** | Span id из строки лога (`spanId` в MDC) или другого инструмента. |
+| **Последовательность** | [SD-06](07-sequence-diagrams.md#sd-06--uc-06-поиск-трейса-по-span-id) |
 
-**Main success scenario**
+**Основной успешный сценарий**
 
 ```http
 GET /api/v2/spans/00f067aa0ba902b7
@@ -308,29 +308,29 @@ GET /api/v2/spans/00f067aa0ba902b7
 }
 ```
 
-The UI navigates to `/traces/0af7651916cd43dd8448eb211c80319c?span=00f067aa0ba902b7` and highlights the span.
+UI переходит на `/traces/0af7651916cd43dd8448eb211c80319c?span=00f067aa0ba902b7` и выделяет спан.
 
-**Alternatives**: no match → empty list, UI says "not found within 1 h"; several matches → the UI lists them.
+**Альтернативы**: совпадений нет → пустой список, UI сообщает «not found within 1 h»; несколько совпадений → UI перечисляет их.
 
 ---
 
-### UC-07 — Search traces by attributes
+### UC-07 — Поиск трейсов по атрибутам
 
-| Field | Value |
+| Поле | Значение |
 |---|---|
-| **Primary actor** | Support engineer |
-| **Trigger** | "User u-42 says login to the book store failed around 09:15." |
-| **Sequence** | [SD-07](07-sequence-diagrams.md#sd-07--uc-07-search-traces-by-attributes) |
+| **Основной участник** | Инженер поддержки |
+| **Триггер** | «Пользователь u-42 сообщает, что вход в книжный магазин не удался около 09:15». |
+| **Последовательность** | [SD-07](07-sequence-diagrams.md#sd-07--uc-07-поиск-трейсов-по-атрибутам) |
 
-**Main success scenario**
+**Основной успешный сценарий**
 
 ```http
 GET /api/v2/traces?attr.user_id=u-42&attr.client_id=bookstore&from=2026-11-28T09:00:00Z&limit=20
 ```
 
-1. The API parses two criteria and the time range.
-2. It finds traces having both `user_id=u-42` and `client_id=bookstore` (T1 and T3; T2 has no `client_id`).
-3. It loads the summaries of the page.
+1. API разбирает два критерия и временной диапазон.
+2. Находит трейсы, имеющие как `user_id=u-42`, так и `client_id=bookstore` (T1 и T3; у T2 нет `client_id`).
+3. Загружает сводки страницы.
 
 ```json
 {
@@ -347,28 +347,28 @@ GET /api/v2/traces?attr.user_id=u-42&attr.client_id=bookstore&from=2026-11-28T09
 }
 ```
 
-4. The engineer opens T1 and, from there, the `idp.login` operation (UC-10), which brings in T2.
+4. Инженер открывает T1 и оттуда операцию `idp.login` (UC-10), которая привлекает T2.
 
-**Alternatives**
+**Альтернативы**
 
-- **No criterion** → `400 NO_CRITERIA` (trace id and span id lookups have their own endpoints).
-- **`from` before the window** → clamped; response header `Warning: 299 - "from clamped to the retention window start 2026-11-28T08:10:00Z"`.
-- **Key not searchable** (e.g. `attr.http.route=/login`): no rows exist, so the result is empty. The UI's key selector offers only keys seen in the window (UC-08), which prevents this in practice.
-- **Too broad** (`attr.auth.factor=SMS` over an hour) → may hit the 5 s timeout → `503 QUERY_TIMEOUT` "add another criterion or narrow the time range".
-- **Next page** → `cursor=<nextCursor>`.
+- **Нет критерия** → `400 NO_CRITERIA` (поиск trace id и span id имеет собственные эндпоинты).
+- **`from` раньше окна** → ограничивается; заголовок ответа `Warning: 299 - "from clamped to the retention window start 2026-11-28T08:10:00Z"`.
+- **Ключ не searchable** (например, `attr.http.route=/login`): строк не существует, поэтому результат пуст. Селектор ключей UI предлагает только ключи, встреченные в окне (UC-08), что на практике предотвращает это.
+- **Слишком широкий** (`attr.auth.factor=SMS` за час) → может достичь тайм-аута 5 с → `503 QUERY_TIMEOUT` «add another criterion or narrow the time range».
+- **Следующая страница** → `cursor=<nextCursor>`.
 
-**Business rules**: BR-07-1: criteria are AND-ed; BR-07-2: values match exactly as canonical text (04 §5.3); BR-07-3 (changed, Phase 3 review): results are ordered by trace id, descending — a stable order, because matching-span aggregates mutate under late-arriving spans and moved traces across page cursors.
+**Бизнес-правила**: BR-07-1: критерии объединяются AND; BR-07-2: значения точно совпадают как канонический текст (04 §5.3); BR-07-3 (изменено, ревью фазы 3): результаты упорядочены по trace id по убыванию — стабильный порядок, потому что агрегаты совпадающих спанов изменяются при поздно поступающих спанах и перемещали трейсы через cursor страниц.
 
 ---
 
-### UC-08 — Discover searchable keys
+### UC-08 — Обнаружение searchable-ключей
 
-| Field | Value |
+| Поле | Значение |
 |---|---|
-| **Primary actor** | Support engineer (UI autocomplete); service developer (checking that a new key works) |
-| **Sequence** | [SD-08](07-sequence-diagrams.md#sd-08--uc-08-discover-searchable-keys) |
+| **Основной участник** | Инженер поддержки (автодополнение UI); разработчик сервиса (проверка работы нового ключа) |
+| **Последовательность** | [SD-08](07-sequence-diagrams.md#sd-08--uc-08-обнаружение-searchable-ключей) |
 
-**Main success scenario**
+**Основной успешный сценарий**
 
 ```http
 GET /api/v2/attribute-keys
@@ -378,35 +378,35 @@ GET /api/v2/attribute-keys
 ["auth.factor", "client_id", "idp.auth_session_id", "oauth.authorization_code", "user_id"]
 ```
 
-**How a key becomes searchable** (developer view):
+**Как ключ становится searchable** (для разработчика):
 
-1. Annotate a method: `@TraceAttribute(key = "order_id", value = "id")` (UC-12). `searchable` defaults to `true`.
-2. Deploy. The first span carrying `order_id` is exported with header `tcs-searchable-attribute: order_id`.
-3. Within seconds `order_id` appears in `/attribute-keys`. No TCS change is needed.
+1. Аннотировать метод: `@TraceAttribute(key = "order_id", value = "id")` (UC-12). `searchable` по умолчанию равен `true`.
+2. Развернуть. Первый спан с `order_id` экспортируется с заголовком `tcs-searchable-attribute: order_id`.
+3. В течение нескольких секунд `order_id` появляется в `/attribute-keys`. Изменение TCS не требуется.
 
-Alternatives: keys set without the annotation are made searchable with `tcs.tracing.searchable-attribute-keys` (starter) or `tcs.indexing.additional-keys` (TCS); baggage tag fields are searchable automatically.
+Альтернативы: ключи, заданные без аннотации, делаются searchable с `tcs.tracing.searchable-attribute-keys` (стартер) или `tcs.indexing.additional-keys` (TCS); поля baggage tag автоматически являются searchable.
 
 ---
 
-### UC-09 — View a business operation
+### UC-09 — Просмотр бизнес-операции
 
-| Field | Value |
+| Поле | Значение |
 |---|---|
-| **Primary actor** | Support engineer |
-| **Trigger** | "Show me the whole login of session `as-777`." |
-| **Preconditions** | Definition `idp.login` is configured; T1, T2, T3 are within the window. |
-| **Sequence** | [SD-09](07-sequence-diagrams.md#sd-09--uc-09-idp-login-walk-t1-t2-t3) |
+| **Основной участник** | Инженер поддержки |
+| **Триггер** | «Показать весь вход сессии `as-777`». |
+| **Предусловия** | Определение `idp.login` настроено; T1, T2, T3 находятся в окне. |
+| **Последовательность** | [SD-09](07-sequence-diagrams.md#sd-09--uc-09-обход-входа-idp-t1-t2-t3) |
 
-**Main success scenario**
+**Основной успешный сценарий**
 
 ```http
 GET /api/v2/business-operations/idp.login?key=idp.auth_session_id&value=as-777
 ```
 
-1. The API validates that `idp.login` exists and that `idp.auth_session_id` is one of its keys.
-2. **Round 1.** Traces with `idp.auth_session_id=as-777` → {T1, T2}. Values of the definition's keys on T1, T2 → `as-777` (known), `oauth.authorization_code=c0de…` (new).
-3. **Round 2.** Traces with `oauth.authorization_code=c0de…` → {T2, T3}; T3 is new. Values on T3 → `c0de…` (known): no new values, the walk ends.
-4. Summaries of T1, T2, T3 are loaded and ordered by start.
+1. API проверяет, что `idp.login` существует и `idp.auth_session_id` является одним из его ключей.
+2. **Раунд 1.** Трейсы с `idp.auth_session_id=as-777` → {T1, T2}. Значения ключей определения на T1, T2 → `as-777` (известно), `oauth.authorization_code=c0de…` (новое).
+3. **Раунд 2.** Трейсы с `oauth.authorization_code=c0de…` → {T2, T3}; T3 новый. Значения на T3 → `c0de…` (известно): новых значений нет, обход заканчивается.
+4. Сводки T1, T2, T3 загружаются и упорядочиваются по началу.
 
 ```json
 {
@@ -428,72 +428,72 @@ GET /api/v2/business-operations/idp.login?key=idp.auth_session_id&value=as-777
 }
 ```
 
-The UI shows the three traces on one time axis (first factor → second factor → token exchange) with a 38 s span.
+UI показывает три трейса на одной оси времени (первый фактор → второй фактор → обмен токена) с диапазоном 38 с.
 
-**Alternatives**
+**Альтернативы**
 
-- **Start from the alias**: `?key=oauth.authorization_code&value=c0de…` finds {T2, T3}, then `as-777` → T1. Same result.
-- **T3 arrived before T2** (or T2's fragment with the code is still in flight): starting from `as-777` returns {T1, T2} only until that fragment is stored; the next request includes T3. No merge step is needed because nothing is persisted.
-- **T1 expired** (the login took longer than the window, or is looked at later): the result has T2, T3; `primaryValues` still contains `as-777` (from T2).
-- **Hub value**: a mistakenly configured key such as `client_id` would connect thousands of traces. The walk stops after `max-traces` (200): `truncated = true`, UI banner "operation truncated — check the definition's keys".
-- **Unknown definition** → `404 UNKNOWN_DEFINITION`. **Foreign key** → `400 KEY_NOT_IN_DEFINITION`.
-- **No trace has the value** → `200` with empty `traces`.
+- **Начало с alias**: `?key=oauth.authorization_code&value=c0de…` находит {T2, T3}, затем `as-777` → T1. Тот же результат.
+- **T3 поступил до T2** (или фрагмент T2 с кодом ещё в пути): начало с `as-777` возвращает только {T1, T2}, пока этот фрагмент не сохранён; следующий запрос включает T3. Шаг слияния не нужен, потому что ничего не сохраняется.
+- **T1 истёк** (вход занял больше окна или просматривается позже): результат содержит T2, T3; `primaryValues` по-прежнему содержит `as-777` (из T2).
+- **Значение hub**: ошибочно настроенный ключ, такой как `client_id`, связал бы тысячи трейсов. Обход останавливается после `max-traces` (200): `truncated = true`, баннер UI «operation truncated — check the definition's keys».
+- **Неизвестное определение** → `404 UNKNOWN_DEFINITION`. **Чужой ключ** → `400 KEY_NOT_IN_DEFINITION`.
+- **Ни один трейс не имеет значения** → `200` с пустыми `traces`.
 
-**Business rules**
+**Бизнес-правила**
 
-- BR-09-1: Linking is computed at query time from the attribute index (02 ADR-06).
-- BR-09-2: Only the definition's keys are followed; definitions never mix.
-- BR-09-3: The operation has errors if any of its traces has an error span.
+- BR-09-1: Связывание вычисляется во время запроса из индекса атрибутов (02 ADR-06).
+- BR-09-2: Следуют только ключи определения; определения никогда не смешиваются.
+- BR-09-3: Операция содержит ошибки, если любой из её трейсов имеет спан с ошибкой.
 
 ---
 
-### UC-10 — Business operations of a trace
+### UC-10 — Бизнес-операции трейса
 
-| Field | Value |
+| Поле | Значение |
 |---|---|
-| **Primary actor** | Support engineer (trace view) |
-| **Sequence** | [SD-10](07-sequence-diagrams.md#sd-10--uc-10-business-operations-of-a-trace) |
+| **Основной участник** | Инженер поддержки (представление трейса) |
+| **Последовательность** | [SD-10](07-sequence-diagrams.md#sd-10--uc-10-бизнес-операции-трейса) |
 
-**Main success scenario**
+**Основной успешный сценарий**
 
 ```http
 GET /api/v2/traces/b7ad6b7169203331b7ad6b7169203331/business-operations
 ```
 
-1. For each configured definition, the walk starts from T3.
-2. `idp.login`: T3's values → `c0de…` → {T2, T3} → `as-777` → {T1} → nothing new. Result: T1, T2, T3.
-3. Definitions for which T3 has no value are omitted.
+1. Для каждого настроенного определения обход начинается с T3.
+2. `idp.login`: значения T3 → `c0de…` → {T2, T3} → `as-777` → {T1} → ничего нового. Результат: T1, T2, T3.
+3. Определения, для которых T3 не имеет значения, опускаются.
 
-Response: a list with one `BusinessOperationView` as in UC-09. The trace view shows a chip "idp.login · as-777 · 3 traces" linking to the operation page.
-
----
-
-### UC-11 — Use the UI
-
-| Field | Value |
-|---|---|
-| **Primary actor** | Support engineer |
-| **Sequence** | [SD-11](07-sequence-diagrams.md#sd-11--uc-11-ui-login-and-search) |
-
-**Main success scenario**
-
-1. The engineer opens `https://tcs.example.org`; `oidc-client-ts` redirects to the corporate IdP (Authorization Code + PKCE) and returns with tokens.
-2. On the search page they paste a 32-character id → trace view (UC-05); a 16-character id → span lookup (UC-06); or add attribute rows with key autocomplete (UC-08) → results (UC-07).
-3. In the trace view they expand spans in the waterfall, open span details (attributes, events, links, resource), and follow a business operation chip (UC-10) to the operation timeline (UC-09).
-
-**Alternatives**: token expired → silent renew, else re-login; `403` (missing `tcs.read`) → "no access" page; `503 QUERY_TIMEOUT` → inline message with the hint.
+Ответ: список с одним `BusinessOperationView`, как в UC-09. Представление трейса показывает chip «idp.login · as-777 · 3 traces», ведущий на страницу операции.
 
 ---
 
-### UC-12 — Annotate methods with `@TraceAttributes`
+### UC-11 — Использование UI
 
-| Field | Value |
+| Поле | Значение |
 |---|---|
-| **Primary actor** | Service developer |
-| **Preconditions** | The service depends on `otlp-kafka-export-tracing-starter` 0.1.x. |
-| **Sequence** | [SD-00](07-sequence-diagrams.md#sd-00--uc-12-producer-path-inside-a-service) |
+| **Основной участник** | Инженер поддержки |
+| **Последовательность** | [SD-11](07-sequence-diagrams.md#sd-11--uc-11-вход-в-ui-и-поиск) |
 
-**Main success scenario**
+**Основной успешный сценарий**
+
+1. Инженер открывает `https://tcs.example.org`; `oidc-client-ts` перенаправляет на корпоративный IdP (Authorization Code + PKCE) и возвращает с токенами.
+2. На странице поиска он вставляет 32-символьный id → представление трейса (UC-05); 16-символьный id → поиск спана (UC-06); или добавляет строки атрибутов с автодополнением ключа (UC-08) → результаты (UC-07).
+3. В представлении трейса он раскрывает спаны в waterfall, открывает сведения о спане (атрибуты, события, связи, resource) и переходит по chip бизнес-операции (UC-10) на временную шкалу операции (UC-09).
+
+**Альтернативы**: токен истёк → незаметное обновление, иначе повторный вход; `403` (отсутствует `tcs.read`) → страница «no access»; `503 QUERY_TIMEOUT` → встроенное сообщение с подсказкой.
+
+---
+
+### UC-12 — Аннотирование методов `@TraceAttributes`
+
+| Поле | Значение |
+|---|---|
+| **Основной участник** | Разработчик сервиса |
+| **Предусловия** | Сервис зависит от `otlp-kafka-export-tracing-starter` 0.1.x. |
+| **Последовательность** | [SD-00](07-sequence-diagrams.md#sd-00--uc-12-путь-производителя-внутри-сервиса) |
+
+**Основной успешный сценарий**
 
 ```java
 @Service
@@ -511,40 +511,40 @@ class SecondFactorService {
 }
 ```
 
-1. `verify` returns `SecondFactorResult(userId="u-42", factor=SMS, authorizationCode="…")`.
-2. The interceptor evaluates the five expressions against the result (root) and the arguments, and sets `user_id`, `auth.factor`, `idp.auth_session_id`, `oauth.authorization_code` as strings and `otp.attempt` as an int on `Span.current()`.
-3. It adds the four searchable keys to `SearchableAttributeKeys`.
-4. When the span is exported, its record carries four `tcs-searchable-attribute` headers.
+1. `verify` возвращает `SecondFactorResult(userId="u-42", factor=SMS, authorizationCode="…")`.
+2. Перехватчик вычисляет пять выражений по результату (root) и аргументам и устанавливает `user_id`, `auth.factor`, `idp.auth_session_id`, `oauth.authorization_code` как строки и `otp.attempt` как int на `Span.current()`.
+3. Добавляет четыре searchable-ключа в `SearchableAttributeKeys`.
+4. При экспорте спана его запись содержит четыре заголовка `tcs-searchable-attribute`.
 
-**Alternatives**
+**Альтернативы**
 
-- **Repeated form**: five `@TraceAttribute` annotations directly on the method — identical behaviour.
-- **Method throws**: no attributes are set; the exception propagates unchanged.
-- **Method returns `null`**: expressions using only arguments (`#sessionId`) are applied; those reading the result are skipped (DEBUG log).
-- **Expression error** (typo `userid`): WARN log with key, expression and method; other attributes are still set; the method's result is returned.
-- **Existing single `@TraceAttribute(key, value)` usages** keep working unchanged.
+- **Повторяющаяся форма**: пять аннотаций `@TraceAttribute` непосредственно на методе — идентичное поведение.
+- **Метод выбрасывает исключение**: атрибуты не устанавливаются; исключение распространяется без изменений.
+- **Метод возвращает `null`**: применяются выражения, использующие только аргументы (`#sessionId`); читающие результат пропускаются (лог DEBUG).
+- **Ошибка выражения** (опечатка `userid`): лог WARN с ключом, выражением и методом; остальные атрибуты всё равно устанавливаются; результат метода возвращается.
+- **Существующие одиночные использования `@TraceAttribute(key, value)`** продолжают работать без изменений.
 
 ---
 
-## 6. Traceability
+## 6. Трассируемость
 
-### 6.1 Requirements to use cases, components and tables
+### 6.1 Требования к вариантам использования, компонентам и таблицам
 
-| FR | Use cases | Components | Tables |
+| FR | Варианты использования | Компоненты | Таблицы |
 |---|---|---|---|
 | FR-01, FR-02 | UC-01 | `OtlpRecordListener`, `IngestService`, `SpanBatchWriter` | `span`, `resource`, `trace_attribute` |
-| FR-03 | UC-02 | `SpanBatchWriter` | unique keys with `received_at` |
+| FR-03 | UC-02 | `SpanBatchWriter` | Уникальные ключи с `received_at` |
 | FR-04 | UC-03 | `OtlpRecordDecoder`, `DeadLetterPublisher` | — |
-| FR-05 | UC-04 | `PartitionMaintainer`, `RetentionWindow` | `data_partition`, partition functions |
+| FR-05 | UC-04 | `PartitionMaintainer`, `RetentionWindow` | `data_partition`, функции партиций |
 | FR-06 | UC-05 | `TraceAssembler`, `TraceReader` | `span`, `resource` |
 | FR-07 | UC-06 | `TraceReader` | `span` (`span_span_id_idx`) |
 | FR-08, FR-09 | UC-07, UC-08, UC-01 | `AttributeSearch`, `SearchableKeySelector` | `trace_attribute` |
 | FR-10 | UC-09, UC-10 | `OperationLinker`, `TraceAttributeLinks` | `trace_attribute` |
 | FR-11 | UC-08, UC-09 | `SearchController`, `BusinessOperationController` | `trace_attribute` |
 | FR-12 | UC-11 | `tc-ui` | — |
-| FR-13, FR-14 | UC-12 | starter: `KafkaSpanExporter`, `TraceAttributeInterceptor` | — |
+| FR-13, FR-14 | UC-12 | Стартер: `KafkaSpanExporter`, `TraceAttributeInterceptor` | — |
 
-### 6.2 Use cases to sequence diagrams
+### 6.2 Варианты использования к диаграммам последовательности
 
 | UC | SD |
 |---|---|

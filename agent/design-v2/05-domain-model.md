@@ -1,38 +1,38 @@
-# 05 — TCS v2: Domain Model
+# 05 — TCS v2: доменная модель
 
-**Related documents:** [02 High-level design](02-high-level-design.md) · [03 Low-level design](03-low-level-design.md) · [04 Storage](04-storage-design.md) · [08 ER diagrams](08-er-diagrams.md) · [v1 domain model](../design-v1/05-domain-model.md)
+**Связанные документы:** [02 Высокоуровневый проект](02-high-level-design.md) · [03 Низкоуровневый проект](03-low-level-design.md) · [04 Хранение](04-storage-design.md) · [08 ER-диаграммы](08-er-diagrams.md) · [доменная модель v1](../design-v1/05-domain-model.md)
 
-The v2 domain is much smaller than v1's: there is no enrichment, no configuration aggregate with revisions, no persisted business operation and no digest tier. What remains is (a) the trace data model taken from OTLP, (b) the rules that decide what is stored, searchable and kept, and (c) the business operation walk.
+Домен v2 значительно меньше домена v1: нет обогащения, агрегата конфигурации с ревизиями, сохраняемой бизнес-операции и уровня digest. Остаются (а) модель данных трейсов, взятая из OTLP, (б) правила, определяющие, что хранить, индексировать и сохранять, и (в) обход бизнес-операции.
 
-Everything in this document lives in `tc-domain` (`ru.aasmc.tracing.collector.domain`), is plain Java 25 with no framework dependency, and is tested with plain JUnit (09 Phase 1).
+Всё в этом документе находится в `tc-domain` (`ru.aasmc.tracing.collector.domain`), представляет собой обычную Java 25 без зависимостей от фреймворков и тестируется обычным JUnit (09, фаза 1).
 
 ---
 
-## 1. Ubiquitous language
+## 1. Единый язык
 
-| Term | Meaning |
+| Термин | Значение |
 |---|---|
-| **Span** | One OTLP span: an operation with a trace id, span id, optional parent, times, kind, status, attributes, events and links. |
-| **Trace** | All spans sharing one trace id within the retention window. Assembled at read time; never stored as a unit. |
-| **Fragment / record** | One Kafka record from `otlp-traces`: an `ExportTraceServiceRequest` holding some spans of one trace. A trace usually arrives as several fragments. |
-| **Received time** (`received_at`) | The Kafka record timestamp of the fragment that carried a span. Decides partition and expiry. |
-| **Resource** | The OTLP resource of a fragment (service name, instance, host, …), stored once per distinct content. |
-| **Retention window** | How long spans are kept, counted from received time (default 1 h). |
-| **Partition width** | The time span of one storage partition (default 10 min). |
-| **Searchable attribute** | A span attribute whose key is declared searchable for the record (by the producer's headers or TCS configuration). Its values are indexed. |
-| **Indexed value** | The canonical text form of a searchable attribute value, one per scalar. |
-| **Criterion** | `(key, value)` in a search; a search matches traces having all its criteria. |
-| **Business operation definition** | A named, ordered list of correlation keys; the first is the **primary key**. Configuration, not data. |
-| **Correlation key** | An attribute key that identifies one business operation across traces (e.g. `idp.auth_session_id`, `oauth.authorization_code`). |
-| **Correlation** | One occurrence of a correlation key's value on a span: `(trace, span, key, value, start)`. |
-| **Business operation** | The set of traces connected through shared correlation values of one definition. Computed on demand. |
-| **Primary value** | A value of the definition's primary key inside a business operation; used as the operation's display id. |
-| **Walk** | The breadth-first computation of a business operation from a starting trace or value. |
-| **Truncated** | A result cut by a configured limit (spans per trace, traces per operation, walk rounds). |
+| **Спан (Span)** | Один спан OTLP: операция с trace id, span id, необязательным родителем, временем, видом, статусом, атрибутами, событиями и связями. |
+| **Трейс (Trace)** | Все спаны с одним trace id в пределах окна retention. Собирается во время чтения; никогда не хранится как единое целое. |
+| **Фрагмент / запись** | Одна запись Kafka из `otlp-traces`: `ExportTraceServiceRequest`, содержащий часть спанов одного трейса. Трейс обычно поступает в виде нескольких фрагментов. |
+| **Время получения** (`received_at`) | Временная метка записи Kafka фрагмента, в котором поступил спан. Определяет партицию и истечение срока. |
+| **Ресурс (Resource)** | Ресурс OTLP фрагмента (имя сервиса, экземпляр, хост, …), хранимый один раз для каждого различного содержимого. |
+| **Окно retention** | Как долго хранятся спаны, отсчитывается от времени получения (по умолчанию 1 ч). |
+| **Ширина партиции** | Временной диапазон одной партиции хранения (по умолчанию 10 мин). |
+| **Searchable-атрибут** | Атрибут спана, ключ которого объявлен searchable для записи (заголовками производителя или конфигурацией TCS). Его значения индексируются. |
+| **Индексируемое значение** | Каноническая текстовая форма значения searchable-атрибута, по одной на скалярное значение. |
+| **Критерий** | `(key, value)` в поиске; поиск находит трейсы, удовлетворяющие всем его критериям. |
+| **Определение бизнес-операции** | Именованный упорядоченный список ключей корреляции; первый — **первичный ключ**. Конфигурация, а не данные. |
+| **Ключ корреляции** | Ключ атрибута, идентифицирующий одну бизнес-операцию в разных трейсах (например, `idp.auth_session_id`, `oauth.authorization_code`). |
+| **Корреляция** | Одно вхождение значения ключа корреляции в спане: `(trace, span, key, value, start)`. |
+| **Бизнес-операция** | Множество трейсов, связанных общими значениями корреляции одного определения. Вычисляется по требованию. |
+| **Первичное значение** | Значение первичного ключа определения внутри бизнес-операции; используется как отображаемый идентификатор операции. |
+| **Обход** | Вычисление бизнес-операции в ширину, начиная с трейса или значения. |
+| **Усечённый результат** | Результат, сокращённый настроенным пределом (спанов на трейс, трейсов на операцию, раундов обхода). |
 
 ---
 
-## 2. Contexts
+## 2. Контексты
 
 ```mermaid
 flowchart LR
@@ -60,13 +60,13 @@ flowchart LR
     query -- "shared kernel" --> linking
 ```
 
-- **Producer → Ingestion** is a published language: OTLP is owned by OpenTelemetry; the one TCS-specific element is the repeated `tcs-searchable-attribute` header.
-- **Shared kernel** (`domain.trace`, `domain.attribute`): ids, attribute values, spans, used by every TCS module.
-- The business operation context depends on the query context only through the `CorrelationLookup` port (§4.3).
+- **Producer → Ingestion** — опубликованный язык: OTLP принадлежит OpenTelemetry; единственный специфичный для TCS элемент — повторяющийся заголовок `tcs-searchable-attribute`.
+- **Общее ядро** (`domain.trace`, `domain.attribute`): идентификаторы, значения атрибутов, спаны, используемые каждым модулем TCS.
+- Контекст бизнес-операции зависит от контекста запросов только через порт `CorrelationLookup` (§4.3).
 
-Packages:
+Пакеты:
 
-| Package | Content |
+| Пакет | Содержимое |
 |---|---|
 | `domain.trace` | `TraceId`, `SpanId`, `Span`, `SpanKind`, `StatusCode`, `SpanStatus`, `SpanEvent`, `SpanLink`, `DroppedCounts`, `EpochNanos`, `Resource`, `ResourceHash`, `InstrumentationScope`, `SpanWithService`, `TraceSummary` |
 | `domain.attribute` | `AttributeValue`, `Attributes`, `SearchableKeys`, `IndexedValues` |
@@ -74,13 +74,13 @@ Packages:
 | `domain.operation` | `BusinessOperationDefinition`, `KeyValue`, `Correlation`, `BusinessOperation`, `OperationLinker`, `CorrelationLookup`, `WalkLimits`, `WalkStart` |
 | `domain` | `DomainViolationException`, `ViolationCode` |
 
-**Deviation (Phase 1).** Keys are plain `String`s (no `AttributeKey`), and span flags are the OTLP `int` (no `TraceFlags`); neither had a rule to enforce. `AttributeCriterion` is added with the search use case in Phase 3. A missing (`null`) argument is a programming error and throws `NullPointerException`; `DomainViolationException` with a `ViolationCode` (`INVALID_TRACE_ID`, `INVALID_SPAN_ID`, `INVALID_TIME`, `INVALID_SPAN`, `INVALID_TRACE_SUMMARY`, `INVALID_RETENTION_WINDOW`, `INVALID_OPERATION_DEFINITION`, `INVALID_WALK_LIMITS`, `KEY_NOT_IN_DEFINITION`) is reserved for broken rules.
+**Отклонение (фаза 1).** Ключи — обычные `String` (без `AttributeKey`), а flags спана — `int` OTLP (без `TraceFlags`); ни для одного не было правила, которое нужно обеспечивать. `AttributeCriterion` добавляется с вариантом использования поиска в фазе 3. Отсутствующий (`null`) аргумент — ошибка программирования и выбрасывает `NullPointerException`; `DomainViolationException` с `ViolationCode` (`INVALID_TRACE_ID`, `INVALID_SPAN_ID`, `INVALID_TIME`, `INVALID_SPAN`, `INVALID_TRACE_SUMMARY`, `INVALID_RETENTION_WINDOW`, `INVALID_OPERATION_DEFINITION`, `INVALID_WALK_LIMITS`, `KEY_NOT_IN_DEFINITION`) зарезервирован для нарушенных правил.
 
 ---
 
-## 3. Value objects
+## 3. Объекты-значения
 
-### 3.1 `TraceId` and `SpanId`
+### 3.1 `TraceId` и `SpanId`
 
 ```java
 public record TraceId(long high, long low) implements Comparable<TraceId> {   // unsigned order = PostgreSQL uuid order
@@ -105,14 +105,14 @@ public record SpanId(long value) implements Comparable<SpanId> {               /
 }
 ```
 
-Invariants are the OTLP rules (non-zero, fixed lengths). They are external formats and therefore fixed in code.
+Инварианты — правила OTLP (ненулевые значения, фиксированная длина). Это внешние форматы, поэтому они зафиксированы в коде.
 
-### 3.2 Time
+### 3.2 Время
 
-- `EpochNanos(long value)`: non-negative nanoseconds since the epoch; `toInstant()`; `toMicrosInstant()` for storage.
-- A span's duration is `end − start` nanoseconds; `end < start` is a violation (`INVALID_TIME`).
+- `EpochNanos(long value)`: неотрицательные наносекунды с эпохи; `toInstant()`; `toMicrosInstant()` для хранения.
+- Длительность спана — `end − start` наносекунд; `end < start` является нарушением (`INVALID_TIME`).
 
-### 3.3 Attributes
+### 3.3 Атрибуты
 
 ```java
 public sealed interface AttributeValue {
@@ -131,9 +131,9 @@ public record Attributes(SequencedMap<String, AttributeValue> values) {   // pro
 }
 ```
 
-Doubles are kept as sent, NaN and infinities included (OTLP allows them; the JSON mapping of the storage layer decides how to write them).
+Значения double сохраняются как отправлены, включая NaN и бесконечности (OTLP разрешает их; JSON-отображение слоя хранения определяет, как их записывать).
 
-### 3.4 `SearchableKeys` and `IndexedValues`
+### 3.4 `SearchableKeys` и `IndexedValues`
 
 ```java
 /** The attribute keys whose values are indexed for one record. */
@@ -149,19 +149,19 @@ public final class IndexedValues {
 }
 ```
 
-Rules of `IndexedValues.of`:
+Правила `IndexedValues.of`:
 
-| Value | Result |
+| Значение | Результат |
 |---|---|
 | `StringValue` | `[value]` |
 | `BoolValue` | `["true"]` / `["false"]` |
 | `IntValue` | `[Long.toString(value)]` |
 | `DoubleValue` | `[Double.toString(value)]` |
-| `ArrayValue` | concatenation of the scalar elements' results; nested arrays and maps skipped |
+| `ArrayValue` | Конкатенация результатов скалярных элементов; вложенные массивы и карты пропускаются |
 | `KeyValueListValue`, `BytesValue`, `EmptyValue` | `[]` |
-| any result longer than `maxLength` characters (Unicode code points) | dropped |
+| Любой результат длиннее `maxLength` символов (кодовых точек Unicode) | Отбрасывается |
 
-The ingester additionally caps the number of indexed values per span (`max-values-per-span`); the cap is applied by the caller so `IndexedValues` stays a pure function of one value.
+Инжестор дополнительно ограничивает количество индексируемых значений на спан (`max-values-per-span`); ограничение применяется вызывающей стороной, поэтому `IndexedValues` остаётся чистой функцией одного значения.
 
 ### 3.5 `RetentionWindow`
 
@@ -194,16 +194,16 @@ public record RetentionWindow(Duration window, Duration partitionWidth, Duration
 }
 ```
 
-Partition bounds are multiples of `partitionWidth` counted from `GRID_ORIGIN = 2000-01-01T00:00:00Z`, the origin of `date_bin` in the partition functions (04 §7.1), so Java and SQL agree for any width.
+Границы партиций кратны `partitionWidth` и отсчитываются от `GRID_ORIGIN = 2000-01-01T00:00:00Z`, начала `date_bin` в функциях партиций (04 §7.1), поэтому Java и SQL согласуются при любой ширине.
 
-Invariants (checked in the constructor, values come from configuration):
+Инварианты (проверяются в конструкторе, значения поступают из конфигурации):
 
-- all durations positive, `dropGrace` may be zero;
-- `partitionWidth` a whole number of microseconds, the resolution of the database's timestamps;
-- `futureTolerance < partitionsAhead`, so a record accepted as "not too far in the future" always has a partition;
+- все длительности положительны, `dropGrace` может быть нулём;
+- `partitionWidth` — целое число микросекунд, разрешение временных меток базы данных;
+- `futureTolerance < partitionsAhead`, поэтому запись, принятая как «не слишком далеко в будущем», всегда имеет партицию;
 - `window ≥ partitionWidth`.
 
-**Key property (tested):** for every `now`, every partition that `dropBoundary(now)` allows to drop ends at or before `expiryBoundary(now)`. The cap at the expiry boundary gives this directly; it is needed because a partition created with an earlier width can end off the current width's grid, where `now − window − grace` alone could already pass it. Therefore the ingester never inserts into a partition the maintainer may drop.
+**Ключевое свойство (проверено тестом):** для каждого `now` каждая партиция, которую `dropBoundary(now)` разрешает удалить, заканчивается на `expiryBoundary(now)` или раньше. Ограничение границей истечения обеспечивает это напрямую; оно необходимо, потому что партиция, созданная с более ранней шириной, может заканчиваться вне сетки текущей ширины, где одно `now − window − grace` уже могло бы её пройти. Поэтому инжестор никогда не вставляет в партицию, которую maintainer может удалить.
 
 ### 3.6 `Resource`, `ResourceHash`, `InstrumentationScope`
 
@@ -220,7 +220,7 @@ public record ResourceHash(long value) {
 public record InstrumentationScope(String name, String version, Attributes attributes) {}
 ```
 
-The hash is computed over the protobuf bytes in the ingester (where they exist); the domain function only takes bytes, so it has no protobuf dependency.
+Хеш вычисляется по protobuf-байтам в инжесторе (где они существуют); доменная функция только принимает байты, поэтому не имеет зависимости от protobuf.
 
 ### 3.7 `Span`
 
@@ -241,15 +241,15 @@ public record Span(
 }
 ```
 
-**Deviation (Phase 3 review).** `parentSpanId` is a `@Nullable SpanId` record component, not `Optional<SpanId>`: the conventions allow `Optional` only as a return type. `Span.parent()` returns `Optional<SpanId>` for callers that want it; `SpanId.parentFromBytes` is unchanged.
+**Отклонение (ревью фазы 3).** `parentSpanId` — компонент record `@Nullable SpanId`, а не `Optional<SpanId>`: соглашения разрешают `Optional` только как тип возвращаемого значения. `Span.parent()` возвращает `Optional<SpanId>` для вызывающих сторон, которым это нужно; `SpanId.parentFromBytes` не изменён.
 
-`SpanKind` (UNSPECIFIED, INTERNAL, SERVER, CLIENT, PRODUCER, CONSUMER) and `StatusCode` (UNSET, OK, ERROR) carry the OTLP numeric codes used in storage; `fromCode` maps a code this version does not know to UNSPECIFIED / UNSET, so a newer producer never sends a record to the DLQ for it. `DroppedCounts`, `SpanEvent.droppedAttributes` and `SpanLink.droppedAttributes` are `long`, because OTLP sends the counts as unsigned 32-bit numbers. `SpanStatus.message` and `traceState` are `""` when absent, as in protobuf.
+`SpanKind` (UNSPECIFIED, INTERNAL, SERVER, CLIENT, PRODUCER, CONSUMER) и `StatusCode` (UNSET, OK, ERROR) содержат числовые коды OTLP, используемые при хранении; `fromCode` отображает код, неизвестный этой версии, на UNSPECIFIED / UNSET, поэтому более новый производитель никогда не отправляет из-за него запись в DLQ. `DroppedCounts`, `SpanEvent.droppedAttributes` и `SpanLink.droppedAttributes` имеют тип `long`, потому что OTLP отправляет количества как беззнаковые 32-разрядные числа. `SpanStatus.message` и `traceState` равны `""` при отсутствии, как в protobuf.
 
 ---
 
-## 4. Aggregates and services
+## 4. Агрегаты и сервисы
 
-### 4.1 `TraceSummary` (read model)
+### 4.1 `TraceSummary` (модель чтения)
 
 ```java
 public record TraceSummary(
@@ -261,14 +261,14 @@ public record TraceSummary(
 }
 ```
 
-Rules:
+Правила:
 
-1. The **root** is the earliest-starting span without a parent; ties broken by span id (unsigned).
-2. If no span lacks a parent (the root fragment has not arrived or has expired), the earliest span stands in for it and `rootSpanFound = false`.
-3. `start` = earliest start; `end` = latest end; `spanCount`, `errorCount` and `serviceNames` over all spans.
-4. The summary is the same for any order of the input (tested with permutations).
+1. **Корневой** — самый ранний по началу спан без родителя; ничьи разрешаются по span id (беззнаковый порядок).
+2. Если ни один спан не лишён родителя (корневой фрагмент не поступил или истёк), его заменяет самый ранний спан, а `rootSpanFound = false`.
+3. `start` = самое раннее начало; `end` = самое позднее завершение; `spanCount`, `errorCount` и `serviceNames` вычисляются по всем спанам.
+4. Сводка одинакова при любом порядке входных данных (проверено перестановками).
 
-The query API computes the same summary in SQL for search pages (04 §8.4); a test asserts both produce equal results for the same spans.
+Query API вычисляет ту же сводку в SQL для страниц поиска (04 §8.4); тест проверяет, что оба способа дают равные результаты для одних спанов.
 
 ### 4.2 `BusinessOperationDefinition`
 
@@ -282,9 +282,9 @@ public record BusinessOperationDefinition(String name, String description, List<
 }
 ```
 
-There are no lifecycle states: a definition exists while it is in configuration. Changing it changes the result of the next walk.
+Состояний жизненного цикла нет: определение существует, пока находится в конфигурации. Его изменение меняет результат следующего обхода.
 
-### 4.3 `OperationLinker` and the `CorrelationLookup` port
+### 4.3 `OperationLinker` и порт `CorrelationLookup`
 
 ```java
 public record KeyValue(String key, String value) {}
@@ -323,18 +323,18 @@ public record BusinessOperation(
 }
 ```
 
-**Walk rules** (algorithm in 03 §4.9.2):
+**Правила обхода** (алгоритм в 03 §4.9.2):
 
-1. A `FromValue` start must use one of the definition's keys (`KEY_NOT_IN_DEFINITION`).
-2. Only the definition's keys are followed. Two definitions never mix, even if they share a key.
-3. Each round adds the traces reachable through the newly found values, then the values found on the newly added traces.
-4. The walk ends when a round finds nothing new, after `maxRounds` rounds, or when more than `maxTraces` traces would be known; in the last two cases `truncated = true`. At the trace limit the walk keeps the new traces with the smallest ids (and still loads their values), so a cut operation is deterministic.
-5. The result is independent of the order in which traces arrived and of the order the lookup returns rows (tested by permuting a fake lookup).
-6. A trace that carries no value of the definition gives an empty operation (`isEmpty()`), which the API reports as "not part of this operation".
+1. Начало `FromValue` должно использовать один из ключей определения (`KEY_NOT_IN_DEFINITION`).
+2. Следуют только ключи определения. Два определения никогда не смешиваются, даже если имеют общий ключ.
+3. Каждый раунд добавляет трейсы, достижимые через вновь найденные значения, затем значения, найденные на вновь добавленных трейсах.
+4. Обход заканчивается, когда раунд ничего нового не находит, после `maxRounds` раундов или когда стало бы известно более `maxTraces` трейсов; в последних двух случаях `truncated = true`. На пределе трейсов обход сохраняет новые трейсы с наименьшими идентификаторами (и всё равно загружает их значения), поэтому усечённая операция детерминирована.
+5. Результат не зависит от порядка поступления трейсов и порядка, в котором lookup возвращает строки (проверено перестановками фиктивного lookup).
+6. Трейс, не содержащий значения определения, даёт пустую операцию (`isEmpty()`), которую API сообщает как «не входит в эту операцию».
 
-**Why a port.** The algorithm is the interesting logic; with a port it is tested in plain JUnit with an in-memory lookup (all IdP orderings, hubs, cycles, limits), while the SQL behind the port is tested once in `tc-persistence` with Testcontainers.
+**Зачем порт.** Алгоритм — интересная логика; с портом он тестируется обычным JUnit с lookup в памяти (все порядки IdP, hub, циклы, пределы), а SQL за портом тестируется один раз в `tc-persistence` с Testcontainers.
 
-### 4.4 Class diagram
+### 4.4 Диаграмма классов
 
 ```mermaid
 classDiagram
@@ -386,27 +386,27 @@ classDiagram
 
 ---
 
-## 5. Domain events
+## 5. Доменные события
 
-v2 has no persisted or published domain events. The facts the system reacts to are Kafka records (input) and the clock (partition maintenance). Observable outcomes are metrics (03 §3.11).
+В v2 нет сохраняемых или публикуемых доменных событий. Факты, на которые реагирует система, — записи Kafka (вход) и часы (обслуживание партиций). Наблюдаемые результаты — метрики (03 §3.11).
 
 ---
 
-## 6. Mapping: OTLP → domain → tables
+## 6. Отображение: OTLP → домен → таблицы
 
-### 6.1 Record level
+### 6.1 Уровень записи
 
-| Source | Domain | Table / column |
+| Источник | Домен | Таблица / столбец |
 |---|---|---|
-| Kafka record timestamp | `Instant receivedAt` | `span.received_at`, `trace_attribute.received_at`, `resource.last_seen_at` |
-| Header `tcs-searchable-attribute` (repeated) | `SearchableKeys` (with configured keys) | decides `trace_attribute` rows |
-| Record key | — (checked against the payload, metric only) | — |
+| Временная метка записи Kafka | `Instant receivedAt` | `span.received_at`, `trace_attribute.received_at`, `resource.last_seen_at` |
+| Заголовок `tcs-searchable-attribute` (повторяющийся) | `SearchableKeys` (с настроенными ключами) | Определяет строки `trace_attribute` |
+| Ключ записи | — (проверяется против полезной нагрузки, только метрика) | — |
 | `ResourceSpans.resource` | `Resource`, `ResourceHash` | `resource.*`, `span.resource_hash`, `span.service_name` |
 | `ScopeSpans.scope` | `InstrumentationScope` | `span.scope_name`, `scope_version`, `scope_attributes` |
 
-### 6.2 Span level
+### 6.2 Уровень спана
 
-| OTLP `Span` field | Domain | Column |
+| Поле OTLP `Span` | Домен | Столбец |
 |---|---|---|
 | `trace_id` | `TraceId` | `trace_id uuid` |
 | `span_id` | `SpanId` | `span_id bigint` |
@@ -417,26 +417,26 @@ v2 has no persisted or published domain events. The facts the system reacts to a
 | `kind` | `SpanKind` | `kind smallint` |
 | `start_time_unix_nano` | `EpochNanos` | `start_time timestamptz` (µs) |
 | `end_time_unix_nano` | `EpochNanos` | `duration_ns = end − start` |
-| `attributes` | `Attributes` | `attributes jsonb`; searchable ones also `trace_attribute` rows |
+| `attributes` | `Attributes` | `attributes jsonb`; searchable также строки `trace_attribute` |
 | `events` | `List<SpanEvent>` | `events jsonb` |
 | `links` | `List<SpanLink>` | `links jsonb` |
-| `dropped_*_count` | `DroppedCounts` | `dropped_counts jsonb` (only when non-zero) |
+| `dropped_*_count` | `DroppedCounts` | `dropped_counts jsonb` (только при ненулевом значении) |
 | `status` | `SpanStatus` | `status_code`, `status_message` |
 
-### 6.3 Derived at read time
+### 6.3 Производные во время чтения
 
-| Derived | From | Where |
+| Производное | Из | Где |
 |---|---|---|
-| `TraceSummary` | spans of a trace | `TraceSummary.of`, SQL 04 §8.4 |
-| `BusinessOperation` | `trace_attribute` rows of the definition's keys | `OperationLinker` + 04 §8.6 |
+| `TraceSummary` | Спаны трейса | `TraceSummary.of`, SQL 04 §8.4 |
+| `BusinessOperation` | Строки `trace_attribute` ключей определения | `OperationLinker` + 04 §8.6 |
 
 ---
 
-## 7. Cross-cutting rules
+## 7. Сквозные правила
 
-1. **Spans are immutable.** Nothing updates a span after insert; a replay inserts nothing.
-2. **A record is all or nothing.** If one span is invalid, the whole record goes to the DLQ (03 §3.6).
-3. **Searchability is decided per record** at ingest time. A key that becomes searchable later is searchable only for records ingested afterwards (no backfill in v2; with a one-hour window the gap closes by itself within an hour).
-4. **Expiry is by received time**, not by span time. A trace whose fragments arrived 30 min apart loses its first fragment 30 min before its last one; the trace view then shows a partial trace (`rootSpanFound = false`).
-5. **Business operations exist only while their traces exist.** When the T1 fragment expires, an operation started from T3 no longer reaches T1 unless another surviving trace carries T1's values.
-6. **No PII rule in the domain.** Values are stored as sent; hashing secrets is the producer's responsibility (03 §2.6).
+1. **Спаны неизменяемы.** Ничто не обновляет спан после вставки; повторное воспроизведение ничего не вставляет.
+2. **Запись — всё или ничего.** Если один спан недопустим, вся запись попадает в DLQ (03 §3.6).
+3. **Возможность поиска определяется для каждой записи** во время приёма. Ключ, ставший searchable позже, является searchable только для записей, принятых после этого (backfill в v2 отсутствует; при окне в один час разрыв сам закрывается в течение часа).
+4. **Истечение определяется временем получения**, а не временем спана. Трейс, чьи фрагменты поступили с разницей 30 мин, теряет первый фрагмент на 30 мин раньше последнего; затем представление трейса показывает частичный трейс (`rootSpanFound = false`).
+5. **Бизнес-операции существуют, только пока существуют их трейсы.** Когда фрагмент T1 истекает, операция, начатая с T3, больше не достигает T1, если другой сохранившийся трейс не содержит значений T1.
+6. **В домене нет правила PII.** Значения хранятся как отправлены; хеширование секретов — ответственность производителя (03 §2.6).

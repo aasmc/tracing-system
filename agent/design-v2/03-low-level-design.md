@@ -1,39 +1,39 @@
-# 03 — TCS v2: Low-Level Design
+# 03 — TCS v2: низкоуровневый проект
 
-**Related documents:** [02 High-level design](02-high-level-design.md) · [04 Storage](04-storage-design.md) · [05 Domain model](05-domain-model.md) · [06 Use cases](06-use-cases.md) · [07 Sequence diagrams](07-sequence-diagrams.md)
+**Связанные документы:** [02 Высокоуровневый проект](02-high-level-design.md) · [04 Хранение](04-storage-design.md) · [05 Доменная модель](05-domain-model.md) · [06 Варианты использования](06-use-cases.md) · [07 Диаграммы последовательности](07-sequence-diagrams.md)
 
-Contents:
+Содержание:
 
-1. Conventions
+1. Соглашения
 2. `otlp-kafka-export-tracing-starter` v2
 3. `tc-ingester`
 4. `tc-query-api`
 5. `tc-schema-migrator`
 6. `tc-ui`
-7. Cross-cutting: Maven layout, testing, build
+7. Сквозные вопросы: структура Maven, тестирование, сборка
 
 ---
 
-## 1. Conventions
+## 1. Соглашения
 
-- Java 25, Spring Boot 4.1.3 for TCS (the starter stays on the Boot version its users run, currently 4.1.2), Jackson 3 (`tools.jackson.*`).
-- TCS packages are under `ru.aasmc.tracing.collector.<module>`; the starter stays in `ru.aasmc.tracing.starter`.
-- JDBC through `JdbcClient` / `NamedParameterJdbcTemplate`; no JPA. Every SQL statement is in 04.
-- Every size, count and time limit is a configuration property with a default (no constants in code or CHECK constraints). Only external formats are fixed: 16-byte trace ids, 8-byte span ids, OTLP field numbers.
-- Sketches below show structure and the important lines. They are not final code; the TDD plan (09) produces the real classes test-first.
+- Java 25, Spring Boot 4.1.3 для TCS (стартер остаётся на версии Boot, которую используют его пользователи, сейчас 4.1.2), Jackson 3 (`tools.jackson.*`).
+- Пакеты TCS находятся под `ru.aasmc.tracing.collector.<module>`; стартер остаётся в `ru.aasmc.tracing.starter`.
+- JDBC через `JdbcClient` / `NamedParameterJdbcTemplate`; без JPA. Каждый SQL-оператор приведён в 04.
+- Каждый размер, количество и временной предел является конфигурационным свойством со значением по умолчанию (без констант в коде или CHECK-ограничений). Фиксированы только внешние форматы: 16-байтовые trace id, 8-байтовые span id, номера полей OTLP.
+- Приведённые ниже наброски показывают структуру и важные строки. Это не окончательный код; TDD-план (09) создаёт реальные классы через тесты.
 
 ---
 
 ## 2. `otlp-kafka-export-tracing-starter` v2
 
-### 2.1 Responsibilities
+### 2.1 Обязанности
 
-1. Disable Spring Boot's own OTLP trace exporter and copy the sampling probability (unchanged from v1).
-2. Export finished spans to Kafka as OTLP/protobuf, one record per trace, key = trace id (**changed**).
-3. Add `tcs-searchable-attribute` headers for the searchable keys present in the record (**new**).
-4. Provide `@TraceAttribute` (now repeatable) and `@TraceAttributes`, evaluated by `TraceAttributeInterceptor` (an AOP advisor) against the return value **and** the method arguments, setting typed values (**changed**).
+1. Отключать собственный OTLP-экспортёр трейсов Spring Boot и копировать вероятность sampling (без изменений от v1).
+2. Экспортировать завершённые спаны в Kafka как OTLP/protobuf, одну запись на трейс, ключ = trace id (**изменено**).
+3. Добавлять заголовки `tcs-searchable-attribute` для searchable-ключей, присутствующих в записи (**новое**).
+4. Предоставлять `@TraceAttribute` (теперь repeatable) и `@TraceAttributes`, вычисляемые `TraceAttributeInterceptor` (AOP advisor) по возвращаемому значению **и** аргументам метода, устанавливая типизированные значения (**изменено**).
 
-### 2.2 Component diagram
+### 2.2 Диаграмма компонентов
 
 ```mermaid
 flowchart LR
@@ -56,24 +56,24 @@ flowchart LR
     exp --> tpl -->|record| kafka[(otlp-traces)]
 ```
 
-### 2.3 Files
+### 2.3 Файлы
 
-| File | Status | Purpose |
+| Файл | Статус | Назначение |
 |---|---|---|
-| `OtlpKafkaTracingEnvironmentListener` | unchanged (Javadoc added, own test class) | Disables Boot's OTLP exporter, copies sampling probability |
-| `OtlpKafkaTracingAutoConfiguration` | changed | `byte[]` producer stack, `SearchableAttributeKeys` bean, advisor wiring |
-| `OtlpKafkaTracingProperties` | changed | Adds `tracing.searchable-attribute-keys`; producer value serializer becomes `ByteArraySerializer` |
-| `KafkaSpanExporter` | changed | Encodes OTLP, adds headers |
-| `OtlpTraceRequestEncoder` | new | `Collection<SpanData>` → `ExportTraceServiceRequest` bytes |
-| `SearchableAttributeKeys` | new | Thread-safe set of searchable keys |
-| `TraceAttribute` | changed | `@Repeatable(TraceAttributes.class)`, new element `searchable` |
-| `TraceAttributes` | new | Container annotation |
-| `TraceAttributeInterceptor` (replaces `TraceAttributeAspect`) | changed | Advisor instead of an `@Aspect`; handles both annotations incl. interface-declared ones, arguments in SpEL, typed values |
-| `TraceMessage`, `TraceMessageMapper` | **deleted** | Replaced by OTLP |
+| `OtlpKafkaTracingEnvironmentListener` | Без изменений (добавлен Javadoc, собственный тестовый класс) | Отключает OTLP-экспортёр Boot, копирует вероятность sampling |
+| `OtlpKafkaTracingAutoConfiguration` | Изменён | Стек производителя `byte[]`, bean `SearchableAttributeKeys`, подключение advisor |
+| `OtlpKafkaTracingProperties` | Изменён | Добавляет `tracing.searchable-attribute-keys`; сериализатор значения производителя становится `ByteArraySerializer` |
+| `KafkaSpanExporter` | Изменён | Кодирует OTLP, добавляет заголовки |
+| `OtlpTraceRequestEncoder` | Новый | `Collection<SpanData>` → байты `ExportTraceServiceRequest` |
+| `SearchableAttributeKeys` | Новый | Потокобезопасный набор searchable-ключей |
+| `TraceAttribute` | Изменён | `@Repeatable(TraceAttributes.class)`, новый элемент `searchable` |
+| `TraceAttributes` | Новый | Контейнерная аннотация |
+| `TraceAttributeInterceptor` (заменяет `TraceAttributeAspect`) | Изменён | Advisor вместо `@Aspect`; обрабатывает обе аннотации, включая объявленные в интерфейсе, аргументы в SpEL, типизированные значения |
+| `TraceMessage`, `TraceMessageMapper` | **Удалены** | Заменены OTLP |
 
-`pom.xml`: add `io.opentelemetry:opentelemetry-exporter-otlp-common` (version managed by Boot's OpenTelemetry BOM). Remove `tools.jackson.core:jackson-databind` if nothing else uses it. Test scope: add `io.opentelemetry.proto:opentelemetry-proto` 1.11.1-alpha for decoding in tests. The artifact version becomes `0.1.0-SNAPSHOT`. **As built:** the starter is the module `tcs-v2/otlp-kafka-export-tracing-starter` of the v2 reactor and inherits its parent POM; `aspectjweaver` is no longer a dependency (the interceptor is a plain Spring AOP advisor).
+`pom.xml`: добавить `io.opentelemetry:opentelemetry-exporter-otlp-common` (версия управляется OpenTelemetry BOM Boot). Удалить `tools.jackson.core:jackson-databind`, если больше ничто его не использует. Test scope: добавить `io.opentelemetry.proto:opentelemetry-proto` 1.11.1-alpha для декодирования в тестах. Версия артефакта становится `0.1.0-SNAPSHOT`. **Как реализовано:** стартер является модулем `tcs-v2/otlp-kafka-export-tracing-starter` reactor v2 и наследует его parent POM; `aspectjweaver` больше не является зависимостью (перехватчик — обычный Spring AOP advisor).
 
-### 2.4 `OtlpTraceRequestEncoder` and `KafkaSpanExporter`
+### 2.4 `OtlpTraceRequestEncoder` и `KafkaSpanExporter`
 
 ```java
 package ru.aasmc.tracing.starter;
@@ -166,13 +166,13 @@ public class KafkaSpanExporter implements SpanExporter {
 }
 ```
 
-Notes:
+Примечания:
 
-- **Key format.** `SpanData.getTraceId()` is already 32 lowercase hex characters, so the key equals the trace id string in logs and in the UI.
-- **Why one record per trace and not one per batch.** A per-batch record would mix traces and could not be keyed by trace id; per-trace records keep all fragments of a trace in one partition and ordered (02 ADR-01).
-- **Headers.** One header per key, repeated, so keys need no escaping. A record without searchable keys has no header.
-- **Record size.** At most Boot's `management.opentelemetry.tracing.export.max-batch-size` (512) spans per record; ≈ 230 KB worst case at A2 sizes, below the 1 MiB default `max.request.size`.
-- **Internal API guard.** `OtlpTraceRequestEncoderTests` decodes the bytes with `ExportTraceServiceRequest.parseFrom` and compares every field with the input `SpanData`. A Boot upgrade that changes `TraceRequestMarshaler` fails this test.
+- **Формат ключа.** `SpanData.getTraceId()` уже возвращает 32 шестнадцатеричных символа в нижнем регистре, поэтому ключ равен строке trace id в логах и UI.
+- **Почему одна запись на трейс, а не одна на пакет.** Запись на пакет смешивала бы трейсы и не могла бы иметь ключ trace id; записи на трейс сохраняют все фрагменты трейса в одной партиции и упорядоченными (02 ADR-01).
+- **Заголовки.** Один повторяющийся заголовок на ключ, поэтому ключи не требуют экранирования. Запись без searchable-ключей не имеет заголовка.
+- **Размер записи.** Не более `management.opentelemetry.tracing.export.max-batch-size` (512) спанов Boot на запись; ≈ 230 КБ в худшем случае при размерах A2, ниже значения `max.request.size` по умолчанию 1 МиБ.
+- **Защита от внутреннего API.** `OtlpTraceRequestEncoderTests` декодирует байты с помощью `ExportTraceServiceRequest.parseFrom` и сравнивает каждое поле с входным `SpanData`. Обновление Boot, изменяющее `TraceRequestMarshaler`, приводит к сбою этого теста.
 
 ### 2.5 `SearchableAttributeKeys`
 
@@ -198,14 +198,14 @@ public final class SearchableAttributeKeys {
 }
 ```
 
-The bean starts with:
+Bean начинает работу с:
 
-1. `tcs.tracing.searchable-attribute-keys` (list, default empty), for keys set by other code, e.g. `Span.current().setAttribute` or an instrumentation;
-2. `management.tracing.baggage.tag-fields` (bound with `Binder`), because Micrometer Tracing copies those baggage entries onto every span. This is the recommended way to carry `idp.auth_session_id` across services.
+1. `tcs.tracing.searchable-attribute-keys` (список, по умолчанию пустой), для ключей, задаваемых другим кодом, например `Span.current().setAttribute` или инструментацией;
+2. `management.tracing.baggage.tag-fields` (связывается с `Binder`), потому что Micrometer Tracing копирует эти записи baggage в каждый спан. Это рекомендуемый способ переносить `idp.auth_session_id` между сервисами.
 
-`TraceAttributeInterceptor` adds each key it sets whose annotation has `searchable = true` (the default). Keys are static strings in annotations, so the set stays small.
+`TraceAttributeInterceptor` добавляет каждый устанавливаемый ключ, чья аннотация имеет `searchable = true` (по умолчанию). Ключи в аннотациях — статические строки, поэтому набор остаётся небольшим.
 
-### 2.6 `@TraceAttribute`, `@TraceAttributes` and the interceptor
+### 2.6 `@TraceAttribute`, `@TraceAttributes` и перехватчик
 
 ```java
 package ru.aasmc.tracing.starter;
@@ -243,7 +243,7 @@ public @interface TraceAttributes {
 }
 ```
 
-**Why the element is `value`, not `values`.** Java accepts a container for `@Repeatable` only if its single array element is named `value` (JLS §9.6.3). With `value`, both forms work and mean the same:
+**Почему элемент называется `value`, а не `values`.** Java принимает контейнер для `@Repeatable`, только если его единственный элемент-массив называется `value` (JLS §9.6.3). С `value` обе формы работают и означают одно и то же:
 
 ```java
 @TraceAttributes({
@@ -303,7 +303,7 @@ public class TraceAttributeInterceptor implements MethodInterceptor {
 }
 ```
 
-**Deviation (Phase 0 spike 0-15): an advisor, not an `@Aspect`.** An AspectJ `@annotation(…)` pointcut matches only annotations on the implementation method; an annotation declared on an interface method is never matched (verified with JDK and CGLIB proxies). The interceptor is therefore registered as an advisor whose pointcut checks inherited annotations:
+**Отклонение (spike 0-15 фазы 0): advisor, а не `@Aspect`.** Pointcut AspectJ `@annotation(…)` сопоставляет только аннотации на методе реализации; аннотация, объявленная на методе интерфейса, никогда не сопоставляется (проверено с JDK- и CGLIB-прокси). Поэтому перехватчик регистрируется как advisor, чей pointcut проверяет унаследованные аннотации:
 
 ```java
 ComposablePointcut pointcut = new ComposablePointcut(new AnnotationMatchingPointcut(null, TraceAttribute.class, true))
@@ -311,47 +311,47 @@ ComposablePointcut pointcut = new ComposablePointcut(new AnnotationMatchingPoint
 new DefaultPointcutAdvisor(pointcut, new TraceAttributeInterceptor(searchableKeys));
 ```
 
-With this pointcut, annotations on the class method, on the interface method, and the repeated form all work; `#paramName`, `#p0`, `#a0`, `#args` and `#result` resolve. The starter no longer needs AspectJ on the classpath.
+С этим pointcut работают аннотации на методе класса, на методе интерфейса и повторяющаяся форма; разрешаются `#paramName`, `#p0`, `#a0`, `#args` и `#result`. Стартеру больше не нужен AspectJ в classpath.
 
-`CompiledAttribute.applyTo` rules:
+Правила `CompiledAttribute.applyTo`:
 
-1. Evaluate the expression. If it yields `null`, set nothing.
-2. If evaluation throws and the return value is `null` (e.g. `userId` on a `null` result), log at DEBUG and set nothing. Any other evaluation failure is logged at WARN with key, expression and method. Nothing is ever thrown to the caller (unchanged contract).
-3. Set the attribute with its type:
+1. Вычислить выражение. Если оно даёт `null`, ничего не устанавливать.
+2. Если вычисление выбрасывает исключение и возвращаемое значение равно `null` (например, `userId` при результате `null`), записать в лог на DEBUG и ничего не устанавливать. Любая другая ошибка вычисления записывается в лог на WARN с ключом, выражением и методом. Вызывающей стороне никогда ничего не выбрасывается (контракт без изменений).
+3. Установить атрибут с его типом:
 
-   | Value | OTel call |
+   | Значение | Вызов OTel |
    |---|---|
-   | `String`, `Enum`, any other object | `setAttribute(key, value.toString())` |
+   | `String`, `Enum`, любой другой объект | `setAttribute(key, value.toString())` |
    | `Boolean` | `setAttribute(key, boolean)` |
    | `Long`, `Integer`, `Short`, `Byte` | `setAttribute(key, long)` |
    | `Double`, `Float` | `setAttribute(key, double)` |
 
-4. If the annotation is `searchable`, add the key to `SearchableAttributeKeys` (before the span ends, so the exporter sees it).
+4. Если аннотация является `searchable`, добавить ключ в `SearchableAttributeKeys` (до завершения спана, чтобы экспортёр его увидел).
 
-Behaviour changes compared with v1, all compatible with existing usages:
+Изменения поведения по сравнению с v1, все совместимы с существующими использованиями:
 
-- Methods returning `null` or `void` now get attributes from arguments (v1 skipped them entirely).
-- Numbers and booleans keep their type (v1 stored every value as a string). The backend indexes a canonical text form, so search by `42` finds an int attribute 42 (04 §5.3).
-- The attribute is still set on `Span.current()` at return time, i.e. the span that is current for the caller (typically the HTTP server span), not a new span.
+- Методы, возвращающие `null` или `void`, теперь получают атрибуты из аргументов (v1 полностью пропускал их).
+- Числа и логические значения сохраняют свой тип (v1 сохранял каждое значение как строку). Бэкенд индексирует каноническую текстовую форму, поэтому поиск по `42` находит int-атрибут 42 (04 §5.3).
+- Атрибут по-прежнему устанавливается на `Span.current()` в момент возврата, то есть на спан, текущий для вызывающей стороны (обычно HTTP server span), а не на новый спан.
 
-**Correlation values that are secrets.** For `oauth.authorization_code` the IdP should hash in the expression, e.g. `value = "T(ru.example.idp.Hashes).sha256(authorizationCode)"` in the second-factor service and `value = "T(ru.example.idp.Hashes).sha256(#request.code)"` in the token endpoint. Both sides produce the same value, so linking still works, and the raw code never leaves the service.
+**Корреляционные значения, являющиеся секретами.** Для `oauth.authorization_code` IdP должен хешировать значение в выражении, например `value = "T(ru.example.idp.Hashes).sha256(authorizationCode)"` в сервисе второго фактора и `value = "T(ru.example.idp.Hashes).sha256(#request.code)"` в token endpoint. Обе стороны производят одно значение, поэтому связывание продолжает работать, а исходный код никогда не покидает сервис.
 
-### 2.7 Properties
+### 2.7 Свойства
 
-**Deviation (Phase S review).** Spring Boot 4 deprecates `management.otlp.tracing.*` at level `error` (replacements under `management.tracing.export.otlp.*` and `management.opentelemetry.tracing.export.*`), so the starter moved to a namespace of its own, `tcs.tracing`, and its batching settings were dropped in favour of Boot's.
+**Отклонение (ревью фазы S).** Spring Boot 4 объявляет устаревшими `management.otlp.tracing.*` на уровне `error` (замены находятся под `management.tracing.export.otlp.*` и `management.opentelemetry.tracing.export.*`), поэтому стартер перешёл на собственное пространство имён `tcs.tracing`, а его настройки пакетирования удалены в пользу настроек Boot.
 
-| Property | Default | Change |
+| Свойство | По умолчанию | Изменение |
 |---|---|---|
-| `tcs.tracing.enabled` | `true` | **renamed** from `management.otlp.tracing.export.enabled` |
-| `tcs.tracing.topic` | `otlp-traces` | **renamed** from `management.otlp.topic` |
-| `tcs.tracing.kafka.*` | idempotent producer, `acks=all`, max retries, `max.block.ms=5000` | **renamed** from `management.otlp.kafka.*`; serializers are fixed (`String`/`byte[]`); recommend `compression-type: zstd`. The `max.block.ms` default keeps an unreachable broker from blocking the export thread for Kafka's default 60 s per trace |
-| `tcs.tracing.searchable-attribute-keys` | `[]` | **new** |
-| `management.tracing.sampling.probability` | `1.0` while the starter exports (Boot's default 0.1) | the starter's own sampling property is gone; it sets Boot's at the lowest precedence |
-| `management.opentelemetry.tracing.export.schedule-delay` / `timeout` / `max-queue-size` / `max-batch-size` | Boot's: 5 s / 30 s / 2048 / 512 | replace `management.otlp.tracing.export.*` |
+| `tcs.tracing.enabled` | `true` | **Переименовано** из `management.otlp.tracing.export.enabled` |
+| `tcs.tracing.topic` | `otlp-traces` | **Переименовано** из `management.otlp.topic` |
+| `tcs.tracing.kafka.*` | Идемпотентный производитель, `acks=all`, максимум повторов, `max.block.ms=5000` | **Переименовано** из `management.otlp.kafka.*`; сериализаторы фиксированы (`String`/`byte[]`); рекомендуется `compression-type: zstd`. Значение `max.block.ms` по умолчанию не даёт недоступному брокеру блокировать поток экспорта на стандартные для Kafka 60 с на трейс |
+| `tcs.tracing.searchable-attribute-keys` | `[]` | **Новое** |
+| `management.tracing.sampling.probability` | `1.0`, пока стартер экспортирует (значение Boot по умолчанию 0.1) | Собственное свойство sampling стартера удалено; он задаёт свойство Boot с самым низким приоритетом |
+| `management.opentelemetry.tracing.export.schedule-delay` / `timeout` / `max-queue-size` / `max-batch-size` | Boot: 5 с / 30 с / 2048 / 512 | Заменяют `management.otlp.tracing.export.*` |
 
-### 2.8 Auto-configuration
+### 2.8 Автоконфигурация
 
-**Deviation (Phase S review).** The starter registers no `BatchSpanProcessor`. Boot's `OpenTelemetryTracingAutoConfiguration` creates its own processor (`@ConditionalOnMissingBean`) before the starter's auto-configuration is processed, and that processor exports to every `SpanExporter` bean. The starter therefore only contributes the exporter, and Boot's span filters and batching apply. The Kafka producer is not a bean either: as a `SmartLifecycle` bean, Spring stopped it before the tracer provider exported its last spans. The exporter owns it and closes it in `shutdown()` (`ProducerFactory.reset()`).
+**Отклонение (ревью фазы S).** Стартер не регистрирует `BatchSpanProcessor`. `OpenTelemetryTracingAutoConfiguration` Boot создаёт собственный процессор (`@ConditionalOnMissingBean`) до обработки автоконфигурации стартера, и этот процессор экспортирует в каждый bean `SpanExporter`. Поэтому стартер только предоставляет экспортёр, а фильтры спанов и пакетирование Boot применяются. Производитель Kafka также не является bean: будучи bean `SmartLifecycle`, Spring останавливал его до того, как tracer provider экспортировал последние спаны. Экспортёр владеет им и закрывает его в `shutdown()` (`ProducerFactory.reset()`).
 
 ```java
 @Bean
@@ -381,48 +381,48 @@ public static DefaultPointcutAdvisor traceAttributeAdvisor(ObjectProvider<Search
 }
 ```
 
-Further review changes:
-- **Logging.** The exporter logs one WARN per failed batch, with the number of failed traces and the most specific cause. Per-trace stack traces are logged at DEBUG.
-- **Fail fast on a version mismatch.** The exporter encodes an empty request in its constructor, so a mismatched OpenTelemetry SDK fails at start-up. A `LinkageError` during an export fails that export instead of killing the worker thread.
-- **Unparsable expressions.** The interceptor logs an expression it cannot parse once, at WARN, and ignores it. The method's result is always returned.
+Дополнительные изменения по ревью:
+- **Логирование.** Экспортёр записывает один WARN на неудачный пакет, с количеством неудачных трейсов и наиболее конкретной причиной. Stack trace по трейсам записываются на DEBUG.
+- **Быстрый сбой при несоответствии версий.** Экспортёр кодирует пустой запрос в конструкторе, поэтому несоответствующий OpenTelemetry SDK вызывает сбой при запуске. `LinkageError` во время экспорта приводит к сбою этого экспорта, а не к завершению рабочего потока.
+- **Неразбираемые выражения.** Перехватчик один раз записывает в лог на WARN выражение, которое не может разобрать, и игнорирует его. Результат метода всегда возвращается.
 
-### 2.9 Starter tests
+### 2.9 Тесты стартера
 
-| Test class | What it proves |
+| Тестовый класс | Что доказывает |
 |---|---|
-| `OtlpTraceRequestEncoderTests` | Bytes decode as `ExportTraceServiceRequest`; ids, times, kind, status, attributes of every type, events, links, resource and scope match the `SpanData`; spans of two resources produce two `ResourceSpans` |
-| `KafkaSpanExporterTests` | One record per trace; key = trace id; headers only for searchable keys present; send failure and partial failure fail the result with one warning; shutdown flushes and closes the producer once |
-| `SearchableAttributeKeysTests` | Initial keys, added keys, thread safety |
-| `TraceAttributeInterceptorTests` | Single annotation; container; repeated form; arguments by name and position; `void` and `null` results; typed values; evaluation and parse failures are not thrown; `searchable = false` not registered; interface-declared annotations |
-| `OtlpKafkaTracingAutoConfigurationTests` | Bean wiring; producer defaults; baggage tag fields become searchable; beans back off when user-defined; with Boot's tracing auto-configuration, Boot's processor feeds the exporter |
-| `OtlpKafkaTracingEnvironmentListenerTests` | Boot's OTLP export off and full sampling by default while exporting; explicit properties win; nothing when export is disabled |
+| `OtlpTraceRequestEncoderTests` | Байты декодируются как `ExportTraceServiceRequest`; идентификаторы, время, kind, status, атрибуты каждого типа, события, связи, resource и scope соответствуют `SpanData`; спаны двух resource производят два `ResourceSpans` |
+| `KafkaSpanExporterTests` | Одна запись на трейс; ключ = trace id; заголовки только для присутствующих searchable-ключей; сбой отправки и частичный сбой приводят к сбою результата с одним предупреждением; shutdown сбрасывает и закрывает производителя один раз |
+| `SearchableAttributeKeysTests` | Начальные ключи, добавленные ключи, потокобезопасность |
+| `TraceAttributeInterceptorTests` | Одна аннотация; контейнер; повторяющаяся форма; аргументы по имени и позиции; результаты `void` и `null`; типизированные значения; ошибки вычисления и разбора не выбрасываются; `searchable = false` не регистрируется; аннотации, объявленные в интерфейсе |
+| `OtlpKafkaTracingAutoConfigurationTests` | Подключение bean; значения производителя по умолчанию; поля baggage tag становятся searchable; пользовательские bean имеют приоритет над автоконфигурацией; с автоконфигурацией tracing Boot процессор Boot передаёт спаны экспортёру |
+| `OtlpKafkaTracingEnvironmentListenerTests` | OTLP-экспорт Boot выключен и полный sampling по умолчанию во время экспорта; явные свойства имеют приоритет; ничего при отключённом экспорте |
 
-### 2.10 Demo application changes
+### 2.10 Изменения демонстрационного приложения
 
-**Deviation (Phase 7-0).** The independent `opentelemetry-demo` is a parent with exactly three executable services, each using the real starter and an explicit W3C propagator:
+**Отклонение (фаза 7-0).** Независимый `opentelemetry-demo` является parent ровно с тремя исполняемыми сервисами, каждый из которых использует реальный стартер и явный W3C propagator:
 
-- `idp-service` exposes `GET /hello` and `POST /demo/login/first-factor`, `/second-factor`, `/token`, owns bounded login/code state and calls account/audit;
-- `account-service` verifies synthetic credentials/OTP and calls audit;
-- `audit-service` records bounded login/token events. T1 first-factor and T2 second-factor follow IdP → account → audit; T3 token exchange follows IdP → audit. All downstream RestClient hops propagate the current W3C trace.
+- `idp-service` предоставляет `GET /hello` и `POST /demo/login/first-factor`, `/second-factor`, `/token`, владеет ограниченным состоянием login/code и вызывает account/audit;
+- `account-service` проверяет синтетические учётные данные/OTP и вызывает audit;
+- `audit-service` записывает ограниченные события login/token. T1 first-factor и T2 second-factor следуют IdP → account → audit; T3 token exchange следует IdP → audit. Все нижестоящие вызовы RestClient распространяют текущий W3C trace.
 
-The three top-level requests produce three traces linked by `idp.auth_session_id` and the SHA-256 `oauth.authorization_code`; typed `user_id`, `client_id`, `auth.factor` and non-indexed `otp.attempt` are demonstrated through annotations. Raw credentials, codes and tokens are never attributes or log messages.
+Три запроса верхнего уровня производят три трейса, связанные `idp.auth_session_id` и SHA-256 `oauth.authorization_code`; типизированные `user_id`, `client_id`, `auth.factor` и неиндексируемый `otp.attempt` демонстрируются через аннотации. Исходные учётные данные, коды и токены никогда не становятся атрибутами или сообщениями лога.
 
-The repository root Compose stack starts PostgreSQL/Kafka bootstrap, migrator, ingester, query-api, Keycloak, the three business services, UI and the business-workflow load generator. Real Keycloak + Chromium + API/DLQ/outage/finite-load verification is mandatory; MockMvc/MSW are not live proof. The root and demo READMEs contain the actual run/debug/cleanup commands.
+Compose-стек корня репозитория запускает начальную загрузку PostgreSQL/Kafka, migrator, ingester, query-api, Keycloak, три бизнес-сервиса, UI и генератор нагрузки business-workflow. Обязательна проверка с реальными Keycloak + Chromium + API/DLQ/сбоем/конечной нагрузкой; MockMvc/MSW не являются доказательством живой работы. README корня и демо содержат фактические команды запуска/отладки/очистки.
 
 ---
 
 ## 3. `tc-ingester`
 
-### 3.1 Responsibilities
+### 3.1 Обязанности
 
-- Consume `otlp-traces` in batches, decode OTLP, validate, map to rows.
-- Choose the searchable attributes of each record (headers ∪ `tcs.indexing.additional-keys`).
-- Write each poll batch in one transaction, idempotently; commit offsets afterwards.
-- Publish undecodable records to `otlp-traces.dlq`.
-- Skip records older than the retention window.
-- Create partitions ahead and drop expired ones (one instance at a time).
+- Потреблять `otlp-traces` пакетами, декодировать OTLP, валидировать, отображать на строки.
+- Выбирать searchable-атрибуты каждой записи (заголовки ∪ `tcs.indexing.additional-keys`).
+- Записывать каждый пакет poll в одной транзакции, идемпотентно; затем фиксировать смещения.
+- Публиковать недекодируемые записи в `otlp-traces.dlq`.
+- Пропускать записи старше окна retention.
+- Заранее создавать партиции и удалять истёкшие (один экземпляр за раз).
 
-### 3.2 Component diagram
+### 3.2 Диаграмма компонентов
 
 ```mermaid
 flowchart TB
@@ -451,24 +451,24 @@ flowchart TB
     maint --> window
 ```
 
-### 3.3 Classes
+### 3.3 Классы
 
-| Package `…collector.ingest` | Class | Role |
+| Пакет `…collector.ingest` | Класс | Роль |
 |---|---|---|
-| `kafka` | `OtlpRecordListener` | Batch listener; delegates to `IngestService`; on "no partition" ensures partitions and rethrows |
-| `kafka` | `DeadLetterPublisher` | Sends original key/value with reason headers, waits for the ack |
-| `kafka` | `IngesterKafkaConfiguration` | Container factory: batch, `AckMode.BATCH`, error handler, concurrency |
-| `decode` | `OtlpRecordDecoder` | `byte[]` → `DecodedRecord` or `RejectedRecord(reason)` |
-| `write` | `IngestBatchBuilder` | Decoded records → `IngestBatch` (resource, span, attribute rows) |
-| `write` | `SpanBatchWriter` | Three `INSERT … SELECT FROM unnest(…) ON CONFLICT DO NOTHING` statements |
-| `write` | `ResourceWriteCache` | Remembers resource hashes written recently, so each is upserted at most once per refresh interval |
-| `partition` | `PartitionMaintainer` | Scheduled `ensure` and `drop` calls under an advisory lock |
-| — | `IngestService` | Orchestrates one batch inside one transaction |
+| `kafka` | `OtlpRecordListener` | Пакетный слушатель; делегирует `IngestService`; при «no partition» обеспечивает партиции и повторно выбрасывает исключение |
+| `kafka` | `DeadLetterPublisher` | Отправляет исходные key/value с заголовками причины, ждёт подтверждения |
+| `kafka` | `IngesterKafkaConfiguration` | Фабрика контейнера: batch, `AckMode.BATCH`, обработчик ошибок, concurrency |
+| `decode` | `OtlpRecordDecoder` | `byte[]` → `DecodedRecord` или `RejectedRecord(reason)` |
+| `write` | `IngestBatchBuilder` | Декодированные записи → `IngestBatch` (строки resource, span, attribute) |
+| `write` | `SpanBatchWriter` | Три оператора `INSERT … SELECT FROM unnest(…) ON CONFLICT DO NOTHING` |
+| `write` | `ResourceWriteCache` | Запоминает недавно записанные хеши resource, поэтому каждый upsert выполняется не более одного раза за интервал обновления |
+| `partition` | `PartitionMaintainer` | Плановые вызовы `ensure` и `drop` под advisory lock |
+| — | `IngestService` | Оркестрирует один пакет внутри одной транзакции |
 | — | `IngesterProperties` | `tcs.ingest.*`, `tcs.indexing.*`, `tcs.retention.*` |
 
-Domain types used (05): `TraceId`, `SpanId`, `Span`, `AttributeValue`, `Resource`, `ResourceHash`, `SearchableKeys`, `IndexedValues`, `RetentionWindow`.
+Используемые доменные типы (05): `TraceId`, `SpanId`, `Span`, `AttributeValue`, `Resource`, `ResourceHash`, `SearchableKeys`, `IndexedValues`, `RetentionWindow`.
 
-### 3.4 Kafka configuration
+### 3.4 Конфигурация Kafka
 
 ```yaml
 spring:
@@ -516,9 +516,9 @@ tcs:
     resource-refresh-interval: 10m
 ```
 
-Error handler: `DefaultErrorHandler` with `ExponentialBackOff(initial 500 ms, multiplier 2, max interval = retry-max-interval)` and unlimited attempts. Decoding errors never reach it (they go to the DLQ inside the batch), so it only sees infrastructure failures (PostgreSQL down, DLQ publish failure) and retries the whole batch until it succeeds (02 §11.2).
+Обработчик ошибок: `DefaultErrorHandler` с `ExponentialBackOff(initial 500 ms, multiplier 2, max interval = retry-max-interval)` и неограниченными попытками. Ошибки декодирования никогда до него не доходят (они попадают в DLQ внутри пакета), поэтому он видит только инфраструктурные сбои (PostgreSQL недоступен, сбой публикации DLQ) и повторяет весь пакет до успеха (02 §11.2).
 
-### 3.5 Processing one poll batch
+### 3.5 Обработка одного пакета poll
 
 ```java
 @Transactional
@@ -547,42 +547,42 @@ public IngestResult ingest(List<ConsumerRecord<String, byte[]>> records) {
 }
 ```
 
-Sequence: 07 SD-01. Offsets are committed by the container after `ingest` returns, i.e. after the commit. The listener calls `metrics.batchCommitted(result, duration, records)` only after the transactional proxy has committed; `IngestService` itself does not touch the meter registry.
+Последовательность: 07 SD-01. Смещения фиксируются контейнером после возврата `ingest`, то есть после фиксации транзакции. Слушатель вызывает `metrics.batchCommitted(result, duration, records)` только после фиксации транзакционным прокси; сам `IngestService` не обращается к meter registry.
 
-### 3.6 Decoding and validation (`OtlpRecordDecoder`)
+### 3.6 Декодирование и валидация (`OtlpRecordDecoder`)
 
-1. `ExportTraceServiceRequest.parseFrom(bytes)`. `InvalidProtocolBufferException` → reject `UNDECODABLE`.
-2. For every span:
-   - `trace_id` must be 16 bytes and not all zero; `span_id` 8 bytes and not all zero; `parent_span_id` empty or 8 bytes → else reject `INVALID_ID`.
-   - `end_time_unix_nano ≥ start_time_unix_nano` → else reject `INVALID_TIME`.
-3. A request with zero spans is accepted and writes nothing.
-4. The whole record is rejected if any span is invalid. Partial acceptance would make DLQ re-drive ambiguous.
+1. `ExportTraceServiceRequest.parseFrom(bytes)`. `InvalidProtocolBufferException` → отклонить `UNDECODABLE`.
+2. Для каждого спана:
+   - `trace_id` должен быть 16 байт и не полностью нулевым; `span_id` — 8 байт и не полностью нулевым; `parent_span_id` — пустым или 8 байт → иначе отклонить `INVALID_ID`.
+   - `end_time_unix_nano ≥ start_time_unix_nano` → иначе отклонить `INVALID_TIME`.
+3. Запрос с нулём спанов принимается и ничего не записывает.
+4. Вся запись отклоняется, если любой спан недопустим. Частичное принятие сделало бы повторную обработку DLQ неоднозначной.
 
-The record key is not trusted; ids come from the payload. A key that differs from the spans' trace ids only increments `tcs.ingest.key.mismatch`.
+Ключу записи не доверяют; идентификаторы берутся из полезной нагрузки. Ключ, отличающийся от trace id спанов, только увеличивает `tcs.ingest.key.mismatch`.
 
-### 3.7 Building rows (`IngestBatchBuilder`)
+### 3.7 Построение строк (`IngestBatchBuilder`)
 
-For each `ResourceSpans`:
+Для каждого `ResourceSpans`:
 
-- `Resource` → `ResourceRow(hash, attributesJson, schemaUrl, receivedAt)`. The hash is the first 8 bytes of SHA-256 over the protobuf bytes of the `Resource` message followed by the schema URL, read as a signed `long` (02 ADR-11). `service.name` is read from its attributes (default `unknown_service`).
-- For each `ScopeSpans` and `Span` → `SpanRow`: received_at, trace_id (`uuid`), span_id (`long`), parent_span_id (`Long` or null), trace_state, flags, name, kind, start/end nanos, status code and message, service name, resource hash, scope name/version/attributes, attributes/events/links as JSON (04 §5.2), dropped counts.
-- For each span attribute whose key is searchable → `AttributeRow`s via `IndexedValues.of(value, maxValueLength)` (05 §3.4): strings as is, booleans `true`/`false`, ints in decimal, doubles in Java's shortest form, arrays one row per scalar element. Values longer than `max-value-length` are not indexed (`tcs.ingest.attributes.too.long`). At most `max-values-per-span` rows per span.
+- `Resource` → `ResourceRow(hash, attributesJson, schemaUrl, receivedAt)`. Хеш — первые 8 байт SHA-256 от protobuf-байтов сообщения `Resource`, за которыми следует schema URL, прочитанные как знаковый `long` (02 ADR-11). `service.name` читается из его атрибутов (по умолчанию `unknown_service`).
+- Для каждого `ScopeSpans` и `Span` → `SpanRow`: received_at, trace_id (`uuid`), span_id (`long`), parent_span_id (`Long` или null), trace_state, flags, name, kind, start/end nanos, status code и message, service name, resource hash, scope name/version/attributes, attributes/events/links как JSON (04 §5.2), dropped counts.
+- Для каждого атрибута спана, чей ключ является searchable, → `AttributeRow` через `IndexedValues.of(value, maxValueLength)` (05 §3.4): строки как есть, логические `true`/`false`, целые в десятичном виде, double в кратчайшей форме Java, массивы — одна строка на скалярный элемент. Значения длиннее `max-value-length` не индексируются (`tcs.ingest.attributes.too.long`). Не более `max-values-per-span` строк на спан.
 
-Rows are deduplicated inside the batch (the same span or resource twice in one poll) before writing. `ON CONFLICT DO NOTHING` would tolerate such duplicates, but the resource upsert uses `ON CONFLICT DO UPDATE`, which fails a statement that touches the same row twice (SQLSTATE `21000`).
+Строки дедуплицируются внутри пакета (один и тот же спан или resource дважды в одном poll) перед записью. `ON CONFLICT DO NOTHING` терпел бы такие дубликаты, но upsert resource использует `ON CONFLICT DO UPDATE`, который приводит к сбою оператора, затрагивающего одну строку дважды (SQLSTATE `21000`).
 
 ### 3.8 `SpanBatchWriter`
 
-Three statements per batch, in this order, all in the batch transaction (SQL in 04 §6):
+Три оператора на пакет, в этом порядке, все в транзакции пакета (SQL в 04 §6):
 
-1. `resource` upsert for hashes that `ResourceWriteCache` does not consider fresh;
-2. `span` insert from `unnest` arrays;
-3. `trace_attribute` insert from `unnest` arrays.
+1. Upsert `resource` для хешей, которые `ResourceWriteCache` не считает свежими;
+2. Вставка `span` из массивов `unnest`;
+3. Вставка `trace_attribute` из массивов `unnest`.
 
-`unnest` with one array per column sends a 500-record batch (≈ 3 000 spans) as one statement per table. The benchmark (04 §10) compares it with `COPY` into a temporary table; switch only if `COPY` is clearly faster at peak.
+`unnest` с одним массивом на столбец отправляет пакет из 500 записей (≈ 3 000 спанов) как один оператор на таблицу. Бенчмарк (04 §10) сравнивает это с `COPY` во временную таблицу; переключаться, только если `COPY` явно быстрее на пике.
 
-`ResourceWriteCache` is a `ConcurrentHashMap<Long, Instant>` of hash → the `last_seen_at` last written. A hash is written again when the batch's newest `received_at` for it is more than `resource-refresh-interval` after the cached value. The comparison uses record time, not wall-clock time, so a consumer catching up on hours of backlog still refreshes `last_seen_at` as the record time advances, which the cleanup rule relies on (04 §7.3). The entry is recorded only after the transaction commits (`TransactionSynchronization.afterCommit`), so a rolled-back batch never leaves a cached hash without a row.
+`ResourceWriteCache` — `ConcurrentHashMap<Long, Instant>` от хеша к последнему записанному `last_seen_at`. Хеш записывается снова, когда новейший `received_at` пакета для него более чем на `resource-refresh-interval` позже кэшированного значения. Сравнение использует время записи, а не настенные часы, поэтому потребитель, догоняющий многочасовое отставание, по-прежнему обновляет `last_seen_at` по мере продвижения времени записей, на что опирается правило очистки (04 §7.3). Запись в кэше сохраняется только после фиксации транзакции (`TransactionSynchronization.afterCommit`), поэтому откаченный пакет никогда не оставляет кэшированный хеш без строки.
 
-### 3.9 Dead-letter publishing
+### 3.9 Публикация dead-letter
 
 ```java
 void publish(ConsumerRecord<String, byte[]> record, RejectionReason reason, String detail) {
@@ -595,7 +595,7 @@ void publish(ConsumerRecord<String, byte[]> record, RejectionReason reason, Stri
 }
 ```
 
-The send is synchronous so a DLQ outage fails the batch (retried) instead of losing the poison record. Re-delivery after a later database failure may publish the same poison record twice; DLQ consumers must tolerate duplicates.
+Отправка синхронна, поэтому сбой DLQ приводит к сбою пакета (повторяется), а не к потере poison-записи. Повторная доставка после более позднего сбоя базы данных может опубликовать одну poison-запись дважды; потребители DLQ должны терпеть дубликаты.
 
 ### 3.10 `PartitionMaintainer`
 
@@ -623,41 +623,41 @@ private int underLock(IntSupplier step) {                       // 0 when anothe
 }
 ```
 
-- Runs on every ingester instance; the advisory lock lets one of them do the work.
-- `config` holds the maintainer's own `tcs.retention.*` settings (`dropLockTimeout`, `resourceRefreshInterval`); they are not part of `RetentionWindow`.
-- **Deviation (Phase 0 spikes 0-13, 0-16).** The drop holds `ACCESS EXCLUSIVE` on both parents until its transaction commits, and the `lock_timeout` it sets stays in force until then, so the three steps commit separately (each takes the advisory lock again). Resources are deleted only after a successful drop, so a drop that timed out never leaves live spans without their resource. `tc_ingester` cannot `ANALYZE` the tables (PostgreSQL only warns and skips them; `MAINTAIN` on the parents does not cover the partitions), so `analyzeTables()` calls the `SECURITY DEFINER` function `tc.analyze_data_tables()` (04 §4.2), which also analyzes every partition. That matters because auto-analyze is off together with autovacuum.
-- It also runs once at start-up in `SmartLifecycle` phase 0, before listener containers start in their later default phase, so a fresh database gets partitions before the first poll. A maintenance failure aborts context refresh and prevents listener startup. The scheduler's initial delay equals the maintenance interval because the lifecycle bean owns the immediate run.
-- `OtlpRecordListener` catches SQLSTATE `23514` ("no partition of relation … found for row"), calls `ensure` through the same `underLock` step and rethrows so the batch is retried. Concurrent `ensure` calls from several pods would otherwise race on the same partition name. Spring maps `23514` to `DataIntegrityViolationException`, like every other `23xxx` state, so the listener checks the SQLSTATE of the cause, not the exception type (spike 0-14).
-- **Deviation (Phase 3, completed in Phase 4).** The maintainer exposes `boolean runOnce()` (true when this instance held the advisory lock and worked) instead of the sketched `maintain()`; Phase 4 adds the `@Scheduled` wiring, start-up lifecycle and metrics of §3.11. The cache method of §3.8 is `recordOnCommit(map)`: it registers the after-commit synchronization itself and fails outside a transaction.
+- Выполняется на каждом экземпляре инжестора; advisory lock позволяет одному из них выполнять работу.
+- `config` содержит собственные настройки `tcs.retention.*` maintainer (`dropLockTimeout`, `resourceRefreshInterval`); они не входят в `RetentionWindow`.
+- **Отклонение (spike 0-13, 0-16 фазы 0).** Drop удерживает `ACCESS EXCLUSIVE` на обоих родителях до фиксации своей транзакции, и установленный им `lock_timeout` действует до этого момента, поэтому три шага фиксируются отдельно (каждый снова берёт advisory lock). Resource удаляются только после успешного drop, поэтому drop, истёкший по времени, никогда не оставляет живые спаны без их resource. `tc_ingester` не может выполнять `ANALYZE` таблиц (PostgreSQL только предупреждает и пропускает их; `MAINTAIN` на родителях не охватывает партиции), поэтому `analyzeTables()` вызывает функцию `SECURITY DEFINER` `tc.analyze_data_tables()` (04 §4.2), которая также анализирует каждую партицию. Это важно, потому что auto-analyze отключён вместе с autovacuum.
+- Он также выполняется один раз при запуске в фазе 0 `SmartLifecycle`, до запуска контейнеров слушателей в их более поздней фазе по умолчанию, поэтому новая база данных получает партиции до первого poll. Сбой обслуживания прерывает обновление контекста и предотвращает запуск слушателя. Начальная задержка планировщика равна интервалу обслуживания, потому что lifecycle bean владеет немедленным запуском.
+- `OtlpRecordListener` перехватывает SQLSTATE `23514` («no partition of relation … found for row»), вызывает `ensure` через тот же шаг `underLock` и повторно выбрасывает исключение, чтобы пакет повторился. Параллельные вызовы `ensure` из нескольких pod иначе конкурировали бы за одно имя партиции. Spring отображает `23514` на `DataIntegrityViolationException`, как любое другое состояние `23xxx`, поэтому слушатель проверяет SQLSTATE причины, а не тип исключения (spike 0-14).
+- **Отклонение (фаза 3, завершено в фазе 4).** Maintainer предоставляет `boolean runOnce()` (true, когда этот экземпляр удерживал advisory lock и работал) вместо наброска `maintain()`; фаза 4 добавляет подключение `@Scheduled`, lifecycle запуска и метрики из §3.11. Метод кэша из §3.8 — `recordOnCommit(map)`: он сам регистрирует синхронизацию after-commit и завершается сбоем вне транзакции.
 
-- `dropEndingBefore` uses `RetentionWindow.dropBoundary`: `now − window − dropGrace`, capped at the expiry boundary so that a partition created with an earlier width, whose end may fall off the current grid, is never dropped while it still accepts records. `RetentionWindow.isExpired` rejects records older than the start of the partition containing `now − window`, so every partition that may be dropped ends at or before the expiry boundary and an insert never races a drop (04 §7.2, 05 §3.5).
+- `dropEndingBefore` использует `RetentionWindow.dropBoundary`: `now − window − dropGrace`, ограниченное границей истечения, чтобы партиция, созданная с более ранней шириной, чей конец может не попадать на текущую сетку, никогда не удалялась, пока ещё принимает записи. `RetentionWindow.isExpired` отклоняет записи старше начала партиции, содержащей `now − window`, поэтому каждая партиция, которая может быть удалена, заканчивается на границе истечения или раньше, и вставка никогда не конкурирует с drop (04 §7.2, 05 §3.5).
 
-### 3.11 Metrics
+### 3.11 Метрики
 
-| Metric | Type | Tags |
+| Метрика | Тип | Теги |
 |---|---|---|
-| `tcs.ingest.records` | counter | `outcome` = accepted, expired, dead_letter |
-| `tcs.ingest.spans`, `tcs.ingest.attributes` | counter | — |
-| `tcs.ingest.attributes.too.long` | counter | — |
-| `tcs.ingest.key.mismatch` | counter | — |
-| `tcs.ingest.batch.duration` | timer | — |
-| `tcs.ingest.batch.size` | distribution | — |
-| `tcs.partitions.ahead` | gauge (seconds covered beyond now) | — |
-| `tcs.partitions.dropped` | counter | `table` |
+| `tcs.ingest.records` | Counter | `outcome` = accepted, expired, dead_letter |
+| `tcs.ingest.spans`, `tcs.ingest.attributes` | Counter | — |
+| `tcs.ingest.attributes.too.long` | Counter | — |
+| `tcs.ingest.key.mismatch` | Counter | — |
+| `tcs.ingest.batch.duration` | Timer | — |
+| `tcs.ingest.batch.size` | Distribution | — |
+| `tcs.partitions.ahead` | Gauge (секунды покрытия после now) | — |
+| `tcs.partitions.dropped` | Counter | `table` |
 
-- **Deviation (Phase 4 review).** The ingest counters and the batch timer/summary measure successfully committed delivery attempts — at-least-once processing semantics — not unique inserted rows: a replay after a consumer-group reset re-counts the batch, while a failed transactional attempt counts nothing (the listener records metrics only after the transactional call returns). No delivery-receipt table is introduced.
+- **Отклонение (ревью фазы 4).** Счётчики приёма и таймер/сводка пакета измеряют успешно зафиксированные попытки доставки — семантику обработки at-least-once, — а не уникальные вставленные строки: повторное воспроизведение после сброса группы потребителей повторно учитывает пакет, а неудачная транзакционная попытка ничего не учитывает (слушатель записывает метрики только после возврата транзакционного вызова). Таблица квитанций доставки не вводится.
 
 ---
 
 ## 4. `tc-query-api`
 
-### 4.1 Responsibilities
+### 4.1 Обязанности
 
-- Trace by id, span by id, attribute search, attribute keys.
-- Business operation definitions and operation lookup.
-- JWT validation (`tcs.read` scope), ProblemDetail errors, OpenAPI.
+- Трейс по id, спан по id, поиск по атрибутам, ключи атрибутов.
+- Определения бизнес-операций и поиск операций.
+- Валидация JWT (scope `tcs.read`), ошибки ProblemDetail, OpenAPI.
 
-### 4.2 Component diagram
+### 4.2 Диаграмма компонентов
 
 ```mermaid
 flowchart TB
@@ -684,21 +684,21 @@ flowchart TB
     summaries --> pg
 ```
 
-### 4.3 Endpoints
+### 4.3 Эндпоинты
 
-| Method | Path | Use case | Response |
+| Метод | Путь | Вариант использования | Ответ |
 |---|---|---|---|
-| GET | `/api/v2/traces/{traceId}` | UC-05 | `TraceView` or 404 |
+| GET | `/api/v2/traces/{traceId}` | UC-05 | `TraceView` или 404 |
 | GET | `/api/v2/spans/{spanId}` | UC-06 | `SpanMatches` (0…n) |
 | GET | `/api/v2/traces?attr.{key}={value}&…&from=&to=&limit=&cursor=` | UC-07 | `TraceSearchPage` |
 | GET | `/api/v2/attribute-keys` | UC-08 | `["auth.factor","client_id",…]` |
 | GET | `/api/v2/business-operation-definitions` | UC-09 | `[BusinessOperationDefinitionView]` |
 | GET | `/api/v2/business-operations/{definition}?key=&value=` | UC-09 | `BusinessOperationView` |
-| GET | `/api/v2/traces/{traceId}/business-operations` | UC-10 | `[BusinessOperationView]` (one per definition the trace takes part in) |
+| GET | `/api/v2/traces/{traceId}/business-operations` | UC-10 | `[BusinessOperationView]` (по одному на определение, в котором участвует трейс) |
 
-Ids in paths are lowercase or uppercase hex (32 / 16 characters). Invalid → `400 INVALID_TRACE_ID` / `INVALID_SPAN_ID`.
+Идентификаторы в путях — шестнадцатеричные в нижнем или верхнем регистре (32 / 16 символов). Недопустимые → `400 INVALID_TRACE_ID` / `INVALID_SPAN_ID`.
 
-### 4.4 DTOs
+### 4.4 DTO
 
 ```java
 public record TraceView(
@@ -746,51 +746,51 @@ public record BusinessOperationView(
 }
 ```
 
-**Deviation (Phase 3).** Small precisions from the application-layer implementation:
-- `AttributeView.type` gains `empty` for an OTLP value with no field set (stored as JSON `null`, 04 §5.2). `NaN` and infinite doubles are stored as JSON strings, so they read back as type `string`.
-- The statement timeout of §4.10 is applied per read transaction with `set_config('statement_timeout', …, true)`, the parameterized form of `SET LOCAL`; SQLSTATE `57014` maps to `QueryTimeoutException`.
-- `from` clamping needs the retention window on the query side; it binds the ingester's `tcs.retention.window` setting.
-- `BusinessOperationView.start`/`end` are `null` when no stored trace belongs to the operation (UC-09 answers 200 with empty `traces`).
-- A valid `from`/`to` range lying entirely before the retention window is not a client error (§4.7 pins only the clamping of `from`): it yields an empty page with the clamp warning; `INVALID_TIME_RANGE` is reserved for input the client actually inverted (explicit `from` not before explicit `to`).
+**Отклонение (фаза 3).** Небольшие уточнения из реализации прикладного слоя:
+- `AttributeView.type` получает `empty` для значения OTLP без установленного поля (хранится как JSON `null`, 04 §5.2). `NaN` и бесконечные double хранятся как JSON-строки, поэтому читаются обратно с типом `string`.
+- Statement timeout из §4.10 применяется к каждой транзакции чтения с `set_config('statement_timeout', …, true)`, параметризованной формой `SET LOCAL`; SQLSTATE `57014` отображается на `QueryTimeoutException`.
+- Ограничению `from` нужно окно retention на стороне запроса; оно связывает настройку `tcs.retention.window` инжестора.
+- `BusinessOperationView.start`/`end` равны `null`, когда ни один сохранённый трейс не принадлежит операции (UC-09 отвечает 200 с пустыми `traces`).
+- Допустимый диапазон `from`/`to`, полностью лежащий до окна retention, не является ошибкой клиента (§4.7 фиксирует только ограничение `from`): он даёт пустую страницу с предупреждением об ограничении; `INVALID_TIME_RANGE` зарезервирован для входных данных, которые клиент действительно инвертировал (явный `from` не раньше явного `to`).
 
-### 4.5 Trace by id (`TraceAssembler`)
+### 4.5 Трейс по id (`TraceAssembler`)
 
-1. Parse the trace id (`TraceId.parse`).
-2. `TraceReader.spans(traceId, limit = max-spans-per-trace + 1)` (04 §8.1): one query over all partitions, joined with `resource`.
-3. Empty → 404 `TRACE_NOT_FOUND` with detail "not found within the retention window of 1 h".
-4. Build the summary with `TraceSummary.of(spans)` (05 §4.1): root = the earliest span without a parent; if none (partial trace), the earliest span and `rootSpanFound = false`.
-5. Map JSON columns to `AttributeView`s, keep resources once per hash.
+1. Разобрать trace id (`TraceId.parse`).
+2. `TraceReader.spans(traceId, limit = max-spans-per-trace + 1)` (04 §8.1): один запрос по всем партициям с соединением с `resource`.
+3. Пусто → 404 `TRACE_NOT_FOUND` с detail «not found within the retention window of 1 h».
+4. Построить сводку с `TraceSummary.of(spans)` (05 §4.1): root = самый ранний спан без родителя; если его нет (частичный трейс), самый ранний спан и `rootSpanFound = false`.
+5. Отобразить JSON-столбцы на `AttributeView`, сохранять resource один раз на хеш.
 
-### 4.6 Span by id
+### 4.6 Спан по id
 
-`TraceReader.tracesContainingSpan(spanId)` (04 §8.2) returns at most `max-span-matches` (default 10) rows. The UI opens the single match directly, or lists several (64-bit span ids can repeat across traces, though rarely).
+`TraceReader.tracesContainingSpan(spanId)` (04 §8.2) возвращает не более `max-span-matches` (по умолчанию 10) строк. UI открывает единственное совпадение напрямую или перечисляет несколько (64-разрядные span id могут повторяться между трейсами, хотя редко).
 
-### 4.7 Attribute search (`AttributeSearch`)
+### 4.7 Поиск по атрибутам (`AttributeSearch`)
 
-Request parsing:
+Разбор запроса:
 
-- Every query parameter named `attr.<key>` is a criterion `(key, value)`; at least one is required (`400 NO_CRITERIA`), at most `max-criteria` (default 8).
-- `from` / `to` (ISO-8601) are optional; default = the whole window. `from` earlier than the window is clamped and reported in a `Warning` response header.
-- `limit` default 20, max `max-page-size` (default 100).
-- `cursor` is an opaque base64url of the trace id of the last row of the previous page.
+- Каждый параметр запроса с именем `attr.<key>` является критерием `(key, value)`; требуется хотя бы один (`400 NO_CRITERIA`), не более `max-criteria` (по умолчанию 8).
+- `from` / `to` (ISO-8601) необязательны; по умолчанию — всё окно. `from` раньше окна ограничивается и сообщается в заголовке ответа `Warning`.
+- `limit` по умолчанию 20, максимум `max-page-size` (по умолчанию 100).
+- `cursor` — непрозрачный base64url trace id последней строки предыдущей страницы.
 
-Execution (SQL in 04 §8.3):
+Выполнение (SQL в 04 §8.3):
 
-1. Find traces having **all** criteria: one `trace_attribute` scan over `(key, value)` per criterion, grouped by trace with `HAVING count(DISTINCT (key, value)) = :criteria`.
-2. Order by `trace_id DESC`, apply the cursor (`trace_id < :cursor`), `LIMIT limit + 1` to know whether there is a next page.
+1. Найти трейсы, имеющие **все** критерии: один проход `trace_attribute` по `(key, value)` на критерий, сгруппированный по трейсу с `HAVING count(DISTINCT (key, value)) = :criteria`.
+2. Упорядочить по `trace_id DESC`, применить cursor (`trace_id < :cursor`), `LIMIT limit + 1`, чтобы знать, есть ли следующая страница.
 
-**Deviation (Phase 3 review).** The sort key is the trace id alone, not the earliest matching span start: matching-span aggregates mutate under late-arriving spans, which moved traces across the cursor and duplicated or lost them between pages. The id order is stable, so a late span cannot move an already matching trace across the cursor and duplicate it on a later page.
-3. Load summaries for the page with one grouped query over `span` (04 §8.4).
+**Отклонение (ревью фазы 3).** Ключом сортировки является только trace id, а не начало самого раннего совпадающего спана: агрегаты совпадающих спанов изменяются при поздно поступающих спанах, что перемещало трейсы через cursor и дублировало или теряло их между страницами. Порядок id стабилен, поэтому поздний спан не может переместить уже совпадающий трейс через cursor и продублировать его на более поздней странице.
+3. Загрузить сводки для страницы одним сгруппированным запросом по `span` (04 §8.4).
 
-A non-selective criterion (e.g. only `auth.factor=SMS`) scans many index entries; the statement timeout (`tcs.query.statement-timeout`, 5 s) bounds it, and the UI recommends adding a second criterion.
+Неселективный критерий (например, только `auth.factor=SMS`) проходит много записей индекса; statement timeout (`tcs.query.statement-timeout`, 5 с) ограничивает его, а UI рекомендует добавить второй критерий.
 
-### 4.8 Attribute keys
+### 4.8 Ключи атрибутов
 
-Skip scan over the `(key, value, …)` index with a recursive CTE (04 §8.5). Cached for `attribute-keys-cache-ttl` (default 30 s).
+Skip scan по индексу `(key, value, …)` с рекурсивным CTE (04 §8.5). Кэшируется на `attribute-keys-cache-ttl` (по умолчанию 30 с).
 
-### 4.9 Business operations
+### 4.9 Бизнес-операции
 
-#### 4.9.1 Configuration
+#### 4.9.1 Конфигурация
 
 ```yaml
 tcs:
@@ -805,11 +805,11 @@ tcs:
           - oauth.authorization_code
 ```
 
-Bound to `BusinessOperationProperties` (`@Validated`): names unique and non-blank, each definition has at least one key, keys unique inside a definition. Invalid configuration fails start-up. Every key must also be searchable on the producer side (02 ADR-05); the definitions endpoint marks keys that have not been seen in the window (`seenInWindow = false`) to make misconfiguration visible.
+Связывается с `BusinessOperationProperties` (`@Validated`): имена уникальны и непусты, каждое определение имеет хотя бы один ключ, ключи уникальны внутри определения. Недопустимая конфигурация вызывает сбой запуска. Каждый ключ также должен быть searchable на стороне производителя (02 ADR-05); эндпоинт определений отмечает ключи, не встреченные в окне (`seenInWindow = false`), чтобы сделать неправильную конфигурацию видимой.
 
-#### 4.9.2 The walk
+#### 4.9.2 Обход
 
-`OperationLinker` is a domain service (05 §4.3) with a port:
+`OperationLinker` — доменный сервис (05 §4.3) с портом:
 
 ```java
 public interface CorrelationLookup {
@@ -845,45 +845,45 @@ link(definition, start):                      start = a trace id, or a (key, val
     return (knownTraces, correlations, truncated = true)          rounds exhausted with values left to follow
 ```
 
-**Deviation (Phase 1).** Compared with the first sketch: the starting value counts as known, so round 2 does not ask for it again; correlations accumulate over all rounds (the sketch returned only the last round's); at the trace limit the walk keeps the smallest new ids and still loads their values, so the cut is deterministic and every returned trace has its linking values.
+**Отклонение (фаза 1).** По сравнению с первым наброском: начальное значение считается известным, поэтому раунд 2 не запрашивает его снова; корреляции накапливаются за все раунды (набросок возвращал только последний раунд); на пределе трейсов обход сохраняет наименьшие новые id и всё равно загружает их значения, поэтому срез детерминирован и каждый возвращённый трейс имеет свои связывающие значения.
 
-- `tracesWith` → 04 §8.6 query 1; `valuesOf` → query 2.
-- The IdP example from `as-777` takes two rounds: `as-777` → {T1, T2}, whose values add the code; the code → {T3}, which adds no new value.
-- Arrival order does not matter: whichever of T2 and T3 arrived first, the walk at query time sees both.
-- `primaryValues` = the distinct values of the definition's first key; normally one.
+- `tracesWith` → запрос 1 из 04 §8.6; `valuesOf` → запрос 2.
+- Пример IdP из `as-777` занимает два раунда: `as-777` → {T1, T2}, чьи значения добавляют код; код → {T3}, который не добавляет нового значения.
+- Порядок поступления не имеет значения: какой бы из T2 и T3 ни поступил первым, обход во время запроса видит оба.
+- `primaryValues` = distinct-значения первого ключа определения; обычно одно.
 
-#### 4.9.3 Operations of a trace
+#### 4.9.3 Операции трейса
 
-`GET /traces/{traceId}/business-operations` runs the walk for every definition, starting at the trace, and returns those with more than zero linking values. With a handful of definitions this is a few queries.
+`GET /traces/{traceId}/business-operations` выполняет обход для каждого определения, начиная с трейса, и возвращает те, у которых более нуля связывающих значений. При нескольких определениях это несколько запросов.
 
-### 4.10 Timeouts, connections, caching
+### 4.10 Тайм-ауты, соединения, кэширование
 
-| Setting | Default |
+| Параметр | По умолчанию |
 |---|---|
-| `tcs.query.statement-timeout` | 5 s (set per transaction with `SET LOCAL statement_timeout`) |
+| `tcs.query.statement-timeout` | 5 с (задаётся на транзакцию с `SET LOCAL statement_timeout`) |
 | `tcs.query.max-spans-per-trace` | 10 000 |
 | `tcs.query.max-span-matches` | 10 |
 | `tcs.query.max-criteria` / `max-page-size` | 8 / 100 |
-| `tcs.query.clock-skew-allowance` | 1 min (used when mapping `from` to a `received_at` lower bound) |
-| Datasource | read replica; `tcs.query.fallback-datasource` = primary, used when the replica health check fails |
-| Hikari | `maximum-pool-size` 10 per pod |
+| `tcs.query.clock-skew-allowance` | 1 мин (используется при отображении `from` на нижнюю границу `received_at`) |
+| Datasource | Реплика чтения; `tcs.query.fallback-datasource` = primary, используется при сбое health check реплики |
+| Hikari | `maximum-pool-size` 10 на pod |
 
-Statement timeouts map to `503 QUERY_TIMEOUT` with a hint.
+Тайм-ауты операторов отображаются на `503 QUERY_TIMEOUT` с подсказкой.
 
-### 4.11 Errors
+### 4.11 Ошибки
 
-RFC 9457 `ProblemDetail` with a `code` property:
+RFC 9457 `ProblemDetail` со свойством `code`:
 
-| HTTP | `code` | When |
+| HTTP | `code` | Когда |
 |---|---|---|
-| 400 | `INVALID_TRACE_ID`, `INVALID_SPAN_ID` | Bad hex or length |
-| 400 | `NO_CRITERIA`, `TOO_MANY_CRITERIA`, `INVALID_TIME_RANGE`, `INVALID_CURSOR` | Search parameters |
-| 400 | `KEY_NOT_IN_DEFINITION` | Operation lookup with a foreign key |
+| 400 | `INVALID_TRACE_ID`, `INVALID_SPAN_ID` | Неправильный hex или длина |
+| 400 | `NO_CRITERIA`, `TOO_MANY_CRITERIA`, `INVALID_TIME_RANGE`, `INVALID_CURSOR` | Параметры поиска |
+| 400 | `KEY_NOT_IN_DEFINITION` | Поиск операции с чужим ключом |
 | 404 | `TRACE_NOT_FOUND`, `UNKNOWN_DEFINITION` | — |
-| 401 / 403 | — | Missing token / missing `tcs.read` |
+| 401 / 403 | — | Токен отсутствует / отсутствует `tcs.read` |
 | 503 | `QUERY_TIMEOUT` | Statement timeout |
 
-### 4.12 Security
+### 4.12 Безопасность
 
 ```yaml
 spring:
@@ -898,46 +898,46 @@ tcs:
     cors-allowed-origins: [https://tcs.example.org]
 ```
 
-`SecurityFilterChain`: every `/api/**` requires `SCOPE_tcs.read`; `/actuator/health/**` is public; `/actuator/prometheus` is restricted to the cluster network.
+`SecurityFilterChain`: каждый `/api/**` требует `SCOPE_tcs.read`; `/actuator/health/**` общедоступен; `/actuator/prometheus` ограничен сетью кластера.
 
 ### 4.13 OpenAPI
 
-springdoc generates `/v3/api-docs`; the UI generates its client from it in the build (§6.4).
+springdoc генерирует `/v3/api-docs`; UI генерирует из него свой клиент при сборке (§6.4).
 
-**Deviation (Phase 5).** As built:
-- §4.10: the replica/primary routing is `ReplicaFirstDataSource` behind `tcs.query.fallback-datasource.url`; the replica pool binds `spring.datasource.hikari.*`, the primary pool `tcs.query.fallback-datasource.hikari.*`, and the router is the `@Primary` `DataSource`. The replica health check (connection validation) is cached for `tcs.query.fallback-health-cache-ttl` (default 5 s). The statement timeout is applied per read transaction with `set_config('statement_timeout', …, true)` (parameterized `SET LOCAL`).
-- §4.12: the prometheus restriction uses `tcs.security.prometheus-allowed-cidrs` (list of CIDRs; empty denies everyone, deployment sets the cluster networks); the endpoint is exposed via `management.endpoints.web.exposure.include: health,prometheus` with `micrometer-registry-prometheus`. CORS allows GET with `Authorization`/`Content-Type` headers from `tcs.security.cors-allowed-origins` and exposes the `Warning` header so cross-origin clients see search relaxations; a disallowed origin is rejected with 403 by the CORS filter.
-- §4.13: what springdoc cannot derive from code is added by an `OpenApiCustomizer`: the `x-attr-criteria` extension on `GET /traces` (prefix `attr.`, string value schema, at least one criterion, a repeated parameter value is a separate AND-ed criterion, exact duplicates count once), a shared `ProblemDetail` schema with the `code` property, the actual 400/404/503 responses per operation, and the `Warning` response header on search. The document pins a relative server URL `/` (the generated one would embed the random port) and is committed byte-for-byte at `tc-query-api/src/main/resources/openapi/tc-query-api.openapi.yaml`; a test fails on any drift.
-- Search criteria arrive as repeated `attr.<key>=<value>` query parameters; every value of every parameter becomes a criterion (values of one key are AND-ed across the trace's spans).
-- ProblemDetail responses carry `title` = the code and `detail` = the exception message.
+**Отклонение (фаза 5).** Как реализовано:
+- §4.10: маршрутизация replica/primary — `ReplicaFirstDataSource` за `tcs.query.fallback-datasource.url`; пул реплики связывает `spring.datasource.hikari.*`, пул primary — `tcs.query.fallback-datasource.hikari.*`, а маршрутизатор является `@Primary` `DataSource`. Health check реплики (проверка соединения) кэшируется на `tcs.query.fallback-health-cache-ttl` (по умолчанию 5 с). Statement timeout применяется к каждой транзакции чтения с `set_config('statement_timeout', …, true)` (параметризованный `SET LOCAL`).
+- §4.12: ограничение prometheus использует `tcs.security.prometheus-allowed-cidrs` (список CIDR; пустой запрещает всем, развёртывание задаёт сети кластера); эндпоинт предоставляется через `management.endpoints.web.exposure.include: health,prometheus` с `micrometer-registry-prometheus`. CORS разрешает GET с заголовками `Authorization`/`Content-Type` из `tcs.security.cors-allowed-origins` и предоставляет заголовок `Warning`, чтобы кросс-доменные клиенты видели смягчения поиска; неразрешённый origin отклоняется CORS-фильтром с 403.
+- §4.13: то, что springdoc не может вывести из кода, добавляется `OpenApiCustomizer`: расширение `x-attr-criteria` на `GET /traces` (префикс `attr.`, схема строкового значения, хотя бы один критерий, повторное значение параметра является отдельным AND-критерием, точные дубликаты учитываются один раз), общая схема `ProblemDetail` со свойством `code`, фактические ответы 400/404/503 на операцию и заголовок ответа `Warning` на поиске. Документ фиксирует относительный URL сервера `/` (сгенерированный содержал бы случайный порт) и сохраняется побайтово в `tc-query-api/src/main/resources/openapi/tc-query-api.openapi.yaml`; тест завершается сбоем при любом расхождении.
+- Критерии поиска поступают как повторяющиеся параметры запроса `attr.<key>=<value>`; каждое значение каждого параметра становится критерием (значения одного ключа объединяются AND по спанам трейса).
+- Ответы ProblemDetail содержат `title` = код и `detail` = сообщение исключения.
 
 ---
 
 ## 5. `tc-schema-migrator`
 
-Unchanged in role from v1: a Spring Boot application with Liquibase that runs as a Kubernetes Job before each rollout, connects as `tc_migrator` (a member of `tc_owner`) and exits.
+Роль не изменилась с v1: приложение Spring Boot с Liquibase, которое запускается как Kubernetes Job перед каждым rollout, подключается как `tc_migrator` (член `tc_owner`) и завершается.
 
-- Changelog in module `tc-schema-changelog` (04 §4). Since v1 was never deployed, the v1 changelogs are replaced, not migrated.
-- After the changelog it calls `tc.ensure_partitions(now − window, now + ahead, width)` once, so the first ingester start does not race on an empty schema.
-- Roles (`tc_owner`, `tc_migrator`, `tc_ingester`, `tc_query`) are created by infrastructure code; the changelog only grants (04 §12).
+- Changelog в модуле `tc-schema-changelog` (04 §4). Поскольку v1 никогда не развёртывался, changelog v1 заменяются, а не мигрируются.
+- После changelog он один раз вызывает `tc.ensure_partitions(now − window, now + ahead, width)`, чтобы первый запуск инжестора не конкурировал на пустой схеме.
+- Роли (`tc_owner`, `tc_migrator`, `tc_ingester`, `tc_query`) создаются инфраструктурным кодом; changelog только выдаёт grants (04 §12).
 
 ---
 
 ## 6. `tc-ui`
 
-### 6.1 Stack
+### 6.1 Стек
 
-React 19, TypeScript 5, Vite, React Router, TanStack Query, `oidc-client-ts` (Authorization Code + PKCE), `openapi-typescript` + `openapi-fetch` for the generated client. No component framework is required; a small set of styled components keeps the bundle small.
+React 19, TypeScript 5, Vite, React Router, TanStack Query, `oidc-client-ts` (Authorization Code + PKCE), `openapi-typescript` + `openapi-fetch` для сгенерированного клиента. Компонентный фреймворк не требуется; небольшой набор стилизованных компонентов сохраняет bundle небольшим.
 
-### 6.2 Routes
+### 6.2 Маршруты
 
-| Route | Page | API |
+| Маршрут | Страница | API |
 |---|---|---|
-| `/` | Search: trace id, span id, or attribute rows (key autocomplete + value), optional time range | `GET /traces/{id}`, `GET /spans/{id}`, `GET /traces?attr…`, `GET /attribute-keys` |
-| `/traces/:traceId?span=:spanId` | Trace view: header summary, waterfall, span details drawer (attributes, events, links, resource), "Business operations" chips | `GET /traces/{id}`, `GET /traces/{id}/business-operations` |
-| `/operations/:definition?key=&value=` | Business operation timeline: traces as bars on a shared time axis, linking values per trace, error marks, truncation banner | `GET /business-operations/{definition}` |
+| `/` | Поиск: trace id, span id или строки атрибутов (автодополнение ключа + значение), необязательный временной диапазон | `GET /traces/{id}`, `GET /spans/{id}`, `GET /traces?attr…`, `GET /attribute-keys` |
+| `/traces/:traceId?span=:spanId` | Представление трейса: сводка заголовка, waterfall, drawer сведений о спане (атрибуты, события, связи, resource), chips «Бизнес-операции» | `GET /traces/{id}`, `GET /traces/{id}/business-operations` |
+| `/operations/:definition?key=&value=` | Временная шкала бизнес-операции: трейсы как полосы на общей оси времени, связывающие значения на трейс, отметки ошибок, баннер усечения | `GET /business-operations/{definition}` |
 
-### 6.3 Component tree
+### 6.3 Дерево компонентов
 
 ```text
 App
@@ -958,15 +958,15 @@ App
       └─ OperationTimeline      (one bar per trace, linking values as tags)
 ```
 
-### 6.4 Build and delivery
+### 6.4 Сборка и доставка
 
-`npm run generate-api` (from the query API's OpenAPI document checked into the repo), `npm run build`, nginx image serving `dist/` with `try_files … /index.html`. Configuration (API base URL, OIDC issuer, client id) is injected at container start into `/config.json`.
+`npm run generate-api` (из документа OpenAPI query API, сохранённого в репозитории), `npm run build`, образ nginx, обслуживающий `dist/` с `try_files … /index.html`. Конфигурация (базовый URL API, OIDC issuer, client id) внедряется при запуске контейнера в `/config.json`.
 
 ---
 
-## 7. Cross-cutting
+## 7. Сквозные вопросы
 
-### 7.1 Maven layout (TCS reactor)
+### 7.1 Структура Maven (TCS reactor)
 
 ```text
 trace-collector (pom)
@@ -980,22 +980,22 @@ trace-collector (pom)
 tc-ui                    npm project (not a Maven module)
 ```
 
-Removed v1 modules: `tc-enricher`, `tc-control-plane`, `tc-maintenance`, `tc-kafka-support`. The OTLP decoder lives in `tc-ingester` because nothing else needs `protobuf-java`.
+Удалённые модули v1: `tc-enricher`, `tc-control-plane`, `tc-maintenance`, `tc-kafka-support`. Декодер OTLP находится в `tc-ingester`, потому что `protobuf-java` больше ничему не нужен.
 
-Dependency rule (ArchUnit): `tc-domain` depends on nothing but the JDK; `tc-persistence` depends on `tc-domain`; services depend on both; no service depends on another service.
+Правило зависимостей (ArchUnit): `tc-domain` не зависит ни от чего, кроме JDK; `tc-persistence` зависит от `tc-domain`; сервисы зависят от обоих; ни один сервис не зависит от другого сервиса.
 
-### 7.2 Testing strategy
+### 7.2 Стратегия тестирования
 
-The v1 rules (v1 09 §0.3) stay:
+Правила v1 (v1 09 §0.3) сохраняются:
 
-- `tc-domain`: plain JUnit `*Test`, no Spring.
-- Everything else: full-context `@SpringBootTest` named `*IT`, PostgreSQL and Kafka only through Testcontainers, external HTTP only through WireMock, no `@MockitoBean`.
-- The starter keeps its own lighter tests (no broker needed), plus one Testcontainers-based contract test with Kafka in the E2E phase.
+- `tc-domain`: обычные JUnit `*Test`, без Spring.
+- Всё остальное: полноконтекстные `@SpringBootTest` с именем `*IT`, PostgreSQL и Kafka только через Testcontainers, внешний HTTP только через WireMock, без `@MockitoBean`.
+- Стартер сохраняет собственные более лёгкие тесты (брокер не нужен), плюс один контрактный тест на Testcontainers с Kafka в фазе E2E.
 
-Test pyramid per module and the TDD order are in 09.
+Пирамида тестов по модулю и порядок TDD приведены в 09.
 
-### 7.3 Build and runtime
+### 7.3 Сборка и выполнение
 
-- `mvn verify` runs surefire, failsafe, Spotless (Palantir) and JaCoCo; the compiler uses `-Werror`.
-- OCI images with `spring-boot:build-image`; JVM flags `-XX:MaxRAMPercentage=75`.
-- Virtual threads on for the query API (`spring.threads.virtual.enabled=true`); the ingester's listener threads are platform threads managed by the container.
+- `mvn verify` запускает surefire, failsafe, Spotless (Palantir) и JaCoCo; компилятор использует `-Werror`.
+- OCI-образы с `spring-boot:build-image`; флаги JVM `-XX:MaxRAMPercentage=75`.
+- Виртуальные потоки включены для query API (`spring.threads.virtual.enabled=true`); потоки слушателя инжестора — платформенные потоки, управляемые контейнером.

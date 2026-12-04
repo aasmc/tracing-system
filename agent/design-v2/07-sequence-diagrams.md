@@ -1,25 +1,25 @@
-# 07 — TCS v2: Sequence Diagrams
+# 07 — TCS v2: диаграммы последовательности
 
-**Related documents:** [03 Low-level design](03-low-level-design.md) · [04 Storage](04-storage-design.md) · [06 Use cases](06-use-cases.md)
+**Связанные документы:** [03 Низкоуровневый проект](03-low-level-design.md) · [04 Хранение](04-storage-design.md) · [06 Варианты использования](06-use-cases.md)
 
-| SD | Use case | Topic |
+| SD | Вариант использования | Тема |
 |---|---|---|
-| SD-00 | UC-12, UC-01 | Producer path inside a service |
-| SD-01 | UC-01 | Ingest one poll batch |
-| SD-02 | UC-02 | Replay after a crash |
-| SD-03 | UC-03 | Poison record to the DLQ |
-| SD-04 | UC-04 | Partition maintenance |
-| SD-05 | UC-05 | Get trace by id |
-| SD-06 | UC-06 | Find trace by span id |
-| SD-07 | UC-07 | Search traces by attributes |
-| SD-08 | UC-08 | Discover searchable keys |
-| SD-09 | UC-09 | IdP login walk T1, T2, T3 |
-| SD-10 | UC-10 | Business operations of a trace |
-| SD-11 | UC-11 | UI login and search |
+| SD-00 | UC-12, UC-01 | Путь производителя внутри сервиса |
+| SD-01 | UC-01 | Приём одного пакета poll |
+| SD-02 | UC-02 | Повторное воспроизведение после аварии |
+| SD-03 | UC-03 | Poison-запись в DLQ |
+| SD-04 | UC-04 | Обслуживание партиций |
+| SD-05 | UC-05 | Получение трейса по id |
+| SD-06 | UC-06 | Поиск трейса по span id |
+| SD-07 | UC-07 | Поиск трейсов по атрибутам |
+| SD-08 | UC-08 | Обнаружение searchable-ключей |
+| SD-09 | UC-09 | Обход входа IdP T1, T2, T3 |
+| SD-10 | UC-10 | Бизнес-операции трейса |
+| SD-11 | UC-11 | Вход в UI и поиск |
 
 ---
 
-## SD-00 — UC-12 Producer path inside a service
+## SD-00 — UC-12 Путь производителя внутри сервиса
 
 ```mermaid
 sequenceDiagram
@@ -67,7 +67,7 @@ sequenceDiagram
 
 ---
 
-## SD-01 — UC-01 Ingest one poll batch
+## SD-01 — UC-01 Приём одного пакета poll
 
 ```mermaid
 sequenceDiagram
@@ -108,7 +108,7 @@ sequenceDiagram
 
 ---
 
-## SD-02 — UC-02 Replay after a crash between database commit and offset commit
+## SD-02 — UC-02 Повторное воспроизведение после аварии между фиксацией базы данных и фиксацией смещения
 
 ```mermaid
 sequenceDiagram
@@ -132,7 +132,7 @@ sequenceDiagram
 
 ---
 
-## SD-03 — UC-03 Poison record to the DLQ
+## SD-03 — UC-03 Poison-запись в DLQ
 
 ```mermaid
 sequenceDiagram
@@ -161,7 +161,7 @@ sequenceDiagram
 
 ---
 
-## SD-04 — UC-04 Partition maintenance
+## SD-04 — UC-04 Обслуживание партиций
 
 ```mermaid
 sequenceDiagram
@@ -190,7 +190,7 @@ sequenceDiagram
 
 ---
 
-## SD-05 — UC-05 Get trace by id
+## SD-05 — UC-05 Получение трейса по id
 
 ```mermaid
 sequenceDiagram
@@ -219,7 +219,7 @@ sequenceDiagram
 
 ---
 
-## SD-06 — UC-06 Find trace by span id
+## SD-06 — UC-06 Поиск трейса по span id
 
 ```mermaid
 sequenceDiagram
@@ -240,7 +240,7 @@ sequenceDiagram
 
 ---
 
-## SD-07 — UC-07 Search traces by attributes
+## SD-07 — UC-07 Поиск трейсов по атрибутам
 
 ```mermaid
 sequenceDiagram
@@ -267,7 +267,7 @@ sequenceDiagram
 
 ---
 
-## SD-08 — UC-08 Discover searchable keys
+## SD-08 — UC-08 Обнаружение searchable-ключей
 
 ```mermaid
 sequenceDiagram
@@ -293,7 +293,7 @@ sequenceDiagram
 
 ---
 
-## SD-09 — UC-09 IdP login walk T1, T2, T3
+## SD-09 — UC-09 Обход входа IdP T1, T2, T3
 
 ```mermaid
 sequenceDiagram
@@ -329,7 +329,7 @@ sequenceDiagram
 
 ---
 
-## SD-10 — UC-10 Business operations of a trace
+## SD-10 — UC-10 Бизнес-операции трейса
 
 ```mermaid
 sequenceDiagram
@@ -362,7 +362,7 @@ sequenceDiagram
 
 ---
 
-## SD-11 — UC-11 UI login and search
+## SD-11 — UC-11 Вход в UI и поиск
 
 ```mermaid
 sequenceDiagram

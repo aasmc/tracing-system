@@ -1,16 +1,16 @@
-# 08 — TCS v2: ER Diagrams
+# 08 — TCS v2: ER-диаграммы
 
-**Related documents:** [04 Storage](04-storage-design.md) (DDL is authoritative) · [05 Domain model](05-domain-model.md) · [v1 ER diagrams](../design-v1/08-er-diagrams.md)
+**Связанные документы:** [04 Хранение](04-storage-design.md) (DDL является авторитетным источником) · [05 Доменная модель](05-domain-model.md) · [ER-диаграммы v1](../design-v1/08-er-diagrams.md)
 
-## Notation
+## Обозначения
 
-- `PK` primary key, `UK` unique key, `FK` a logical reference. v2 declares **no** foreign key constraints: the referencing rows live in partitions that are dropped independently, and the insert path avoids per-row lookups (04 §4.1).
-- "(P)" marks a table range-partitioned by `received_at`.
-- Configuration that is not stored in the database (business operation definitions, searchable keys from configuration, retention settings) is shown in §3 for completeness.
+- `PK` — первичный ключ, `UK` — уникальный ключ, `FK` — логическая ссылка. В v2 **не** объявлены ограничения внешнего ключа: ссылающиеся строки находятся в партициях, удаляемых независимо, а путь вставки избегает поиска на строку (04 §4.1).
+- «(P)» обозначает таблицу с range-партиционированием по `received_at`.
+- Конфигурация, не хранимая в базе данных (определения бизнес-операций, searchable-ключи из конфигурации, настройки retention), для полноты показана в §3.
 
 ---
 
-## 1. Stored data
+## 1. Хранимые данные
 
 ```mermaid
 erDiagram
@@ -76,21 +76,21 @@ erDiagram
     }
 ```
 
-Keys and indexes:
+Ключи и индексы:
 
-| Table | Key / index | Columns | Serves |
+| Таблица | Ключ / индекс | Столбцы | Обслуживает |
 |---|---|---|---|
-| `resource` | `resource_pk` | `resource_hash` | upsert, trace view |
-| `resource` | `resource_last_seen_idx` | `last_seen_at` | cleanup |
-| `span` (P) | `span_uk` | `trace_id, span_id, received_at` | idempotent insert, trace by id |
-| `span` (P) | `span_span_id_idx` | `span_id` | span by id |
-| `trace_attribute` (P) | `trace_attribute_uk` | `key, value, trace_id, span_id, received_at` INCLUDE `start_time` | idempotent insert, attribute search, walk query 1, key skip scan |
-| `trace_attribute` (P) | `trace_attribute_trace_idx` | `trace_id, key` INCLUDE `value, span_id, start_time` | walk query 2 |
-| `data_partition` | `data_partition_pk`, `data_partition_name_uk` | `parent_table, lower_bound`; `partition_name` | maintenance |
+| `resource` | `resource_pk` | `resource_hash` | Upsert, представление трейса |
+| `resource` | `resource_last_seen_idx` | `last_seen_at` | Очистку |
+| `span` (P) | `span_uk` | `trace_id, span_id, received_at` | Идемпотентную вставку, трейс по id |
+| `span` (P) | `span_span_id_idx` | `span_id` | Спан по id |
+| `trace_attribute` (P) | `trace_attribute_uk` | `key, value, trace_id, span_id, received_at` INCLUDE `start_time` | Идемпотентную вставку, поиск по атрибутам, запрос обхода 1, skip scan ключей |
+| `trace_attribute` (P) | `trace_attribute_trace_idx` | `trace_id, key` INCLUDE `value, span_id, start_time` | Запрос обхода 2 |
+| `data_partition` | `data_partition_pk`, `data_partition_name_uk` | `parent_table, lower_bound`; `partition_name` | Обслуживание |
 
 ---
 
-## 2. Logical model (what the rows mean)
+## 2. Логическая модель (значение строк)
 
 ```mermaid
 erDiagram
@@ -141,13 +141,13 @@ erDiagram
     }
 ```
 
-- **TRACE** and **BUSINESS_OPERATION** have no table: both are computed from `span` and `trace_attribute` (02 ADR-04, ADR-06).
-- **SEARCHABLE_VALUE** is a `trace_attribute` row.
-- **SPAN_EVENT** and **SPAN_LINK** are elements of `span.events` / `span.links`. Links are shown in the trace view; v2 does not index them (no "related traces by link" query).
+- **TRACE** и **BUSINESS_OPERATION** не имеют таблицы: оба вычисляются из `span` и `trace_attribute` (02 ADR-04, ADR-06).
+- **SEARCHABLE_VALUE** — строка `trace_attribute`.
+- **SPAN_EVENT** и **SPAN_LINK** — элементы `span.events` / `span.links`. Связи показываются в представлении трейса; v2 не индексирует их (нет запроса «связанные трейсы по link»).
 
 ---
 
-## 3. Configuration (not in the database)
+## 3. Конфигурация (не в базе данных)
 
 ```mermaid
 erDiagram
@@ -194,13 +194,13 @@ erDiagram
 
 ---
 
-## 4. Partitioning and retention summary
+## 4. Сводка партиционирования и retention
 
-| Table | Partitioned | Partition key | Width | Kept | Removed by |
+| Таблица | Партиционирована | Ключ партиции | Ширина | Хранится | Удаляется |
 |---|---|---|---|---|---|
-| `span` | yes | `received_at` | `partition-width` (10 min) | until the partition ends `window + grace` ago (60–71 min) | `tc.drop_partitions_ending_before` |
-| `trace_attribute` | yes | `received_at` | same | same | same |
-| `resource` | no | — | — | while referenced by a live partition (`last_seen_at` rule, 04 §7.3) | `tc.delete_resources_last_seen_before` |
-| `data_partition` | no | — | — | one row per live partition | the drop function |
+| `span` | Да | `received_at` | `partition-width` (10 мин) | Пока партиция не закончится `window + grace` назад (60–71 мин) | `tc.drop_partitions_ending_before` |
+| `trace_attribute` | Да | `received_at` | Так же | Так же | Так же |
+| `resource` | Нет | — | — | Пока на него ссылается живая партиция (правило `last_seen_at`, 04 §7.3) | `tc.delete_resources_last_seen_before` |
+| `data_partition` | Нет | — | — | Одна строка на живую партицию | Функцией drop |
 
-v1 tables that no longer exist in v2: `trace_summary`, `span_link`, `trace_enrichment`, `trace_correlation`, `correlation_value`, `business_operation`, all digest tables, all configuration and dictionary tables (`attribute_key`, `indexed_attribute`, `service`, `span_name`, `instrumentation_scope`, `retention_policy`, `config_revision`, enrichment and Kafka connection tables).
+Таблицы v1, которых больше нет в v2: `trace_summary`, `span_link`, `trace_enrichment`, `trace_correlation`, `correlation_value`, `business_operation`, все таблицы digest, все таблицы конфигурации и словарей (`attribute_key`, `indexed_attribute`, `service`, `span_name`, `instrumentation_scope`, `retention_policy`, `config_revision`, таблицы обогащения и подключений Kafka).
