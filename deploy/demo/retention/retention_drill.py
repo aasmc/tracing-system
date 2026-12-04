@@ -23,6 +23,7 @@ SERVICES = (
 )
 HEALTHY = ("postgres", "kafka", "keycloak", "ingester", "query-api", "account-service", "audit-service", "idp-service")
 JOBS = ("kafka-init", "migrator", "keycloak-init")
+EXPECTED_WORKFLOW_COUNTS = {"spans": 13, "attributes": 34, "session_attributes": 6}
 
 
 def utc_now():
@@ -51,6 +52,7 @@ class RetentionDrill:
                 "drop_grace": "5s",
                 "drop_lock_timeout": "1s",
                 "future_timestamp_tolerance": "1m",
+                "expected_workflow_counts": EXPECTED_WORKFLOW_COUNTS,
                 "test_clock": False,
             },
         }
@@ -189,6 +191,11 @@ class RetentionDrill:
         spans, attributes, session_attributes = (int(value) for value in output.split("|"))
         return {"spans": spans, "attributes": attributes, "session_attributes": session_attributes}
 
+    @staticmethod
+    def require_workflow_counts(actual, label):
+        if actual != EXPECTED_WORKFLOW_COUNTS:
+            raise RuntimeError(f"{label} counts {actual} do not equal {EXPECTED_WORKFLOW_COUNTS}")
+
     def old_partition_metadata(self, workflow):
         trace_ids = quoted(workflow["trace_ids"])
         output = self.psql(
@@ -301,8 +308,7 @@ class RetentionDrill:
 
         old = self.workflow("old")
         old_counts = self.counts("old-before-counts", old)
-        if min(old_counts.values()) <= 0:
-            raise RuntimeError(f"old operation has no persisted proof: {old_counts}")
+        self.require_workflow_counts(old_counts, "old initial")
         metadata = self.old_partition_metadata(old)
         expected_drop_epoch = metadata["latest_upper_bound_epoch"] + 305
         expected_drop = datetime.fromtimestamp(expected_drop_epoch, timezone.utc).isoformat()
@@ -317,10 +323,24 @@ class RetentionDrill:
             partition_names=metadata["partition_names"],
         )
 
-        fresh_before_start = expected_drop_epoch - 25
+        fresh_before_start = expected_drop_epoch - 40
         self.sleep_until(fresh_before_start, "real_wait_until_pre_boundary")
         fresh_before = self.workflow("fresh-before")
         fresh_before_counts = self.counts("fresh-before-counts", fresh_before)
+        self.require_workflow_counts(fresh_before_counts, "fresh-before initial")
+        old_before_boundary = self.counts("old-before-expected-boundary-counts", old)
+        before_boundary_epoch = time.time()
+        before_boundary_at = datetime.fromtimestamp(before_boundary_epoch, timezone.utc).isoformat()
+        if before_boundary_epoch >= expected_drop_epoch:
+            raise RuntimeError("old-row presence checkpoint is not before the expected drop boundary")
+        if old_before_boundary != old_counts:
+            raise RuntimeError("old rows changed before the expected drop boundary")
+        self.record(
+            "old_rows_present_before_expected_boundary",
+            observed_at=before_boundary_at,
+            expected_drop=expected_drop,
+            counts=old_before_boundary,
+        )
         pre_boundary_lag = self.lag("pre-boundary-lag")
         self.record("pre_boundary_fresh_visible", counts=fresh_before_counts, lag=pre_boundary_lag)
 
@@ -349,8 +369,16 @@ class RetentionDrill:
             time.sleep(5)
         if drop_detected_at is None:
             raise RuntimeError(f"old rows did not disappear by bounded deadline: {old_after}")
+        if drop_detected_at < expected_drop_epoch:
+            raise RuntimeError("first drop detection is before the expected drop boundary")
         if drop_detected_at - metadata["last_received_epoch"] < 300:
             raise RuntimeError("retention dropped rows before the real five-minute window elapsed")
+        self.record(
+            "first_drop_detection",
+            detected_at=datetime.fromtimestamp(drop_detected_at, timezone.utc).isoformat(),
+            expected_drop=expected_drop,
+            counts=old_after,
+        )
 
         old_absent = self.verifier("old-after-absent", "assert-absent", old["session_id"])
         if old_absent.get("http_status") != 200:
@@ -359,20 +387,20 @@ class RetentionDrill:
         if fresh_before_wait.get("trace_count") != 3:
             raise RuntimeError("pre-boundary fresh operation did not remain queryable")
         fresh_before_after_counts = self.counts("fresh-before-after-drop-counts", fresh_before)
-        if min(fresh_before_after_counts.values()) <= 0:
-            raise RuntimeError("pre-boundary fresh rows were dropped unexpectedly")
+        if fresh_before_after_counts != fresh_before_counts:
+            raise RuntimeError("pre-boundary fresh counts changed across the old drop")
+        self.require_workflow_counts(fresh_before_after_counts, "fresh-before after old drop")
 
         fresh_after = self.workflow("fresh-after")
         fresh_after_counts = self.counts("fresh-after-counts", fresh_after)
-        if min(fresh_after_counts.values()) <= 0:
-            raise RuntimeError("post-boundary fresh rows were not accepted")
+        self.require_workflow_counts(fresh_after_counts, "fresh-after")
         self.wait_lag_zero("final-lag")
         final_lag = self.lag("final-lag-value")
         final_metrics = self.metrics("final-metrics")
         final_partitions = self.partitions("final-partitions")
         ingester_log = self.execute("ingester-log", self.compose("logs", "--no-color", "ingester")).decode()
         lowered = ingester_log.lower()
-        for forbidden in ("23514", "55p03", "lock timeout", "no partition for"):
+        for forbidden in ("23514", "55p03", "lock timeout", "no partition"):
             if forbidden in lowered:
                 raise RuntimeError(f"partition/lock failure marker found in ingester log: {forbidden}")
         dropped_span = self.dropped(final_metrics, "span")
@@ -403,7 +431,14 @@ class RetentionDrill:
                 "partition_count_before": len(old_partitions),
                 "metadata": metadata,
                 "expected_drop": expected_drop,
+                "expected_drop_epoch": expected_drop_epoch,
+                "before_expected_boundary": {
+                    "observed_at": before_boundary_at,
+                    "observed_epoch": before_boundary_epoch,
+                    "counts": old_before_boundary,
+                },
                 "drop_detected_at": datetime.fromtimestamp(drop_detected_at, timezone.utc).isoformat(),
+                "drop_detected_epoch": drop_detected_at,
                 "query_after": old_absent,
             },
             "fresh_before": {
