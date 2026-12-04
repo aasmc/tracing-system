@@ -1,0 +1,28 @@
+services:
+  migrator:
+    environment:
+      TCS_RETENTION_WINDOW: 5m
+      TCS_RETENTION_PARTITION_WIDTH: 1m
+      TCS_RETENTION_PARTITIONS_AHEAD: 2m
+
+  ingester:
+    environment:
+      TCS_RETENTION_WINDOW: 5m
+      TCS_RETENTION_PARTITION_WIDTH: 1m
+      TCS_RETENTION_PARTITIONS_AHEAD: 2m
+      TCS_RETENTION_DROP_GRACE: 5s
+      TCS_RETENTION_DROP_LOCK_TIMEOUT: 1s
+      TCS_RETENTION_MAINTENANCE_INTERVAL: 5s
+      TCS_RETENTION_RESOURCE_REFRESH_INTERVAL: 1m
+      TCS_INGEST_FUTURE_TIMESTAMP_TOLERANCE: 1m
+
+  query-api:
+    environment:
+      TCS_RETENTION_WINDOW: 5m
+    ports: !reset []
+
+  idp-service:
+    ports: !reset []
+
+  keycloak:
+    ports: !reset []
