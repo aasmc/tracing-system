@@ -1,12 +1,14 @@
 # Orchestration State
 
-Last updated: 2026-12-03 (orchestrator session 2)
+Last updated: 2026-12-04 (orchestrator session 2)
 
 ## Position
 
-- **Current activity:** Phase 6 — **ACCEPTED** (`reports/6-acceptance.md`), code/docs committed as `21fef33`; KB refresh complete and browser-verified. Phase 7-0 demo steps a+b continue (`briefs/7-demo-ab.md`).
+- **Autonomy:** standing user instruction — execute the whole plan without human phase-gate review; independent review/acceptance/tests/commits remain automated and mandatory. Stop only for a genuine external blocker or plan completion.
+- **Current activity:** Phase 7-0 — **ACCEPTED** (`reports/7-acceptance.md`). Nested demo committed as `62332b809729d8731dd8bdc41658a2df7309fe07`; root README contains final accepted evidence. Root code/KB commits are being finalized before autonomous Phase 7-1…7-6.
 - **Previous phases:** 0, S, 1, 2, 3 — done through `e311d97` plus review `53ea330`/`677be5d`; Phase 4 `e5fa722`/`14e18c4`; Phase 5 `268ed6a`/`57301d0`.
-- **Next task packet:** Phase 7-0 L-01…L-12 red packet and full Compose/load/README implementation after demo a+b; live UI integration uses accepted Phase 6.
+- **Next task packet:** Phase 7-1 `IdpLoginE2EIT`, then 7-2 Collector compatibility, 7-3 retention drill, 7-4 failover, 7-5 profile-M benchmarks and 7-6 deployment artifacts, all autonomously.
+- **Knowledge base:** add the accepted three-service demo, full Compose topology, real UI journey and final evidence before the separate page commit.
 - **Knowledge base:** accepted tc-ui section and Phase 6 gates are complete and browser-verified. Footer reflects code commit `21fef33df65353d9b8a2eba1f032bb623e57c93e`.
 
 ## Phase 6 verification
@@ -52,4 +54,9 @@ Last updated: 2026-12-03 (orchestrator session 2)
 | agent-19 | coder | UI implementer | Phase 6 UI, all review corrections and final gates done |
 | agent-20 | reviewer | UI review | Phase 6 final APPROVE; all six findings + residual tab stop closed |
 | agent-21 | planner | full-stack demo | 7-0 plan added to plan §9; no files edited by planner |
-| agent-22 | coder | demo implementer | running three-service API/test-model steps a+b (`briefs/7-demo-ab.md`) |
+| agent-22 | coder | demo implementer | L-01…L-05 all green after W3C propagator fix; demo 25/25 |
+| agent-26 | coder | demo infrastructure | Compose/Keycloak/JVM images done; L-07 10/10 + representative builds green |
+| agent-28 | coder | live demo verifier | initial L-08…L-12 3/3; correcting secret evidence/provenance before final runs |
+| agent-29 | reviewer | full demo review | CHANGES REQUIRED; four findings in `reports/7-live-review.md` |
+| agent-30 | coder | README writer | root/demo running guides complete; command/static validation green |
+| agent-27 | coder | load generator | L-06 and business-workflow generator done; 16/16 tests + loopback smoke green |

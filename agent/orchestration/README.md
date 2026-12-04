@@ -33,8 +33,8 @@ A multi-agent setup that executes `agent/design-v2/09-implementation-plan.md` wi
 
 ## Human involvement
 
-- Checkpoints only at phase gates: orchestrator presents the acceptor's verdict and the commit.
-- Escalation mid-phase only when a worker reports `BLOCKED` or a deviation needs a decision.
+- Standing user instruction (2026-12-03): no human review/checkpoint is required at phase gates; execute the whole plan autonomously. The orchestrator still requires independent review, acceptance, verification and commits before marking work done.
+- Escalate only a genuine external blocker that cannot be resolved locally within the plan; otherwise decide documented technical trade-offs autonomously.
 - Git: one commit per accepted phase; a user-requested review/knowledge-base correction may be a separate commit. Workers never commit.
 
 ## Files

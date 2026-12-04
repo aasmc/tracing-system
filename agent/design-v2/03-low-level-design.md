@@ -399,10 +399,15 @@ Further review changes:
 
 ### 2.10 Demo application changes
 
-`opentelemetry-demo` adds two endpoints that exercise the new features and the IdP scenario end to end:
+**Deviation (Phase 7-0).** The independent `opentelemetry-demo` is a parent with exactly three executable services, each using the real starter and an explicit W3C propagator:
 
-- `GET /hello` — unchanged, single attribute.
-- `POST /demo/login/first-factor`, `/second-factor`, `/token` — three requests, three traces, sharing `idp.auth_session_id` and a hashed `oauth.authorization_code`, with `@TraceAttributes` on the service methods. Used by the E2E test (09 Phase 7).
+- `idp-service` exposes `GET /hello` and `POST /demo/login/first-factor`, `/second-factor`, `/token`, owns bounded login/code state and calls account/audit;
+- `account-service` verifies synthetic credentials/OTP and calls audit;
+- `audit-service` records bounded login/token events. T1 first-factor and T2 second-factor follow IdP → account → audit; T3 token exchange follows IdP → audit. All downstream RestClient hops propagate the current W3C trace.
+
+The three top-level requests produce three traces linked by `idp.auth_session_id` and the SHA-256 `oauth.authorization_code`; typed `user_id`, `client_id`, `auth.factor` and non-indexed `otp.attempt` are demonstrated through annotations. Raw credentials, codes and tokens are never attributes or log messages.
+
+The repository root Compose stack starts PostgreSQL/Kafka bootstrap, migrator, ingester, query-api, Keycloak, the three business services, UI and the business-workflow load generator. Real Keycloak + Chromium + API/DLQ/outage/finite-load verification is mandatory; MockMvc/MSW are not live proof. The root and demo READMEs contain the actual run/debug/cleanup commands.
 
 ---
 

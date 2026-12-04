@@ -2,11 +2,13 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+Autonomy (user instruction, 2026-12-03): execute the remaining implementation plan without human phase-gate review. Independent code review, acceptance, verification and commits remain mandatory automated gates; stop only for a genuine external blocker or plan completion.
+
 ## Layout
 
 The root is a git repo (branch `v2`); `opentelemetry-demo/` and `otlp-kafka-export-tracing-starter/` are git-ignored. It holds two Trace Collector System (TCS) reactors plus two independent Maven projects (Spring Boot 4.1.x, Java 25, Jackson 3 under `tools.jackson.*`):
 
-- `tcs-v2/` — **current** TCS reactor (`ru.aasmc:trace-collector:0.1.0-SNAPSHOT`, `pom.xml` + `tc-*/`), the backend that consumes the `otlp-traces` topic. Design: `agent/design-v2/01…08`; plan and progress: `agent/design-v2/09-implementation-plan.md` (Phases 0, S, 1, 2, 3, 4, 5 and 6 done, results in §10.1–§10.9; next is Phase 7-0, the full Docker Compose demo and README).
+- `tcs-v2/` — **current** TCS reactor (`ru.aasmc:trace-collector:0.1.0-SNAPSHOT`, `pom.xml` + `tc-*/`), the backend that consumes the `otlp-traces` topic. Design: `agent/design-v2/01…08`; plan and progress: `agent/design-v2/09-implementation-plan.md` (Phases 0, S, 1, 2, 3, 4, 5 and 6 done, results in §10.1–§10.9; Phase 7-0 full Docker Compose demo and README accepted in §10.10; next is Phase 7-1, the Java full-stack E2E).
 - `tcs-v1/` — the superseded v1 reactor, frozen at slice 2d-2b (`agent/design-v1/01…09`). Do not develop it further; it is a source to copy reusable code and tests from.
 
 The two projects below (apart from the v2 starter, which is a `tcs-v2` module) are **not** reactor modules.
@@ -39,11 +41,15 @@ mvn install -pl otlp-kafka-export-tracing-starter -am -DskipTests
 mvn test -pl otlp-kafka-export-tracing-starter -Dtest=KafkaSpanExporterTests             # single test class
 mvn test -pl otlp-kafka-export-tracing-starter -Dtest=KafkaSpanExporterTests#methodName  # single test method
 
-# Demo
+# Demo parent + exactly three business modules (IdP, account, audit)
 cd opentelemetry-demo
-docker compose up -d                                   # local Kafka
-./mvnw spring-boot:run                                 # GET http://localhost:8080/hello produces a trace
-./mvnw test
+./mvnw verify                                          # Surefire + Failsafe, Spotless, JaCoCo, jars
+./mvnw spotless:apply
+
+# Full Compose stack and isolated live gate (from the repository root)
+cd ..
+docker compose up --build -d
+deploy/demo/verify/run-live.sh /tmp/tcs-live-phase7    # fresh evidence directory; traps clean up its own project
 ```
 
 Starter tests (`*Tests`, surefire) need no broker: `ApplicationContextRunner` with an unreachable bootstrap server, or `RecordingKafkaTemplate` over Kafka's `MockProducer`.

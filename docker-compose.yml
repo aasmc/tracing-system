@@ -1,0 +1,496 @@
+x-security: &security
+  security_opt:
+    - no-new-privileges:true
+
+x-jvm-environment: &jvm-environment
+  TZ: UTC
+  JAVA_TOOL_OPTIONS: -Duser.timezone=UTC -XX:MaxRAMPercentage=70.0 -XX:+ExitOnOutOfMemoryError
+
+services:
+  postgres:
+    <<: *security
+    image: postgres:18.7
+    environment:
+      TZ: UTC
+      PGTZ: UTC
+      POSTGRES_USER: ${POSTGRES_USER:-tcs_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-tracing}
+      POSTGRES_INITDB_ARGS: --encoding=UTF-8 --locale=C
+      TC_MIGRATOR_PASSWORD: ${TC_MIGRATOR_PASSWORD:?set TC_MIGRATOR_PASSWORD}
+      TC_INGESTER_PASSWORD: ${TC_INGESTER_PASSWORD:?set TC_INGESTER_PASSWORD}
+      TC_QUERY_PASSWORD: ${TC_QUERY_PASSWORD:?set TC_QUERY_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./deploy/postgres/init-tcs.sh:/docker-entrypoint-initdb.d/10-tcs.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+    networks: [backend]
+    restart: unless-stopped
+
+  kafka:
+    <<: *security
+    image: apache/kafka:4.2.2
+    environment:
+      TZ: UTC
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_OFFSETS_TOPIC_NUM_PARTITIONS: "3"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+      KAFKA_OPTS: -Duser.timezone=UTC
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:9092 --list >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 18
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1G
+    networks: [backend]
+    restart: unless-stopped
+
+  kafka-init:
+    <<: *security
+    image: apache/kafka:4.2.2
+    entrypoint: ["/bin/bash", "/opt/tcs/init-topics.sh"]
+    environment:
+      TZ: UTC
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      KAFKA_TOPIC_RETENTION_MS: ${KAFKA_TOPIC_RETENTION_MS:-21600000}
+      KAFKA_HEAP_OPTS: -Xms64m -Xmx128m
+      KAFKA_OPTS: -Duser.timezone=UTC
+    volumes:
+      - ./deploy/kafka/init-topics.sh:/opt/tcs/init-topics.sh:ro
+    depends_on:
+      kafka:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+    networks: [backend]
+    restart: "no"
+
+  migrator:
+    <<: *security
+    image: tcs-schema-migrator:local
+    build:
+      context: .
+      dockerfile: deploy/docker/tcs-jvm.Dockerfile
+      args:
+        MODULE: tc-schema-migrator
+    environment:
+      <<: *jvm-environment
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-tracing}
+      SPRING_DATASOURCE_USERNAME: tc_migrator
+      SPRING_DATASOURCE_PASSWORD: ${TC_MIGRATOR_PASSWORD:?set TC_MIGRATOR_PASSWORD}
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "2"
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "0"
+      TCS_RETENTION_WINDOW: 1h
+      TCS_RETENTION_PARTITION_WIDTH: 10m
+      TCS_RETENTION_PARTITIONS_AHEAD: 30m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "0.75"
+          memory: 512M
+    networks: [backend]
+    restart: "no"
+
+  ingester:
+    <<: *security
+    image: tcs-ingester:local
+    build:
+      context: .
+      dockerfile: deploy/docker/tcs-jvm.Dockerfile
+      args:
+        MODULE: tc-ingester
+    environment:
+      <<: *jvm-environment
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-tracing}
+      SPRING_DATASOURCE_USERNAME: tc_ingester
+      SPRING_DATASOURCE_PASSWORD: ${TC_INGESTER_PASSWORD:?set TC_INGESTER_PASSWORD}
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "4"
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "1"
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SPRING_KAFKA_LISTENER_CONCURRENCY: "3"
+      SPRING_KAFKA_CONSUMER_MAX_POLL_RECORDS: "250"
+      TCS_INGEST_TOPIC: otlp-traces
+      TCS_INGEST_DEAD_LETTER_TOPIC: otlp-traces.dlq
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,prometheus
+      TCS_INDEXING_ADDITIONAL_KEYS: user_id,client_id,auth.factor,idp.auth_session_id,oauth.authorization_code
+      TCS_RETENTION_WINDOW: 1h
+      TCS_RETENTION_PARTITION_WIDTH: 10m
+      TCS_RETENTION_PARTITIONS_AHEAD: 30m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 5s
+      timeout: 3s
+      retries: 18
+      start_period: 25s
+    depends_on:
+      migrator:
+        condition: service_completed_successfully
+      kafka-init:
+        condition: service_completed_successfully
+      keycloak-init:
+        condition: service_completed_successfully
+    deploy:
+      resources:
+        limits:
+          cpus: "0.75"
+          memory: 640M
+    networks: [backend]
+    restart: on-failure
+    stop_grace_period: 30s
+
+  query-api:
+    <<: *security
+    image: tcs-query-api:local
+    build:
+      context: .
+      dockerfile: deploy/docker/tcs-jvm.Dockerfile
+      args:
+        MODULE: tc-query-api
+    environment:
+      <<: *jvm-environment
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-tracing}
+      SPRING_DATASOURCE_USERNAME: tc_query
+      SPRING_DATASOURCE_PASSWORD: ${TC_QUERY_PASSWORD:?set TC_QUERY_PASSWORD}
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "4"
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "1"
+      OIDC_ISSUER: http://localhost:9080/realms/tcs
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWK_SET_URI: http://keycloak:8080/realms/tcs/protocol/openid-connect/certs
+      SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_AUDIENCES: tcs-api
+      TCS_SECURITY_CORS_ALLOWED_ORIGINS: http://localhost:8080
+      TCS_RETENTION_WINDOW: 1h
+      TCS_BUSINESS_OPERATIONS_DEFINITIONS_0_NAME: idp.login
+      TCS_BUSINESS_OPERATIONS_DEFINITIONS_0_DESCRIPTION: One login through password, second factor, and token exchange
+      TCS_BUSINESS_OPERATIONS_DEFINITIONS_0_KEYS_0: idp.auth_session_id
+      TCS_BUSINESS_OPERATIONS_DEFINITIONS_0_KEYS_1: oauth.authorization_code
+    ports:
+      - "127.0.0.1:8081:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8080/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 5s
+      timeout: 3s
+      retries: 18
+      start_period: 25s
+    depends_on:
+      migrator:
+        condition: service_completed_successfully
+      keycloak-init:
+        condition: service_completed_successfully
+    deploy:
+      resources:
+        limits:
+          cpus: "0.75"
+          memory: 640M
+    networks: [backend, edge]
+    restart: on-failure
+    stop_grace_period: 20s
+
+  keycloak:
+    <<: *security
+    image: quay.io/keycloak/keycloak:26.4.7
+    command: ["start", "--import-realm"]
+    environment:
+      TZ: UTC
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD}
+      KC_HOSTNAME: http://localhost:9080
+      KC_HOSTNAME_STRICT: "false"
+      KC_HTTP_ENABLED: "true"
+      KC_HTTP_PORT: "8080"
+      KC_HTTP_MANAGEMENT_PORT: "9000"
+      KC_HEALTH_ENABLED: "true"
+      KC_METRICS_ENABLED: "false"
+      JAVA_OPTS_KC_HEAP: -XX:InitialRAMPercentage=20.0 -XX:MaxRAMPercentage=65.0
+    volumes:
+      - ./deploy/keycloak/tcs-realm.json:/opt/keycloak/data/import/tcs-realm.json:ro
+    ports:
+      - "127.0.0.1:9080:8080"
+    healthcheck:
+      test:
+        - CMD
+        - /bin/bash
+        - -c
+        - "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 35s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 768M
+    networks: [backend, edge]
+    restart: unless-stopped
+
+  keycloak-init:
+    <<: *security
+    image: quay.io/keycloak/keycloak:26.4.7
+    entrypoint: ["/bin/bash", "/opt/tcs/init-users.sh"]
+    environment:
+      TZ: UTC
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD}
+      DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:?set DEMO_USER_PASSWORD}
+      NOACCESS_USER_PASSWORD: ${NOACCESS_USER_PASSWORD:?set NOACCESS_USER_PASSWORD}
+    volumes:
+      - ./deploy/keycloak/init-users.sh:/opt/tcs/init-users.sh:ro
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+    networks: [backend]
+    restart: "no"
+
+  account-service:
+    <<: *security
+    image: tcs-account-service:local
+    labels:
+      demo.role: business
+    build:
+      context: .
+      dockerfile: deploy/docker/demo-jvm.Dockerfile
+      args:
+        MODULE: account-service
+    environment:
+      <<: *jvm-environment
+      SERVER_TOMCAT_THREADS_MAX: "40"
+      AUDIT_SERVICE_BASE_URL: http://audit-service:8084
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      OTEL_KAFKA_TOPIC: otlp-traces
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8083/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 5s
+      timeout: 3s
+      retries: 18
+      start_period: 25s
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      keycloak-init:
+        condition: service_completed_successfully
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 384M
+    networks: [backend]
+    restart: on-failure
+
+  audit-service:
+    <<: *security
+    image: tcs-audit-service:local
+    labels:
+      demo.role: business
+    build:
+      context: .
+      dockerfile: deploy/docker/demo-jvm.Dockerfile
+      args:
+        MODULE: audit-service
+    environment:
+      <<: *jvm-environment
+      SERVER_TOMCAT_THREADS_MAX: "40"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      OTEL_KAFKA_TOPIC: otlp-traces
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8084/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 5s
+      timeout: 3s
+      retries: 18
+      start_period: 25s
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      keycloak-init:
+        condition: service_completed_successfully
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 384M
+    networks: [backend]
+    restart: on-failure
+
+  idp-service:
+    <<: *security
+    image: tcs-idp-service:local
+    labels:
+      demo.role: business
+    build:
+      context: .
+      dockerfile: deploy/docker/demo-jvm.Dockerfile
+      args:
+        MODULE: idp-service
+    environment:
+      <<: *jvm-environment
+      SERVER_TOMCAT_THREADS_MAX: "40"
+      ACCOUNT_SERVICE_BASE_URL: http://account-service:8083
+      AUDIT_SERVICE_BASE_URL: http://audit-service:8084
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      OTEL_KAFKA_TOPIC: otlp-traces
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health
+    ports:
+      - "127.0.0.1:8082:8082"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8082/actuator/health | grep -q '\"status\":\"UP\"'"]
+      interval: 5s
+      timeout: 3s
+      retries: 18
+      start_period: 25s
+    depends_on:
+      account-service:
+        condition: service_healthy
+      audit-service:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      keycloak-init:
+        condition: service_completed_successfully
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 384M
+    networks: [backend, edge]
+    restart: on-failure
+
+  tc-ui:
+    <<: *security
+    image: tcs-ui:local
+    build:
+      context: ./tcs-v2
+      dockerfile: tc-ui/Dockerfile
+    environment:
+      TZ: UTC
+      API_BASE_URL: http://localhost:8081
+      OIDC_ISSUER: http://localhost:9080/realms/tcs
+      OIDC_CLIENT_ID: tcs-ui
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    depends_on:
+      query-api:
+        condition: service_healthy
+      keycloak-init:
+        condition: service_completed_successfully
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
+    networks: [edge]
+    restart: unless-stopped
+
+  load-generator:
+    <<: *security
+    image: tcs-load-generator:local
+    build:
+      context: .
+      dockerfile: deploy/docker/load-generator.Dockerfile
+    environment:
+      TZ: UTC
+      LOAD_BASE_URL: http://idp-service:8082
+      LOAD_RATE: "1"
+      LOAD_WORKERS: "2"
+      LOAD_USERS: "50"
+      LOAD_SEED: "42"
+    healthcheck:
+      test: ["CMD-SHELL", "kill -0 1"]
+      interval: 10s
+      timeout: 2s
+      retries: 6
+      start_period: 10s
+    depends_on:
+      idp-service:
+        condition: service_healthy
+      keycloak-init:
+        condition: service_completed_successfully
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    networks: [backend]
+    restart: "no"
+
+  verifier:
+    <<: *security
+    image: tcs-demo-verifier:local
+    profiles: [verify]
+    build:
+      context: .
+      dockerfile: deploy/docker/verifier.Dockerfile
+    command: ["workflow"]
+    environment:
+      TZ: UTC
+      IDP_BASE_URL: http://idp-service:8082
+      QUERY_BASE_URL: http://query-api:8080
+      KEYCLOAK_URL: http://keycloak:8080
+      DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:?set DEMO_USER_PASSWORD}
+      NOACCESS_USER_PASSWORD: ${NOACCESS_USER_PASSWORD:?set NOACCESS_USER_PASSWORD}
+    depends_on:
+      idp-service:
+        condition: service_healthy
+      query-api:
+        condition: service_healthy
+      keycloak-init:
+        condition: service_completed_successfully
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    networks: [backend]
+    restart: "no"
+
+networks:
+  backend:
+    internal: true
+  edge:
+
+volumes:
+  postgres-data:

@@ -2,6 +2,11 @@
 /opentelemetry-demo/
 /otlp-kafka-export-tracing-starter/
 
+# Local deployment secrets
+/.env
+/.env.*
+!/.env.example
+
 # Build output
 target/
 
