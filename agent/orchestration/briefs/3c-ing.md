@@ -1,35 +1,35 @@
-# Brief 3c-ing — Phase 3 step c (ingester side): red tests A-01…A-07
+# Задание 3c-ing — шаг c фазы 3 (сторона ingester): красные тесты A-01…A-07
 
-## Goal
+## Цель
 
-The ingester application tests A-01…A-07 exist, compile, and **fail for the right reason** (stub `UnsupportedOperationException`, never a compile error or an accidentally passing assertion).
+Тесты приложения ingester A-01…A-07 существуют, компилируются и **падают по правильной причине** (stub `UnsupportedOperationException`, никогда не ошибка компиляции или случайно проходящая assertion).
 
-## Scope
+## Область работ
 
-- Module: `tcs-v2/tc-ingester`, `*IT` classes, full-context via a new `@IngesterIT` meta-annotation (mirror `@PersistenceIT`; the JDBC adapters come from tc-persistence — component-scan them like `PersistenceAdaptersTestConfiguration` does, or reuse that configuration if it is exported; writes run as `tc_ingester` via `TestRoles`/`RoleSwitchingDataSource`, now in tc-test-infra).
-- Tests (plan §5.3, behaviour column is the contract):
-  - **A-01 `OtlpRecordDecoderIT`** — golden records (`IdpOtlpRecords`) decode with every field; each `InvalidRecords.all()` entry rejected with its expected `RejectionReason`; empty request accepted.
-  - **A-02 `IngestBatchBuilderIT`** — only header ∪ configured keys indexed; value-length and per-span caps; resource hash and service name; in-batch dedup.
-  - **A-03 `IngestServiceIT`** — a batch of IdP records becomes rows (verify via `JdbcProbe`); expired records skipped and counted; future records go to the DLQ.
-  - **A-04 `IngestServiceIT`** — poison record lands in the DLQ with its headers, the rest is written.
-  - **A-05 `IngestServiceIT`** — DLQ unavailable → the whole batch fails and nothing is written.
-  - **A-06 `ResourceWriteCacheIT`** — refresh decided by record time; an entry is recorded only after commit (roll the transaction back → the resource is written again next time).
-  - **A-07 `PartitionMaintainerIT`** — one run creates and drops partitions driven by the `MutableClock` (tc-test-infra); of two concurrent runs exactly one works (advisory lock); a lock timeout leaves state unchanged.
-- `PartitionMaintainer` was not part of 3a-1: add its API now (per 03 §3.10: `runOnce()` semantics, lock, ensure+drop+cleanup in separate transactions, `tcs.retention.*` settings) as a stub, and flag the addition in the report.
-- DLQ without a broker (Phase 4 owns real Kafka): register a recording `DeadLetterPublisher` test fixture bean (hand-written, T5 forbids `@MockitoBean`); for A-05 a fixture that throws. Per-class properties for limits/timeouts.
-- Stubs for the 3a-ing services so the context starts; mark for deletion in step d.
-- Out of scope: implementations (step d), Kafka listener/scheduler (Phase 4).
+- Модуль: `tcs-v2/tc-ingester`, классы `*IT`, full-context через новую meta-annotation `@IngesterIT` (повторить `@PersistenceIT`; JDBC adapters происходят из tc-persistence — выполнять их component-scan как `PersistenceAdaptersTestConfiguration` или переиспользовать эту configuration, если она экспортирована; writes выполняются как `tc_ingester` через `TestRoles`/`RoleSwitchingDataSource`, теперь в tc-test-infra).
+- Тесты (план §5.3, колонка поведения является контрактом):
+  - **A-01 `OtlpRecordDecoderIT`** — golden records (`IdpOtlpRecords`) декодируются со всеми полями; каждая запись `InvalidRecords.all()` отклоняется с ожидаемым `RejectionReason`; пустой request принимается.
+  - **A-02 `IngestBatchBuilderIT`** — индексируются только header ∪ configured keys; ограничения value-length и per-span; resource hash и service name; dedup внутри batch.
+  - **A-03 `IngestServiceIT`** — batch записей IdP становится rows (проверить через `JdbcProbe`); expired records пропускаются и считаются; future records идут в DLQ.
+  - **A-04 `IngestServiceIT`** — poison record попадает в DLQ со своими headers, остальное записывается.
+  - **A-05 `IngestServiceIT`** — DLQ unavailable → весь batch падает и ничего не записывается.
+  - **A-06 `ResourceWriteCacheIT`** — обновление определяется record time; запись регистрируется только после commit (откатить транзакцию → resource записывается снова в следующий раз).
+  - **A-07 `PartitionMaintainerIT`** — один запуск создаёт и удаляет partitions под управлением `MutableClock` (tc-test-infra); из двух параллельных запусков ровно один работает (advisory lock); lock timeout оставляет состояние неизменным.
+- `PartitionMaintainer` не входил в 3a-1: добавить его API сейчас (по 03 §3.10: семантика `runOnce()`, lock, ensure+drop+cleanup в отдельных транзакциях, настройки `tcs.retention.*`) как stub и отметить добавление в отчёте.
+- DLQ без broker (реальная Kafka принадлежит фазе 4): зарегистрировать recording `DeadLetterPublisher` test fixture bean (написанный вручную, T5 запрещает `@MockitoBean`); для A-05 fixture, который выбрасывает исключение. Per-class properties для limits/timeouts.
+- Stubs для сервисов 3a-ing, чтобы контекст запускался; отметить для удаления на шаге d.
+- Вне области работ: реализации (шаг d), Kafka listener/scheduler (фаза 4).
 
-## Contracts
+## Контракты
 
-- `agent/design-v2/09-implementation-plan.md` §5.3; `agent/design-v2/03-low-level-design.md` §3 (decode/batch/cache/DLQ semantics, maintainer behaviour); your 3a-ing API and 3b-ing test model.
-- T1–T13: unique data per test (T8 — the container is shared and reused), partitions only via `TestPartitions`/`PartitionMaintainer` (T10), `given_when_then`, plain `@DisplayName`.
+- `agent/design-v2/09-implementation-plan.md` §5.3; `agent/design-v2/03-low-level-design.md` §3 (семантика decode/batch/cache/DLQ, поведение maintainer); ваши API 3a-ing и test model 3b-ing.
+- T1–T13: уникальные данные на тест (T8 — container общий и переиспользуемый), partitions только через `TestPartitions`/`PartitionMaintainer` (T10), `given_when_then`, обычный `@DisplayName`.
 
-## Rules
+## Правила
 
-- `CONVENTIONS.md`, `CLAUDE.md` (Russian comments). `mvn spotless:apply`.
-- Verify: `cd tcs-v2 && mvn verify -pl tc-ingester -am` — expected BUILD FAILURE from the red tests; per-class red reasons in the report.
+- `CONVENTIONS.md`, `CLAUDE.md` (русские comments). `mvn spotless:apply`.
+- Проверка: `cd tcs-v2 && mvn verify -pl tc-ingester -am` — ожидается BUILD FAILURE от красных тестов; причины красного состояния по классам в отчёте.
 
-## Report
+## Отчёт
 
-Write `agent/orchestration/reports/3c-ing.md` per the template, return verbatim. Cap: ~50 lines.
+Записать `agent/orchestration/reports/3c-ing.md` по шаблону, вернуть дословно. Ограничение: ~50 строк.

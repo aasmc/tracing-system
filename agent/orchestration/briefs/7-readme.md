@@ -1,22 +1,22 @@
-# Brief 7-readme — complete project/demo running guide
+# Задание 7-readme — полное руководство по запуску проекта/demo
 
-## Deliverables
+## Результаты
 
-Write root `README.md` and `opentelemetry-demo/README.md` after the live stack contracts and commands are known. The root README is the single full-stack entry point; demo README focuses on the three business modules and links back. Update `CLAUDE.md` commands and design 03 where needed to match reality.
+Написать корневой `README.md` и `opentelemetry-demo/README.md` после того, как станут известны контракты и команды live stack. Корневой README — единая точка входа для всего stack; README demo посвящён трём бизнес-модулям и ссылается обратно. Обновить команды `CLAUDE.md` и design 03 там, где это необходимо для соответствия реальности.
 
-## Required content
+## Необходимое содержимое
 
-1. Architecture diagram and exactly three business services/call graph; T1/T2/T3 correlation via session/code hashes, additional searchable/non-indexed annotations and no-secret policy.
-2. Prerequisites (Docker sufficient for runtime), recommended 4 CPU/8 GiB/10 GiB disk, required loopback ports and nested demo repository layout/compatible commit.
-3. `.env.example` setup without committing real secrets; `docker compose up --build` cold start, health status, migrator/topic/Keycloak jobs exit 0, expected startup order.
-4. UI `http://localhost:8080`, Keycloak demo/noaccess sign-in using the user's chosen env values, and a guided journey: copy generated session id, search `idp.auth_session_id`, open `idp.login`, three timeline bars, T1/T2/T3, deep-linked span details, `otp.attempt` stored but not indexed.
-5. Business generator configuration/defaults/scenario mix, logs/counters/session ids, finite run, pause/resume/stop and graceful shutdown. No production benchmark claim.
-6. API examples: real Keycloak token for reader/noaccess, query operation and expected 200/401/403; explain business tokens ≠ OIDC tokens.
-7. Verified smoke/real Playwright/DLQ/PostgreSQL outage/five-minute-load commands with cleanup traps; expected evidence and troubleshooting.
-8. Development: install TCS starter **and parent**, TCS `mvn verify`, demo `./mvnw verify`, UI generate/typecheck/37 unit/6 Chromium/Lighthouse/build commands. Update counts only from final accepted reports.
-9. PostgreSQL/Kafka/DLQ inspection without exposing superuser credentials; logs/health/metrics; common port/auth/startup/resource failures.
-10. Security/demo limitations, synthetic data, in-memory state/restarts, retention, no Docker socket, `down` vs `down -v`, cleanup of generated artifacts.
+1. Диаграмма архитектуры и ровно три бизнес-сервиса/call graph; корреляция T1/T2/T3 через session/code hashes, дополнительные searchable/non-indexed annotations и политика отсутствия секретов.
+2. Предусловия (для runtime достаточно Docker), рекомендуемые 4 CPU/8 GiB/10 GiB disk, необходимые loopback ports и структура/совместимый commit вложенного demo repository.
+3. Настройка `.env.example` без коммита реальных секретов; холодный запуск `docker compose up --build`, health status, migrator/topic/Keycloak jobs exit 0, ожидаемый порядок запуска.
+4. UI `http://localhost:8080`, вход Keycloak demo/noaccess с выбранными пользователем env values и пошаговый путь: скопировать сгенерированный session id, найти `idp.auth_session_id`, открыть `idp.login`, три timeline bars, T1/T2/T3, deep-linked span details, `otp.attempt` сохранён, но не индексируется.
+5. Конфигурация/значения по умолчанию/scenario mix business generator, logs/counters/session ids, finite run, pause/resume/stop и graceful shutdown. Никаких утверждений о production benchmark.
+6. Примеры API: реальный Keycloak token для reader/noaccess, query operation и ожидаемые 200/401/403; объяснить, что business tokens ≠ OIDC tokens.
+7. Проверенные команды smoke/real Playwright/DLQ/PostgreSQL outage/five-minute-load с cleanup traps; ожидаемые доказательства и устранение неполадок.
+8. Разработка: установить TCS starter **и parent**, TCS `mvn verify`, demo `./mvnw verify`, команды UI generate/typecheck/37 unit/6 Chromium/Lighthouse/build. Обновлять counts только по финальным принятым отчётам.
+9. Просмотр PostgreSQL/Kafka/DLQ без раскрытия superuser credentials; logs/health/metrics; распространённые сбои port/auth/startup/resource.
+10. Ограничения security/demo, синтетические данные, in-memory state/restarts, retention, отсутствие Docker socket, `down` против `down -v`, очистка сгенерированных артефактов.
 
-## Rules
+## Правила
 
-Document only commands and credentials flow that actually exist; clearly mark anything not verified. Keep secrets out of git. Do not mark 7-0 accepted, edit KB, commit or start existing 7-1…7-6. Write `agent/orchestration/reports/7-readme.md` with files and command verification references.
+Документировать только реально существующие команды и поток credentials; всё непроверенное явно отметить. Не допускать секреты в git. Не отмечать 7-0 как принятую, не изменять KB, не создавать commit и не начинать существующие 7-1…7-6. Записать `agent/orchestration/reports/7-readme.md` со ссылками на файлы и проверку команд.

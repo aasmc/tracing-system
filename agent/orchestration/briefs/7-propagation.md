@@ -1,13 +1,13 @@
-# Brief 7-propagation — fix L-05 distributed W3C propagation
+# Задание 7-propagation — исправление распределённого W3C propagation L-05
 
-## Confirmed red gate
+## Подтверждённый красный gate
 
-`IdpDownstreamIT.traceparentBelongsToEachCurrentServerTrace` and `AccountDownstreamIT.auditReceivesCurrentAccountTrace` both observe `traceparent=null` on the first real RestClient/WireMock hop. All other L-01…L-04 and timeout/error tests are green. No assertion may be weakened.
+`IdpDownstreamIT.traceparentBelongsToEachCurrentServerTrace` и `AccountDownstreamIT.auditReceivesCurrentAccountTrace` оба наблюдают `traceparent=null` на первом реальном RestClient/WireMock hop. Все остальные L-01…L-04 и timeout/error tests зелёные. Ни одну проверку нельзя ослаблять.
 
-## Required work
+## Требуемая работа
 
-1. Diagnose the actual missing auto-configuration/instrumentation in the current Boot 4.1/OpenTelemetry/RestClient dependency chain. Confirm from effective dependencies and runtime beans rather than assuming a common library.
-2. Apply the smallest standard production correction shared by all three services. Prefer the framework's supported Observation/OpenTelemetry integration over manually copying an incoming header. Do not add an unmanaged dependency/version.
-3. Prove both IdP→account→audit and account→audit emit a valid W3C `traceparent` whose trace id equals the current server span, and downstream server spans share that trace. Preserve timeout/error mapping and existing custom starter export.
-4. Run both propagation ITs and full `opentelemetry-demo ./mvnw verify` green with Spotless/coverage. Add no test-only production workaround and no secret logging.
-5. Write root `agent/orchestration/reports/7-propagation.md` with root cause, dependency/config change and exact tests. Return verbatim. No commit/KB/README/Phase 7-1…7-6. Live Compose must rebuild images and rerun affected evidence after this fix.
+1. Диагностировать фактически отсутствующие auto-configuration/instrumentation в текущей цепочке зависимостей Boot 4.1/OpenTelemetry/RestClient. Подтвердить по effective dependencies и runtime beans, а не предполагать наличие распространённой библиотеки.
+2. Внести наименьшее стандартное производственное исправление, общее для всех трёх сервисов. Предпочесть поддерживаемую фреймворком интеграцию Observation/OpenTelemetry ручному копированию входящего header. Не добавлять unmanaged dependency/version.
+3. Доказать, что и IdP→account→audit, и account→audit выдают допустимый W3C `traceparent`, чей trace id равен текущему server span, а downstream server spans используют ту же трассу. Сохранить timeout/error mapping и существующий custom starter export.
+4. Запустить оба propagation IT и полный `opentelemetry-demo ./mvnw verify` до зелёного состояния со Spotless/coverage. Не добавлять test-only production workaround и не логировать секреты.
+5. Записать корневой `agent/orchestration/reports/7-propagation.md` с root cause, dependency/config change и точными тестами. Вернуть дословно. Никаких commit/KB/README/фаз 7-1…7-6. Live Compose должен пересобрать images и повторно выполнить затронутые проверки после этого исправления.

@@ -1,31 +1,31 @@
-# Brief 3a-qry — Phase 3 step a: query-api application API (plan item 3a-2)
+# Задание 3a-qry — шаг a фазы 3: application API query-api (пункт плана 3a-2)
 
-## Goal
+## Цель
 
-The module `tcs-v2/tc-query-api` gains its application-layer API: the types of plan item 3a-2 with full Russian Javadoc contracts, compiling under `-Werror`. Stub bodies throw `UnsupportedOperationException` (plan §0.1 step-a convention). No REST controllers — those are Phase 5.
+Модуль `tcs-v2/tc-query-api` получает API прикладного слоя: типы пункта плана 3a-2 с полными контрактами Javadoc на русском, компилирующиеся под `-Werror`. Тела stubs выбрасывают `UnsupportedOperationException` (соглашение шага a плана §0.1). Никаких REST controllers — они фаза 5.
 
-## Scope
+## Область работ
 
-- Module: `tcs-v2/tc-query-api`, package `ru.aasmc.tracing.collector.query` (sub-packages as the design dictates).
-- Types: `TraceAssembler`, `AttributeSearch` (+ `SearchCriteria`, `Cursor`), `BusinessOperationService`, `BusinessOperationProperties` (`@ConfigurationProperties` with definition validation), `QueryProperties`.
-- Out of scope: REST/DTO/security (Phase 5), implementations beyond stubs, tests (step c).
+- Модуль: `tcs-v2/tc-query-api`, пакет `ru.aasmc.tracing.collector.query` (sub-packages согласно design).
+- Типы: `TraceAssembler`, `AttributeSearch` (+ `SearchCriteria`, `Cursor`), `BusinessOperationService`, `BusinessOperationProperties` (`@ConfigurationProperties` с валидацией definition), `QueryProperties`.
+- Вне области работ: REST/DTO/security (фаза 5), реализации сверх stubs, тесты (шаг c).
 
-## Contracts
+## Контракты
 
-Read before writing:
+Прочитать перед написанием:
 
-- `agent/design-v2/03-low-level-design.md` §4 — the query sections: `TraceView` shape (resources, typed attributes, events, links), truncation rules, criteria parsing and clamping with warnings, cursor round trip, limits, error codes (`NO_CRITERIA`, `TOO_MANY_CRITERIA`, unknown definition / foreign key, `QUERY_TIMEOUT`), business-operation definitions and `seenInWindow`.
-- `agent/design-v2/06-use-cases.md` — the query use cases (UC-05 and the search/operation ones).
+- `agent/design-v2/03-low-level-design.md` §4 — разделы query: форма `TraceView` (resources, typed attributes, events, links), правила truncation, разбор criteria и clamping с warnings, round trip cursor, limits, error codes (`NO_CRITERIA`, `TOO_MANY_CRITERIA`, unknown definition / foreign key, `QUERY_TIMEOUT`), business-operation definitions и `seenInWindow`.
+- `agent/design-v2/06-use-cases.md` — сценарии использования query (UC-05 и search/operation).
 - `agent/design-v2/05-domain-model.md` §3–§4 — `TraceSummary`, `BusinessOperationDefinition`, `OperationLinker`, `CorrelationLookup`, `WalkLimits`.
-- The persistence read ports in `tcs-v2/tc-persistence/src/main/java/ru/aasmc/tracing/collector/persistence/`: `TraceReader`, `AttributeSearchRepository` (two overloads — no `Optional` parameters), `TraceSummaryRepository`, `AttributeKeyRepository`, `TraceAttributeLinks`.
+- Порты чтения persistence в `tcs-v2/tc-persistence/src/main/java/ru/aasmc/tracing/collector/persistence/`: `TraceReader`, `AttributeSearchRepository` (две перегрузки — никаких `Optional` parameters), `TraceSummaryRepository`, `AttributeKeyRepository`, `TraceAttributeLinks`.
 
-Key semantics the Javadoc must pin down: clamping returns a warning (how is it represented — a result wrapper? check 03 §4), cursor opacity (the API layer must not expose SQL keyset details), definition validation at startup (duplicate names/keys, empty keys → context fails), timeout mapping to `QueryTimeoutException`.
+Ключевая семантика, которую Javadoc должен закрепить: clamping возвращает warning (как представлен — result wrapper? проверить 03 §4), непрозрачность cursor (слой API не должен раскрывать детали SQL keyset), валидация definition при запуске (duplicate names/keys, empty keys → контекст падает), отображение timeout в `QueryTimeoutException`.
 
-## Rules
+## Правила
 
-- `agent/orchestration/CONVENTIONS.md` and `CLAUDE.md` are binding: Russian Javadoc, self-contained, no `Optional` parameters, `-Werror`, Spotless.
-- Verify with: `cd tcs-v2 && mvn verify -pl tc-query-api -am` (BUILD SUCCESS, no new tests).
+- `agent/orchestration/CONVENTIONS.md` и `CLAUDE.md` обязательны: русский самодостаточный Javadoc, никаких `Optional` parameters, `-Werror`, Spotless.
+- Проверка: `cd tcs-v2 && mvn verify -pl tc-query-api -am` (BUILD SUCCESS, никаких новых тестов).
 
-## Report
+## Отчёт
 
-Write `agent/orchestration/reports/3a-qry.md` per the template, return it verbatim. Flag every signature decision the docs did not pin down. Cap: ~40 lines.
+Записать `agent/orchestration/reports/3a-qry.md` по шаблону, вернуть дословно. Отметить каждое решение сигнатуры, не закреплённое документами. Ограничение: ~40 строк.

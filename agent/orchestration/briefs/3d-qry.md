@@ -1,32 +1,32 @@
-# Brief 3d-qry — Phase 3 step d (query side): implementations, A-08…A-12 green
+# Задание 3d-qry — шаг d фазы 3 (сторона query): реализации, A-08…A-12 зелёные
 
-## Goal
+## Цель
 
-`TraceAssembler`, `AttributeSearch`, `BusinessOperationService` and the `Cursor` codec are implemented; A-08…A-12 all pass; the grant model is exercised (`tc_query` role); the stubs are gone.
+`TraceAssembler`, `AttributeSearch`, `BusinessOperationService` и кодек `Cursor` реализованы; A-08…A-12 все проходят; модель grant проверена (роль `tc_query`); stubs удалены.
 
-## Scope
+## Область работ
 
-- Implement in `tcs-v2/tc-query-api`:
-  - `TraceAssembler` — assemble `TraceView` from `TraceReader` + `TraceSummaryRepository`; truncation at `max-spans-per-trace` per your A-08 contract.
-  - `AttributeSearch` — `parseCriteria` (clamping with warnings, dedup, limits, error codes), `search` over `AttributeSearchRepository` (first-page/next-page overloads), `attributeKeys` over `AttributeKeyRepository` with the configured cache TTL (check 03 §4 for the keys-cache requirement; if it is Phase 5 scope, note it and keep the pass-through).
-  - `Cursor` — opaque `encode`/`parse` round trip; tampered input → `INVALID_CURSOR`.
-  - `BusinessOperationService` — definitions with `seenInWindow`, operation by value and by trace via `OperationLinker` over `TraceAttributeLinks`; truncation flags; error codes per A-10.
-- **Role model**: switch the query ITs to run as `tc_query` — `TestRoles`/`RoleSwitchingDataSource` are now in `tc-test-infra` main (`ru.aasmc.tracing.testinfra`); mirror how tc-persistence ITs wire them (fixtures that write switch to `asIngester`, reads run as query). Update `QueryApiIT`.
-- **Production wiring**: replace `PersistenceAdaptersTestConfiguration` usage with proper production component scanning (base packages on the application or an explicit configuration) so the app context and the test context share one wiring; then delete `StubServices`.
-- **Config**: bind `tcs.retention.window` on the query side (your A-09 deviation pinned it); normalize `BusinessOperationProperties` null → empty for keys/description so A-11 failures carry the validation message, not an NPE (your own follow-up).
-- **Coverage gate**: add the same `jacoco:check` execution (line 0.85 / branch 0.75, verify phase) to `tc-query-api/pom.xml` as tc-persistence has.
-- **Docs**: if any contract you implement differs from 03 §4, write a "Deviation (Phase 3)" note into the doc and list it in the report.
+- Реализовать в `tcs-v2/tc-query-api`:
+  - `TraceAssembler` — собирать `TraceView` из `TraceReader` + `TraceSummaryRepository`; truncation на `max-spans-per-trace` по вашему контракту A-08.
+  - `AttributeSearch` — `parseCriteria` (clamping с warnings, dedup, limits, error codes), `search` через `AttributeSearchRepository` (перегрузки first-page/next-page), `attributeKeys` через `AttributeKeyRepository` с настроенным cache TTL (проверить 03 §4 для требования keys-cache; если это область фазы 5, отметить и сохранить pass-through).
+  - `Cursor` — непрозрачный round trip `encode`/`parse`; tampered input → `INVALID_CURSOR`.
+  - `BusinessOperationService` — definitions с `seenInWindow`, operation по value и по trace через `OperationLinker` над `TraceAttributeLinks`; флаги truncation; error codes по A-10.
+- **Модель ролей**: переключить query ITs на выполнение как `tc_query` — `TestRoles`/`RoleSwitchingDataSource` теперь в main `tc-test-infra` (`ru.aasmc.tracing.testinfra`); повторить способ их подключения в tc-persistence ITs (fixtures, которые пишут, переключаются на `asIngester`, reads выполняются как query). Обновить `QueryApiIT`.
+- **Производственная wiring**: заменить использование `PersistenceAdaptersTestConfiguration` правильным производственным component scanning (base packages в приложении или явная configuration), чтобы app context и test context использовали одну wiring; затем удалить `StubServices`.
+- **Config**: связывать `tcs.retention.window` на стороне query (ваше отклонение A-09 закрепило это); нормализовать `BusinessOperationProperties` null → empty для keys/description, чтобы сбои A-11 содержали validation message, а не NPE (ваше собственное follow-up).
+- **Coverage gate**: добавить тот же execution `jacoco:check` (line 0.85 / branch 0.75, фаза verify) в `tc-query-api/pom.xml`, как в tc-persistence.
+- **Документы**: если любой реализованный контракт отличается от 03 §4, записать примечание «Отклонение (фаза 3)» в документ и перечислить в отчёте.
 
-## Contracts
+## Контракты
 
-- Your red tests A-08…A-12 are the contract — do not weaken assertions to pass; if a test contradicts 03/05, report instead.
+- Ваши красные тесты A-08…A-12 — контракт; не ослаблять assertions для прохождения; если тест противоречит 03/05, вместо этого сообщить.
 - `agent/design-v2/03-low-level-design.md` §4, `05-domain-model.md` §4 (`OperationLinker`, `WalkLimits`).
 
-## Rules
+## Правила
 
-- `CONVENTIONS.md`, `CLAUDE.md` (Russian Javadoc/comments, self-contained). `mvn spotless:apply`.
-- Verify: `cd tcs-v2 && mvn verify -pl tc-query-api -am` green incl. the new coverage gate. Another agent works in tc-ingester concurrently — do not touch it, and if your build fails inside tc-ingester sources, re-run; report persistent interference instead of fixing their module.
+- `CONVENTIONS.md`, `CLAUDE.md` (русские Javadoc/comments, самодостаточные). `mvn spotless:apply`.
+- Проверка: `cd tcs-v2 && mvn verify -pl tc-query-api -am` зелёный, включая новый coverage gate. Другой агент параллельно работает в tc-ingester — не трогать его, и если сборка падает внутри исходников tc-ingester, перезапустить; сообщать постоянное вмешательство вместо исправления их модуля.
 
-## Report
+## Отчёт
 
-Write `agent/orchestration/reports/3d-qry.md` per the template, return verbatim. Include coverage numbers. Cap: ~50 lines.
+Записать `agent/orchestration/reports/3d-qry.md` по шаблону, вернуть дословно. Включить показатели coverage. Ограничение: ~50 строк.

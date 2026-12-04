@@ -1,31 +1,31 @@
-# Brief 3a-ing — Phase 3 step a: ingester application API (plan item 3a-1)
+# Задание 3a-ing — шаг a фазы 3: application API ingester (пункт плана 3a-1)
 
-## Goal
+## Цель
 
-The module `tcs-v2/tc-ingester` gains its application-layer API: the types of plan item 3a-1 with full Russian Javadoc contracts, compiling under `-Werror`. Implementations are stubs throwing `UnsupportedOperationException` where a type needs a body (plan §0.1 step-a convention). No Kafka listener, no scheduler — those are Phase 4.
+Модуль `tcs-v2/tc-ingester` получает API прикладного слоя: типы пункта плана 3a-1 с полными контрактами Javadoc на русском, компилирующиеся под `-Werror`. Реализации являются stubs, выбрасывающими `UnsupportedOperationException`, где типу нужно тело (соглашение шага a плана §0.1). Никаких Kafka listener, никакого scheduler — они фаза 4.
 
-## Scope
+## Область работ
 
-- Module: `tcs-v2/tc-ingester`, package `ru.aasmc.tracing.collector.ingester` (sub-packages as the design dictates).
-- Types: `OtlpRecordDecoder`, `IngestBatchBuilder` (application-level: decoded OTLP → `IngestBatch` of tc-persistence; note the name clash with the persistence test-model builder — same name is the plan's choice, different package), `ResourceWriteCache`, `IngestService`, `DeadLetterPublisher` (interface), `IngesterProperties` (`@ConfigurationProperties`).
-- Out of scope: Kafka configuration/listener (Phase 4), implementations beyond stubs, tests (step c).
+- Модуль: `tcs-v2/tc-ingester`, пакет `ru.aasmc.tracing.collector.ingester` (sub-packages согласно design).
+- Типы: `OtlpRecordDecoder`, `IngestBatchBuilder` (прикладной уровень: декодированный OTLP → `IngestBatch` tc-persistence; отметить конфликт имени с builder тестовой модели persistence — одинаковое имя является выбором плана, пакет другой), `ResourceWriteCache`, `IngestService`, `DeadLetterPublisher` (интерфейс), `IngesterProperties` (`@ConfigurationProperties`).
+- Вне области работ: Kafka configuration/listener (фаза 4), реализации сверх stubs, тесты (шаг c).
 
-## Contracts
+## Контракты
 
-Read before writing:
+Прочитать перед написанием:
 
-- `agent/design-v2/03-low-level-design.md` §3 — the ingester sections: record flow, decode errors, searchable-key selection (header ∪ configured), value/per-span caps, resource hashing and the write cache semantics, DLQ behaviour, expired/future record handling, properties.
-- `agent/design-v2/06-use-cases.md` — the ingest use cases (UC-01… as applicable).
-- The persistence ports you already know (`SpanBatchWriter`, `PartitionRepository`, `IngestBatch`, row records) — you built them.
-- Domain types from tc-domain (`Span`, `Attributes`, `IndexedValues`, `RetentionWindow`, `ResourceHash`).
+- `agent/design-v2/03-low-level-design.md` §3 — разделы ingester: поток record, ошибки decode, выбор searchable-key (header ∪ configured), ограничения value/per-span, хеширование resource и семантика write cache, поведение DLQ, обработка expired/future record, properties.
+- `agent/design-v2/06-use-cases.md` — сценарии использования ingest (UC-01… где применимо).
+- Порты persistence, которые вы уже знаете (`SpanBatchWriter`, `PartitionRepository`, `IngestBatch`, row records) — вы их создали.
+- Типы domain из tc-domain (`Span`, `Attributes`, `IndexedValues`, `RetentionWindow`, `ResourceHash`).
 
-Key semantics the Javadoc must pin down (from 03 §3): what happens with an unparsable record (DLQ with reason headers), with a record older than the retention window (skip + count), with a future record beyond tolerance (DLQ), when the DLQ is unavailable (the whole batch fails, nothing written), cache entry recorded only after commit.
+Ключевая семантика, которую Javadoc должен закрепить (из 03 §3): что происходит с unparsable record (DLQ с reason headers), с record старше retention window (skip + count), с future record за пределами tolerance (DLQ), когда DLQ unavailable (весь batch падает, ничего не записано), запись cache entry только после commit.
 
-## Rules
+## Правила
 
-- `agent/orchestration/CONVENTIONS.md` and `CLAUDE.md` are binding: Russian Javadoc, self-contained, no design/plan citations, `NamedParameterJdbcTemplate` if any JDBC appears (it should not here), `-Werror`, Spotless.
-- Verify with: `cd tcs-v2 && mvn verify -pl tc-ingester -am` (BUILD SUCCESS, no new tests).
+- `agent/orchestration/CONVENTIONS.md` и `CLAUDE.md` обязательны: русский самодостаточный Javadoc, никаких ссылок на design/plan, `NamedParameterJdbcTemplate`, если появится JDBC (здесь его быть не должно), `-Werror`, Spotless.
+- Проверка: `cd tcs-v2 && mvn verify -pl tc-ingester -am` (BUILD SUCCESS, никаких новых тестов).
 
-## Report
+## Отчёт
 
-Write `agent/orchestration/reports/3a-ing.md` per the template, return it verbatim. Flag every signature decision the docs did not pin down. Cap: ~40 lines.
+Записать `agent/orchestration/reports/3a-ing.md` по шаблону, вернуть дословно. Отметить каждое решение сигнатуры, не закреплённое документами. Ограничение: ~40 строк.

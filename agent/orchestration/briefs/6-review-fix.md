@@ -1,14 +1,14 @@
-# Brief 6-review-fix — Phase 6 UI review corrections
+# Задание 6-review-fix — исправления UI review фазы 6
 
-Fix every finding in `reports/6-review.md` with regression coverage; do not weaken existing assertions or gates.
+Исправить каждое замечание в `reports/6-review.md` с регрессионным покрытием; не ослаблять существующие assertions или gates.
 
-1. **Silent renew recovery:** test renewal failure while user remains present (no simultaneous unload), subsequent token expiry and visible recovery. Provide an accessible reauthentication action that clears/replaces the stale session as needed and preserves return-to-path; no generic hidden 401 loop. Keep successful renewal/logout tests.
-2. **Virtualized waterfall:** a late deep-linked row must be scrolled/rendered/highlighted and keep its drawer/deep-link behaviour. Implement keyboard-complete tree navigation with roving focus and scrolling to newly focused rows (Up/Down, Home/End and appropriate expand/collapse arrows); add unit and Chromium coverage. Retain actual virtualization.
-3. **Placeholder contrast:** replace the failing placeholder colour with a measured compliant palette value; rerun Lighthouse without relying only on its placeholder coverage.
-4. **Lighthouse readiness:** before accepting each score, assert final URL and deterministic screen-specific content: populated search results, expected trace/waterfall with an actually open dialog, and expected operation timeline/bars. Fail the gate on wrong/auth/error/empty screens. Keep pinned runner and accessibility ≥90.
-5. **MSW fidelity:** encode/decode cursors as base64url without padding of the 32-hex trace id; never expose raw ids as nextCursor. ProblemDetail title equals code. Update fixtures/handlers/tests and retain production cursor pass-through.
-6. **ErrorNotice identity:** use unique accessible IDs (for example React useId) or direct names for simultaneous errors; add a duplicate-ID/accessible-name regression and remove ambiguous E2E `.first()` assertions.
+1. **Восстановление silent renew:** протестировать renewal failure, пока пользователь остаётся на странице (без одновременного unload), последующее истечение token и видимое восстановление. Предоставить доступное действие reauthentication, которое при необходимости очищает/заменяет stale session и сохраняет return-to-path; никакого общего скрытого цикла 401. Сохранить тесты successful renewal/logout.
+2. **Virtualized waterfall:** поздняя deep-linked row должна прокручиваться/рендериться/подсвечиваться и сохранять поведение drawer/deep-link. Реализовать полную клавиатурную навигацию по дереву с roving focus и прокруткой к новым сфокусированным rows (Up/Down, Home/End и соответствующие стрелки expand/collapse); добавить unit и Chromium coverage. Сохранить фактическую virtualization.
+3. **Контраст placeholder:** заменить непроходящий цвет placeholder на измеренное соответствующее значение палитры; повторно запустить Lighthouse, не полагаясь только на его покрытие placeholder.
+4. **Готовность Lighthouse:** перед принятием каждого score проверять final URL и детерминированное содержимое конкретного экрана: заполненные search results, ожидаемые trace/waterfall с действительно открытым dialog и ожидаемые operation timeline/bars. Gate должен падать на wrong/auth/error/empty screens. Сохранить закреплённый runner и accessibility ≥90.
+5. **Точность MSW:** кодировать/декодировать cursors как base64url без padding из 32-hex trace id; никогда не раскрывать raw ids как nextCursor. ProblemDetail title равен code. Обновить fixtures/handlers/tests и сохранить production cursor pass-through.
+6. **Идентичность ErrorNotice:** использовать уникальные доступные IDs (например, React useId) или прямые names для одновременных ошибок; добавить регрессию duplicate-ID/accessible-name и удалить неоднозначные E2E assertions `.first()`.
 
-## Verification
+## Проверка
 
-Record red reasons for the new tests against old behaviour. Then run typecheck, all Vitest, all Playwright, Lighthouse readiness/scores, generation/build and gzip measurement. Docker smoke is repeated if delivery files change. Write `agent/orchestration/reports/6-review-fix.md` with exact results and fixes. No backend behaviour change, commit, KB or Phase 7.
+Зафиксировать причины красного состояния новых тестов на старом поведении. Затем запустить typecheck, все Vitest, все Playwright, Lighthouse readiness/scores, generation/build и измерение gzip. Docker smoke повторяется при изменении delivery files. Записать `agent/orchestration/reports/6-review-fix.md` с точными результатами и исправлениями. Никаких изменений backend behaviour, commit, KB или фазы 7.

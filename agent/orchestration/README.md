@@ -1,52 +1,58 @@
-# TCS v2 — Agent Orchestration System
+# TCS v2 — система оркестрации агентов
 
-A multi-agent setup that executes `agent/design-v2/09-implementation-plan.md` with minimal human involvement and minimal token spend.
+Мультиагентная конфигурация, которая выполняет `agent/design-v2/09-implementation-plan.md` с минимальным участием человека и минимальным расходом токенов.
 
-## Roles
+## Роли
 
-| Role | Agent type | Responsibility |
+| Роль | Тип агента | Ответственность |
 |---|---|---|
-| Orchestrator | main session | Picks the next task from the plan, writes briefs, dispatches workers, accepts reports, ticks plan checkboxes, updates `STATE.md`, commits per phase, escalates to the human |
-| Scout | `explore` subagent | Read-only reconnaissance when a brief lacks facts about the codebase |
-| Implementer | `coder` subagent | TDD steps a–e of a layer; one agent per layer, kept alive via `resume` |
-| Reviewer | `java-kotlin-spring-reviewer` subagent | Cold review of the layer's diff after step d |
-| Acceptor | `work-acceptance-reviewer` subagent | Phase gate: verifies every plan checkbox of the phase |
-| Knowledge-base maintainer | `coder` subagent resumed across phases | Updates the single-file HTML knowledge base using the project `tcs-knowledge-base` skill; verifies it in a real browser |
+| Оркестратор | основная сессия | Выбирает следующую задачу из плана, пишет задания, запускает исполнителей, принимает отчёты, отмечает пункты плана, обновляет `STATE.md`, создаёт коммиты по фазам, эскалирует проблемы человеку |
+| Разведчик | субагент `explore` | Разведка только для чтения, когда в задании не хватает фактов о кодовой базе |
+| Исполнитель | субагент `coder` | Шаги TDD a–e для слоя; один агент на слой, его работа продолжается через `resume` |
+| Ревьюер | субагент `java-kotlin-spring-reviewer` | Независимое ревью diff слоя после шага d |
+| Приёмщик | субагент `work-acceptance-reviewer` | Контроль фазы: проверяет каждый пункт плана этой фазы |
+| Сопровождающий базы знаний | субагент `coder`, продолжаемый через `resume` между фазами | Обновляет однофайловую HTML-базу знаний с помощью проектного навыка `tcs-knowledge-base`; проверяет её в реальном браузере |
 
-## Pipeline per layer (TDD steps a–e)
+## Конвейер для слоя (шаги TDD a–e)
 
-1. **Step a — API**: implementer writes interfaces/records/Javadoc with `UnsupportedOperationException` bodies; compiles.
-2. **Step b — test model**: same implementer (`resume`), builders/fixtures compile.
-3. **Step c — tests red**: same implementer; report lists failing test ids and reasons (must fail for the right reason).
-4. **Step d — implement**: same implementer; report carries the `mvn verify` summary.
-5. **Step e — review**: reviewer (cold, reads the diff) → findings go back to the implementer via `resume` → re-verify. Save the final verdict as `reports/<step>-review.md`.
-6. **Phase gate**: acceptor checks the phase's checkboxes against reality → save its verdict as `reports/<phase>-acceptance.md` → orchestrator ticks the plan, updates `STATE.md`, commits (`TCS v2 Phase N: …`), reports to the human.
+1. **Шаг a — API**: исполнитель пишет интерфейсы/records/Javadoc с телами `UnsupportedOperationException`; выполняет компиляцию.
+2. **Шаг b — тестовая модель**: тот же исполнитель (`resume`), builders/fixtures компилируются.
+3. **Шаг c — падающие тесты**: тот же исполнитель; отчёт содержит идентификаторы падающих тестов и причины (тесты должны падать по правильной причине).
+4. **Шаг d — реализация**: тот же исполнитель; отчёт содержит сводку `mvn verify`.
+5. **Шаг e — ревью**: ревьюер (независимо читает diff) → замечания возвращаются исполнителю через `resume` → повторная проверка. Итоговый вердикт сохраняется как `reports/<step>-review.md`.
+6. **Контроль фазы**: приёмщик сверяет пункты фазы с фактическим состоянием → сохраняет вердикт как `reports/<phase>-acceptance.md` → оркестратор отмечает пункты плана, обновляет `STATE.md`, создаёт коммит (`TCS v2 Phase N: …`), сообщает человеку.
 
-## Token economy rules
+## Правила экономии токенов
 
-- One implementer per layer, continued via `resume`; no cold restarts for fixes.
-- Briefs quote only the contract excerpts needed — never "read the whole design doc".
-- Builds and tests run inside subagents; only status + failing test names come back.
-- Reports are capped (~50 lines): `DONE/BLOCKED`, files touched, test status, deviations, follow-ups.
-- The orchestrator does not duplicate routine worker searches, but always verifies acceptance evidence and reads the actual diff when reviewing or correcting a phase.
-- Parallelism (swarm) only for genuinely independent packets (e.g. `tc-ingester` vs `tc-query-api` in Phase 3 after the shared API step; Phase 6 UI vs backend phases).
+- Один исполнитель на слой, работа продолжается через `resume`; никаких холодных перезапусков для исправлений.
+- В заданиях цитируются только необходимые фрагменты контрактов — никогда не требуется «прочитать весь проектный документ».
+- Сборки и тесты запускаются внутри субагентов; обратно возвращаются только статус и имена падающих тестов.
+- Отчёты ограничены (~50 строк): `DONE/BLOCKED`, изменённые файлы, статус тестов, отклонения, последующие действия.
+- Оркестратор не дублирует рутинные поиски исполнителей, но всегда проверяет доказательства приёмки и читает фактический diff при ревью или исправлении фазы.
+- Параллелизм (swarm) только для действительно независимых пакетов (например, `tc-ingester` и `tc-query-api` в фазе 3 после шага общего API; UI и backend-фазы в фазе 6).
 
-## Human involvement
+## Участие человека
 
-- Standing user instruction (2026-12-03): no human review/checkpoint is required at phase gates; execute the whole plan autonomously. The orchestrator still requires independent review, acceptance, verification and commits before marking work done.
-- Escalate only a genuine external blocker that cannot be resolved locally within the plan; otherwise decide documented technical trade-offs autonomously.
-- Git: one commit per accepted phase; a user-requested review/knowledge-base correction may be a separate commit. Workers never commit.
+- Постоянная инструкция пользователя (2026-12-03): человеческое ревью/контрольная точка на границах фаз не требуются; весь план выполняется автономно. Оркестратор по-прежнему требует независимое ревью, приёмку, проверку и коммиты до отметки работы как завершённой.
+- Эскалировать только настоящий внешний блокер, который невозможно разрешить локально в рамках плана; в остальных случаях документированные технические компромиссы выбираются автономно.
+- Git: один коммит на принятую фазу; запрошенное пользователем исправление ревью/базы знаний может быть отдельным коммитом. Исполнители никогда не создают коммиты.
 
-## Files
+## Файлы
 
-- `STATE.md` — living state: current phase/step, done, deviations, blockers. Survives context compaction; the orchestrator re-reads it first in every new session.
-- `briefs/<step-id>.md` — one brief per task packet (template: `briefs/_template.md`).
-- `reports/<step-id>.md` — worker reports (format: `reports/_template.md`); review and acceptance verdicts use the same directory with `-review`/`-acceptance` suffixes.
-- `.agents/skills/tcs-knowledge-base/SKILL.md` — binding content, animation, design and browser-verification rules for the knowledge-base maintainer.
+- `STATE.md` — актуальное состояние: текущая фаза/шаг, завершённое, отклонения, блокеры. Сохраняется при сжатии контекста; оркестратор первым делом перечитывает его в каждой новой сессии.
+- `briefs/<step-id>.md` — одно задание на пакет задач (шаблон: `briefs/_template.md`).
+- `reports/<step-id>.md` — отчёты исполнителей (формат: `reports/_template.md`); вердикты ревью и приёмки используют тот же каталог с суффиксами `-review`/`-acceptance`.
+- `.agents/skills/tcs-knowledge-base/SKILL.md` — обязательные правила содержимого, анимации, дизайна и браузерной проверки для сопровождающего базы знаний.
 
-## Rules every brief must carry
+## Язык документов
 
-- TDD rules T1–T13 and the Definition of Done from plan §0.3–§0.4.
-- `agent/orchestration/CONVENTIONS.md` — Java/Spring best practices; the reviewer checks every diff against it.
-- Code rules from `CLAUDE.md`: KISS/DRY/YAGNI; self-contained Javadoc (no citations of ADRs, design sections, use cases or plan items); no test ids in `@DisplayName`; compiler `-Werror`; Spotless (`mvn spotless:apply` before finishing).
-- Exact module paths and package names; the worker must not roam outside the brief's scope without reporting it.
+- Пользовательская документация — пользовательские README, руководства и база знаний — пишется на русском.
+- Внутренние промежуточные документы и оркестрация, включая задания, отчёты, `STATE.md` и шаблоны, могут вестись на английском. Переводить их массово не требуется; уже переведённые осмысленные документы можно оставить на русском.
+- Технические идентификаторы, пути, команды, имена и количество тестов, вердикты и хеши доказательств сохраняются без перевода независимо от языка документа.
+
+## Правила, обязательные для каждого задания
+
+- Правила TDD T1–T13 и Definition of Done из плана §0.3–§0.4.
+- `agent/orchestration/CONVENTIONS.md` — лучшие практики Java/Spring; ревьюер проверяет по ним каждый diff.
+- Правила кода из `CLAUDE.md`: KISS/DRY/YAGNI; самодостаточный Javadoc (без ссылок на ADR, разделы проектных документов, сценарии использования или пункты плана); никаких идентификаторов тестов в `@DisplayName`; компилятор `-Werror`; Spotless (`mvn spotless:apply` перед завершением).
+- Точные пути модулей и имена пакетов; исполнитель не должен выходить за рамки задания, не сообщив об этом.

@@ -1,16 +1,16 @@
-# Brief 7-acceptance — Phase 7-0 live demo acceptance
+# Задание 7-acceptance — приёмка live demo фазы 7-0
 
-Verify the complete user requirement against actual code and live evidence after independent review APPROVE. Read reports `7-demo-ab`, `7-demo-c`, `7-propagation`, `7-load`, `7-infra`, `7-live`, review/rereview, README and final orchestrator checks.
+Проверить полное требование пользователя по фактическому коду и live-доказательствам после независимого ревью APPROVE. Прочитать отчёты `7-demo-ab`, `7-demo-c`, `7-propagation`, `7-load`, `7-infra`, `7-live`, review/rereview, README и финальные проверки оркестратора.
 
-## Required acceptance evidence
+## Необходимые доказательства приёмки
 
-1. Exactly three independently executable business services with real starter, inter-service calls, additional typed annotations, W3C propagation, three correlated traces per `idp.login`, no secrets in attributes/logs.
-2. Complete Compose infrastructure: PostgreSQL least-privilege roles, migrator exit 0/first partitions, Kafka topics/DLQ, ingester/query, Keycloak realm/users/role-gated scope, real UI and business-load generator. Only intended loopback ports, health/dependency order, bounded resources/no Docker socket.
-3. L-01…L-07 and propagation: demo 25/25 + L-06 16/16 + L-07 10/10 green; no red tests hidden.
-4. L-08/L-09: live API three traces and real Keycloak/Chromium UI operation journey with span details/searchability; no MSW/TestJwtIssuer/external-IdP substitution.
-5. L-10/L-11/L-12: real DLQ continuation/metric, PostgreSQL pause/lag/no offset loss/recovery without duplicates, security/secret scan and five-minute bounded finite load/no OOM/restarts.
-6. Three consecutive clean live smoke runs on the final code; any later correction invalidates and repeats them. All containers/images/temporary evidence cleaned as documented, stack left in the documented intended state.
-7. Root and demo README contain complete verified startup/UI/load/API/development/diagnostic/cleanup instructions; CLAUDE/design/plan/STATE match. Root and nested demo git SHAs are both recorded.
-8. Final full TCS reactor, demo and existing Phase 6 UI gates green. Independent reviewer and acceptor do not merely trust worker reports.
+1. Ровно три независимо запускаемых бизнес-сервиса с реальным starter, межсервисными вызовами, дополнительными типизированными annotations, W3C propagation, тремя коррелированными трассами на `idp.login`, без секретов в attributes/logs.
+2. Полная инфраструктура Compose: PostgreSQL least-privilege roles, migrator exit 0/first partitions, Kafka topics/DLQ, ingester/query, Keycloak realm/users/role-gated scope, реальный UI и business-load generator. Только предусмотренные loopback ports, health/dependency order, ограниченные ресурсы/отсутствие Docker socket.
+3. L-01…L-07 и propagation: demo 25/25 + L-06 16/16 + L-07 10/10 зелёные; скрытых красных тестов нет.
+4. L-08/L-09: live API с тремя трассами и реальный путь операции Keycloak/Chromium UI с деталями span/searchability; никакой подмены MSW/TestJwtIssuer/external-IdP.
+5. L-10/L-11/L-12: реальные DLQ continuation/metric, PostgreSQL pause/lag/no offset loss/recovery without duplicates, security/secret scan и пятиминутная ограниченная finite load без OOM/restarts.
+6. Три последовательных чистых live smoke runs на финальном коде; любое последующее исправление аннулирует их и требует повторения. Все containers/images/temporary evidence очищены согласно документации, stack оставлен в документированном целевом состоянии.
+7. Корневой и demo README содержат полные проверенные инструкции startup/UI/load/API/development/diagnostic/cleanup; CLAUDE/design/plan/STATE согласованы. Зафиксированы оба git SHA — корневого и вложенного demo.
+8. Финальные полные TCS reactor, demo и существующие Phase 6 UI gates зелёные. Независимые reviewer и acceptor не просто доверяют отчётам исполнителей.
 
-Write `agent/orchestration/reports/7-acceptance.md` with ACCEPT or CHANGES REQUIRED and evidence per item. Do not edit production/docs/state, commit, self-review or start existing Phase 7-1…7-6.
+Записать `agent/orchestration/reports/7-acceptance.md` с ACCEPT или CHANGES REQUIRED и доказательствами по каждому пункту. Не изменять production/docs/state, не создавать commit, не выполнять self-review и не начинать существующие фазы 7-1…7-6.

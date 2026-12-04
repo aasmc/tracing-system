@@ -1,27 +1,27 @@
-# Brief 5ab — Phase 5 steps a+b: REST API, security, OpenAPI and test model
+# Задание 5ab — шаги a+b фазы 5: REST API, security, OpenAPI и тестовая модель
 
-## Goal
+## Цель
 
-Create the REST adapter API/wiring and its test model according to plan 5a-1/5b-1. No R-01…R-09 test packet and no production step-d behaviour beyond what is needed for coherent endpoint/security/API wiring.
+Создать API/wiring REST-адаптера и его тестовую модель согласно плану 5a-1/5b-1. Никакого пакета тестов R-01…R-09 и никакого production step-d behaviour сверх необходимого для согласованной endpoint/security/API wiring.
 
-## Scope
+## Область работ
 
-1. **Dependencies:** use the already managed `springdoc-openapi-starter-webmvc-api` (`${springdoc.version}`) and Boot-managed security/OAuth2 resource-server starters. Do not invent versions or add an unmanaged library.
-2. **Endpoints/DTOs:** controller mappings under `/api/v2` exactly as design 03 §4.3, reusing the existing application services and DTO/view records where possible. Cover trace/span/search/attribute-keys/business-operation definitions/operation-by-value/operations-of-trace. Preserve cursor, warnings, nullable fields and typed attribute JSON.
-3. **Errors:** RFC 9457 `ProblemDetail` with the design's `code` property and stable HTTP mapping for every 03 §4.11 code, including query timeout. Invalid path ids must become `INVALID_TRACE_ID`/`INVALID_SPAN_ID`, not a generic 500.
-4. **Security:** JWT resource server using the existing issuer/WireMock infrastructure; every `/api/**` requires `SCOPE_tcs.read`; health is public; configurable CORS origins; do not weaken authentication for tests. Keep actuator/prometheus restrictions as design states.
-5. **OpenAPI:** springdoc `/v3/api-docs` plus a committed canonical OpenAPI document for `/api/v2`, in a clear module resource path. R-08 will later prove runtime/document parity, so keep generation/determinism in mind.
-6. **Replica fallback API:** inspect current datasource wiring and introduce only the routing/health abstraction needed for R-09; do not silently run all reads on the primary.
-7. **Test model:** reuse/extend existing `TestJwtIssuer` for tokens with and without `tcs.read` (do not duplicate issuer logic). Add a reusable seeded IdP fixture through the real Phase-2 writer, with partitions/roles handled explicitly. Existing full-context tests must still boot.
+1. **Зависимости:** использовать уже управляемый `springdoc-openapi-starter-webmvc-api` (`${springdoc.version}`) и управляемые Boot security/OAuth2 resource-server starters. Не придумывать версии и не добавлять unmanaged library.
+2. **Endpoints/DTOs:** controller mappings под `/api/v2` точно как design 03 §4.3, по возможности переиспользуя существующие application services и DTO/view records. Покрыть trace/span/search/attribute-keys/business-operation definitions/operation-by-value/operations-of-trace. Сохранить cursor, warnings, nullable fields и typed attribute JSON.
+3. **Ошибки:** RFC 9457 `ProblemDetail` со свойством `code` из design и стабильным HTTP mapping для каждого кода 03 §4.11, включая query timeout. Invalid path ids должны становиться `INVALID_TRACE_ID`/`INVALID_SPAN_ID`, а не общим 500.
+4. **Security:** JWT resource server, использующий существующую issuer/WireMock infrastructure; каждый `/api/**` требует `SCOPE_tcs.read`; health публичен; настраиваемые CORS origins; не ослаблять authentication для тестов. Сохранить ограничения actuator/prometheus согласно design.
+5. **OpenAPI:** springdoc `/v3/api-docs` плюс закоммиченный канонический OpenAPI document для `/api/v2` в понятном module resource path. R-08 позже докажет runtime/document parity, поэтому учитывать generation/determinism.
+6. **Replica fallback API:** проверить текущую datasource wiring и ввести только routing/health abstraction, необходимую для R-09; не запускать незаметно все reads на primary.
+7. **Тестовая модель:** переиспользовать/расширить существующий `TestJwtIssuer` для tokens с и без `tcs.read` (не дублировать issuer logic). Добавить переиспользуемый seeded IdP fixture через реальный writer фазы 2 с явной обработкой partitions/roles. Существующие full-context tests должны по-прежнему загружаться.
 
-## Contracts and rules
+## Контракты и правила
 
-- Read design 03 §4.3–§4.13, 06 UC-05…UC-10 and the existing query services/DTOs before editing.
-- Russian comments/Javadoc/DisplayName; constructor injection; text blocks; Optional return-only; named JDBC only; no new plain `*Test` outside accepted exceptions.
-- Do not add R-tests, weaken application-service contracts, or start UI/Phase 6.
-- Keep unrelated Phase 4 code unchanged.
+- Перед редактированием прочитать design 03 §4.3–§4.13, 06 UC-05…UC-10 и существующие query services/DTOs.
+- Русские comments/Javadoc/DisplayName; constructor injection; text blocks; Optional return-only; только named JDBC; никаких новых plain `*Test` вне принятых исключений.
+- Не добавлять R-tests, не ослаблять контракты application-service и не начинать UI/фазу 6.
+- Оставить неизменённым несвязанный код фазы 4.
 
-## Verification/report
+## Проверка/отчёт
 
-- `mvn spotless:apply`; `cd tcs-v2 && mvn verify -pl tc-query-api -am` — existing reactor contexts/tests green under `-Werror` and coverage gates.
-- Write `agent/orchestration/reports/5ab.md` per template: files, OpenAPI resource location, security/datasource decisions, exact verification and remaining R-work. Return verbatim. Do not commit or update the knowledge base.
+- `mvn spotless:apply`; `cd tcs-v2 && mvn verify -pl tc-query-api -am` — существующие reactor contexts/tests зелёные под `-Werror` и coverage gates.
+- Записать `agent/orchestration/reports/5ab.md` по шаблону: files, расположение OpenAPI resource, решения security/datasource, точная проверка и оставшаяся работа R. Вернуть дословно. Не создавать commit и не обновлять базу знаний.

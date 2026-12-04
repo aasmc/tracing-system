@@ -1,21 +1,21 @@
-# Report <step-id> — <short title>
+# Отчёт <step-id> — <краткое название>
 
-**Status:** DONE | BLOCKED
+**Статус:** DONE | BLOCKED
 
-## What exists now
+## Что существует сейчас
 
-- <files/classes created or changed, one line each>
+- <созданные или изменённые файлы/классы, по одной строке>
 
-## Verification
+## Проверка
 
-- Command: `<mvn command>`
-- Result: <BUILD SUCCESS/FAILURE; tests run/failed counts>
-- Failing tests (if red step): <ids + one-line reason each — must fail for the right reason>
+- Команда: `<команда mvn>`
+- Результат: <BUILD SUCCESS/FAILURE; количество запущенных/упавших тестов>
+- Падающие тесты (при красном шаге): <идентификаторы + причина одной строкой — тесты должны падать по правильной причине>
 
-## Deviations from the brief / design
+## Отклонения от задания / проектного решения
 
-- <or "none">
+- <или «нет»>
 
-## Follow-ups for the orchestrator
+## Последующие действия для оркестратора
 
-- <decisions needed, risks, suggested next packet; or "none">
+- <необходимые решения, риски, предлагаемый следующий пакет; или «нет»>

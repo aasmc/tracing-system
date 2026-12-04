@@ -1,50 +1,53 @@
-# Java/Spring Conventions — binding for every worker
+# Соглашения Java/Spring — обязательны для каждого исполнителя
 
-Violations of this file are review findings. It complements `CLAUDE.md` (KISS/DRY/YAGNI, Javadoc rules).
+Нарушения этого файла являются замечаниями ревью. Он дополняет `CLAUDE.md` (KISS/DRY/YAGNI, правила Javadoc).
 
-## Optional and null
+## Optional и null
 
-- `Optional` is a **return type only**. Never a method parameter, never a field, never a collection element, never inside a record component. This applies to production code, tests and test models.
-- "Optional parameter" = method overloads, or a parameter object with a documented absent state. `null` parameters only with a `@Nullable` annotation and a Javadoc contract stating what `null` means.
-- No `Optional.get()` without a guard; use `orElseThrow` with a meaningful exception.
+- `Optional` — **только тип возвращаемого значения**. Никогда не параметр метода, не поле, не элемент коллекции и не компонент record. Это относится к производственному коду, тестам и тестовым моделям.
+- «Необязательный параметр» = перегрузки методов или объект параметров с документированным состоянием отсутствия. Параметры `null` допускаются только с аннотацией `@Nullable` и контрактом Javadoc, объясняющим смысл `null`.
+- Никаких `Optional.get()` без проверки; используйте `orElseThrow` с осмысленным исключением.
 
-## API design
+## Проектирование API
 
-- Public API types are immutable: records with compact-constructor validation; collections defensively copied (`List.copyOf`).
-- No boolean flag parameters that switch behaviour — overloads or a parameter object.
-- Narrow signatures: a method takes what it needs, not a grab-bag context object.
-- Exceptions: unchecked only; typed exceptions at module boundaries; never swallow, never `catch (Exception)` without rethrow or documented handling.
+- Типы публичного API неизменяемы: records с валидацией в компактном конструкторе; коллекции копируются защитно (`List.copyOf`).
+- Никаких boolean-параметров-флагов, переключающих поведение, — перегрузки или объект параметров.
+- Узкие сигнатуры: метод принимает то, что ему нужно, а не универсальный объект контекста.
+- Исключения: только unchecked; типизированные исключения на границах модулей; никогда не поглощать, никогда не использовать `catch (Exception)` без повторного выброса или документированной обработки.
 
 ## Spring
 
-- Constructor injection only, in production code and tests (single constructor: no `@Autowired` annotation needed). No field/setter injection and no `@Value`; tests read dynamic properties through `Environment` or a properties object.
-- Configuration via `@ConfigurationProperties` (records where possible), never `@Value` scattered in code.
-- Beans defined in configuration classes, not by component-scanning framework wiring into domain code.
+- Только внедрение через конструктор, в производственном коде и тестах (при одном конструкторе аннотация `@Autowired` не нужна). Никакого внедрения в поля/сеттеры и никакого `@Value`; тесты читают динамические свойства через `Environment` или объект свойств.
+- Конфигурация через `@ConfigurationProperties` (где возможно — records), никогда разрозненные `@Value` в коде.
+- Beans определяются в конфигурационных классах, а не через component-scanning, внедряющий инфраструктурную связность в доменный код.
 
-## Persistence
+## Персистентность
 
-- SQL lives only in the persistence adapters and the changelog/partition functions.
-- **`NamedParameterJdbcTemplate` only** in production code, tests, test models and `tc-test-infra`. Raw `JdbcTemplate` / `JdbcOperations` is forbidden, including a probe API that exposes them.
-- **Named parameters only** (`:name`) — no `?` placeholders in SQL, and no bare `jdbc.execute(...)`: every application/probe statement goes through the named-parameter template with a parameter source (an empty `Map.of()` when it has no parameters).
-- Direct `java.sql.Connection`/`Statement` is reserved for infrastructure that cannot be expressed by the named template: multi-statement Liquibase bootstrap, `SET ROLE` while a connection is being issued, and same-connection transaction/lock fixtures. It must not become a general query API.
-- **`queryForObject` returns nullable** — never rely on implicit unboxing of its result. Handle the null case explicitly: `Objects.requireNonNull(…, "message")` when the query must return a row, or `Optional.ofNullable`.
-- All timestamps UTC end to end; no reliance on JVM default time zone.
-- Batch writes are idempotent; every constraint violation a caller can hit is mapped to a typed exception, documented in Javadoc.
+- SQL находится только в адаптерах персистентности и функциях changelog/partition.
+- В производственном коде, тестах, тестовых моделях и `tc-test-infra` — **только `NamedParameterJdbcTemplate`**. Прямой `JdbcTemplate` / `JdbcOperations` запрещён, включая probe API, который их предоставляет.
+- **Только именованные параметры** (`:name`) — никаких placeholders `?` в SQL и никаких прямых `jdbc.execute(...)`: каждый application/probe-запрос проходит через шаблон именованных параметров с источником параметров (пустым `Map.of()`, если параметров нет).
+- Прямой `java.sql.Connection`/`Statement` зарезервирован для инфраструктуры, которую невозможно выразить именованным шаблоном: многооператорный Liquibase bootstrap, `SET ROLE` при выдаче соединения и fixtures транзакций/блокировок в том же соединении. Он не должен становиться универсальным API запросов.
+- **`queryForObject` возвращает nullable** — никогда не полагайтесь на неявный unboxing результата. Явно обрабатывайте null: `Objects.requireNonNull(…, "message")`, когда запрос обязан вернуть строку, или `Optional.ofNullable`.
+- Все timestamps — UTC сквозным образом; никакой зависимости от часового пояса JVM по умолчанию.
+- Пакетные записи идемпотентны; каждое нарушение ограничения, с которым может столкнуться вызывающий код, отображается в типизированное исключение, документированное в Javadoc.
 
-## Code style
+## Стиль кода
 
-- Multi-line strings (SQL, messages) are Java text blocks (`"""`), never `+` concatenation.
-- `@DisplayName` is written in **Russian**, plain language, no test ids (T11 unchanged otherwise).
-- Every non-obvious decision is documented where a reader will trip over it: schema decisions in the changelog, query mechanics in the adapter Javadoc.
+- Многострочные строки (SQL, сообщения) — Java text blocks (`"""`), никогда не конкатенация через `+`.
+- `@DisplayName` пишется на **русском**, простым языком, без идентификаторов тестов (остальное в T11 неизменно).
+- Каждое неочевидное решение документируется там, где читатель с ним столкнётся: решения схемы — в changelog, механика запросов — в Javadoc адаптера.
 
-## Language
+## Язык
 
-- All code comments and Javadoc are written in **Russian**. Identifiers, log messages and exception messages stay in English. Design/orchestration documents stay in English.
+- Все комментарии в коде и Javadoc пишутся на **русском**. Идентификаторы, сообщения логов и исключений остаются на английском.
+- **Пользовательская документация пишется на русском**: пользовательские README, руководства по запуску и использованию, база знаний и другие материалы, предназначенные конечным пользователям.
+- **Внутренние промежуточные документы и оркестрация могут вестись на английском**, включая `briefs/`, `reports/`, `STATE.md`, рабочие заметки и шаблоны агентов. Массовый перевод таких материалов не требуется; уже написанный осмысленный русский текст допустим.
+- Независимо от языка сохраняйте без изменений технические идентификаторы, пути, команды, названия тестов, вердикты, хеши доказательств и другие точные значения, необходимые для воспроизводимости.
 
-## Schema decisions
+## Решения схемы
 
-- Every non-obvious schema decision is documented with a comment in the changelog next to the DDL it concerns — e.g. why a table has no primary key, why a column is nullable, why an index includes specific columns. A reader of the changelog alone must understand the decision without the design docs.
+- Каждое неочевидное решение схемы документируется комментарием в changelog рядом с соответствующим DDL — например, почему у таблицы нет первичного ключа, почему колонка nullable, почему индекс включает конкретные колонки. Читатель одного только changelog должен понять решение без проектных документов.
 
-## Mechanically enforced
+## Механически проверяемое
 
-ArchUnit rules back the checkable subset (e.g. no `Optional` in parameters/fields of public API). If you add a rule to this file that ArchUnit can express, add the rule to the module's architecture test.
+Правила ArchUnit обеспечивают проверяемое подмножество (например, запрет `Optional` в параметрах/полях публичного API). Если вы добавляете в этот файл правило, которое можно выразить через ArchUnit, добавьте правило в архитектурный тест модуля.

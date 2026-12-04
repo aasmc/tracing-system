@@ -1,20 +1,20 @@
-# Brief 4-kb — refresh the knowledge base after Phase 4 acceptance
+# Задание 4-kb — обновление базы знаний после приёмки фазы 4
 
-## Scope
+## Область работ
 
-Update only `docs/knowledge-base/index.html` after the Phase 4 ACCEPT verdict and final code corrections. Follow `.agents/skills/tcs-knowledge-base/SKILL.md`; preserve unaffected sections byte-identical where practical.
+После вердикта ACCEPT фазы 4 и финальных исправлений кода обновить только `docs/knowledge-base/index.html`. Следовать `.agents/skills/tcs-knowledge-base/SKILL.md`; где практично, сохранить незатронутые разделы байт-в-байт.
 
-## Content corrections
+## Исправления содержимого
 
-- **tc-ingester:** replace planned Kafka consumer/DLQ/offset-commit/scheduler badges with the real flow: batch poll with production concurrency 8 → listener → transactional ingest → DB commit → batch offset acknowledgement; exponential infrastructure retry; 23514 → maintainer ensure → retry; real synchronous DLQ with original key/value and reason/exception/source headers. Explain SmartLifecycle phase-0 maintenance before listener polling and scheduled create/drop/cleanup/analyze.
-- **Metrics:** document the §3.11 ingest and partition meters and their explicit at-least-once processing semantics: only successfully committed delivery attempts are counted, failed transactional attempts count nothing, while an intentional replay counts another processing attempt even though DB writes stay idempotent. The partition-ahead gauge never goes below zero. Production self-OTLP export is disabled.
-- **tc-test-infra:** describe the extended real Kafka helpers: produce with headers, committed/end offsets, group reset, standard topic creation and bounded test support.
-- **tc-persistence:** document `countEndingBefore` and why per-table dropped counters count candidates in the same locked transaction immediately before the drop.
-- Keep REST controllers marked «запланировано»; do not invent Phase 5 behaviour. Keep all earlier corrected contracts (trace-id cursor, `$kvlist`, microsecond partitions, nullable parent).
+- **tc-ingester:** заменить запланированные badges Kafka consumer/DLQ/offset-commit/scheduler реальным потоком: batch poll с production concurrency 8 → listener → transactional ingest → DB commit → batch offset acknowledgement; exponential infrastructure retry; 23514 → maintainer ensure → retry; реальный синхронный DLQ с original key/value и reason/exception/source headers. Объяснить SmartLifecycle phase-0 maintenance до polling listener и scheduled create/drop/cleanup/analyze.
+- **Метрики:** документировать meters ingest и partition §3.11 и их явную семантику at-least-once processing: считаются только успешно закоммиченные delivery attempts, failed transactional attempts ничего не считают, а намеренный replay считает ещё одну processing attempt, хотя DB writes остаются идемпотентными. Partition-ahead gauge никогда не опускается ниже нуля. Production self-OTLP export выключен.
+- **tc-test-infra:** описать расширенные реальные Kafka helpers: produce with headers, committed/end offsets, group reset, стандартное создание topic и ограниченная test support.
+- **tc-persistence:** документировать `countEndingBefore` и почему per-table dropped counters считают candidates в той же locked transaction непосредственно перед drop.
+- Оставить REST controllers отмеченными «запланировано»; не придумывать поведение фазы 5. Сохранить все предыдущие исправленные контракты (trace-id cursor, `$kvlist`, микросекундные partitions, nullable parent).
 
-## Delivery
+## Поставка
 
-- Keep the single-file autonomous-animation design and accessibility behaviour. Update captions/steps/SVG nodes where necessary rather than adding static-only descriptions.
-- Footer date 3 December 2026 and commit placeholder `PHASE4_COMMIT`; the orchestrator replaces it with the Phase 4 code commit hash before committing the page separately.
-- Verify in real Chromium at desktop/mobile widths: autoplay/full loop, visible-only/hidden pauses, reduced motion, anchors, no JS errors or horizontal overflow.
-- Do not edit Java/design/orchestration files, do not commit, and do not start Phase 5.
+- Сохранить однофайловый дизайн с автономной анимацией и поведение accessibility. Обновлять captions/steps/SVG nodes там, где необходимо, а не добавлять только статические описания.
+- Дата footer — 3 декабря 2026 и commit placeholder `PHASE4_COMMIT`; оркестратор заменяет его на hash code commit фазы 4 перед отдельным коммитом страницы.
+- Проверить в реальном Chromium на ширинах desktop/mobile: autoplay/full loop, visible-only/hidden pauses, reduced motion, anchors, отсутствие JS errors или горизонтального overflow.
+- Не изменять Java/design/orchestration files, не создавать commit и не начинать фазу 5.

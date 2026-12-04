@@ -1,30 +1,30 @@
-# Brief <step-id> — <short title>
+# Задание <step-id> — <краткое название>
 
-## Goal
+## Цель
 
-<one paragraph: what must exist when this packet is done>
+<один абзац: что должно существовать после завершения этого пакета>
 
-## Scope
+## Область работ
 
-- Module(s): <e.g. tcs-v2/tc-persistence>
-- Packages: <exact packages>
-- Files to create/change: <exact paths, or "derive from contracts below">
-- Out of scope: <what the worker must NOT touch>
+- Модуль(и): <например, tcs-v2/tc-persistence>
+- Пакеты: <точные пакеты>
+- Файлы для создания/изменения: <точные пути или «вывести из контрактов ниже»>
+- Вне области работ: <что исполнитель НЕ должен трогать>
 
-## Contracts (quoted from design docs — sufficient, do not re-read the docs)
+## Контракты (цитаты из проектных документов — достаточные, документы перечитывать не нужно)
 
-<excerpts from 03/04/05/06 relevant to this packet: signatures, table DDL, behaviours>
+<фрагменты 03/04/05/06, относящиеся к этому пакету: сигнатуры, DDL таблиц, поведение>
 
-## Test model / tests
+## Тестовая модель / тесты
 
-<Test ids to implement, expected red/green state, fixtures to build>
+<идентификаторы тестов для реализации, ожидаемое красное/зелёное состояние, fixtures для создания>
 
-## Rules
+## Правила
 
-- TDD rules T1–T13 and DoD from `agent/design-v2/09-implementation-plan.md` §0.3–§0.4.
-- `CLAUDE.md` code rules: KISS/DRY/YAGNI; self-contained Javadoc (no ADR/design/plan citations); no test ids in `@DisplayName`; `-Werror`; run `mvn spotless:apply` before finishing.
-- Verify with: `<exact mvn command>`. Docker is available for Testcontainers.
+- Правила TDD T1–T13 и DoD из `agent/design-v2/09-implementation-plan.md` §0.3–§0.4.
+- Правила кода из `CLAUDE.md`: KISS/DRY/YAGNI; самодостаточный Javadoc (без ссылок на ADR/проектные документы/план); никаких идентификаторов тестов в `@DisplayName`; `-Werror`; перед завершением выполнить `mvn spotless:apply`.
+- Проверка: `<точная команда mvn>`. Docker доступен для Testcontainers.
 
-## Report
+## Отчёт
 
-Write the result to `agent/orchestration/reports/<step-id>.md` using `reports/_template.md`, and return it verbatim as your final message. Cap: ~50 lines.
+Запишите результат в `agent/orchestration/reports/<step-id>.md` по `reports/_template.md` и верните его дословно в финальном сообщении. Ограничение: ~50 строк.

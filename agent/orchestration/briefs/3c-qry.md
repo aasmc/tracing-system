@@ -1,33 +1,33 @@
-# Brief 3c-qry — Phase 3 step c (query side): red tests A-08…A-12
+# Задание 3c-qry — шаг c фазы 3 (сторона query): красные тесты A-08…A-12
 
-## Goal
+## Цель
 
-The query-api application tests A-08…A-12 exist, compile, and **fail for the right reason** (stub `UnsupportedOperationException` or missing bean — never a compile error or an accidentally passing assertion).
+Тесты приложения query-api A-08…A-12 существуют, компилируются и **падают по правильной причине** (stub `UnsupportedOperationException` или отсутствующий bean — никогда не ошибка компиляции или случайно проходящая assertion).
 
-## Scope
+## Область работ
 
-- Module: `tcs-v2/tc-query-api`, tests named `*IT`, full-context `@SpringBootTest` via a new `@QueryApiIT` meta-annotation (module variant of `@TcIntegrationTest` from tc-test-infra, mirroring `@PersistenceIT` in tc-persistence — look at it for the pattern, including the `SET ROLE tc_query` approach via `RoleSwitchingDataSource`/`TestRoles` if those are exported by tc-test-infra; if they live in tc-persistence test sources, report it instead of copying).
-- Tests (plan §5.3):
-  - **A-08 `TraceAssemblerIT`** — `TraceView` for the IdP T2 scenario incl. resources, typed attributes, events, links; trace not found; truncation at the configured span limit.
-  - **A-09 `AttributeSearchIT`** — criteria parsing (incl. clamping with warning entries), cursor round trip (`encode`/`parse`), page limits, `NO_CRITERIA` / `TOO_MANY_CRITERIA`.
-  - **A-10 `BusinessOperationServiceIT`** — IdP operation resolved from a value and from a trace; operations of a trace across several definitions; truncation flags; unknown definition / foreign key errors.
-  - **A-11 `BusinessOperationPropertiesIT`** — invalid definitions fail context start-up (duplicate names, empty keys, duplicate keys). Note: context-failure tests need a distinct context — check how the design expects this (a separate properties class per failure case via `ApplicationContextRunner` is acceptable if a full-context IT cannot express it; T1 prefers full-context but a start-up failure cannot run inside a running context — decide and document).
-  - **A-12 `QueryTimeoutIT`** — a query exceeding the statement timeout maps to `QueryTimeoutException` (use a small `statement-timeout` via per-class properties and a query that cannot finish in time, e.g. `pg_sleep` through a test-only path or a deliberately tiny timeout on a real search — keep it deterministic, no sleeps of the test thread itself).
-- Seeding: write test data through the real Phase-2 writer (`SpanBatchWriter` bean) + `IngestBatchBuilder` from the tc-persistence test-jar, with `IdpScenario` values; partitions via `TestPartitions`. Unique data per test (`TestIds`, T8).
-- Stubs: your 3a-qry service interfaces need stub beans throwing `UnsupportedOperationException` for the context to start — one `StubServices` config, clearly marked for deletion in step d.
-- Out of scope: production implementations (step d), REST layer (Phase 5).
+- Модуль: `tcs-v2/tc-query-api`, тесты с именами `*IT`, full-context `@SpringBootTest` через новую meta-annotation `@QueryApiIT` (вариант модуля `@TcIntegrationTest` из tc-test-infra, повторяющий `@PersistenceIT` в tc-persistence — посмотреть его как образец, включая подход `SET ROLE tc_query` через `RoleSwitchingDataSource`/`TestRoles`, если они экспортированы tc-test-infra; если они находятся в test sources tc-persistence, сообщить вместо копирования).
+- Тесты (план §5.3):
+  - **A-08 `TraceAssemblerIT`** — `TraceView` для сценария IdP T2, включая resources, typed attributes, events, links; trace not found; truncation на настроенном пределе span.
+  - **A-09 `AttributeSearchIT`** — разбор criteria (включая clamping с warning entries), round trip cursor (`encode`/`parse`), page limits, `NO_CRITERIA` / `TOO_MANY_CRITERIA`.
+  - **A-10 `BusinessOperationServiceIT`** — операция IdP разрешается из value и из trace; operations трассы по нескольким definitions; флаги truncation; ошибки unknown definition / foreign key.
+  - **A-11 `BusinessOperationPropertiesIT`** — недопустимые definitions проваливают запуск контекста (duplicate names, empty keys, duplicate keys). Примечание: тестам context-failure нужен отдельный контекст — проверить, как это ожидает design (отдельный properties class на случай сбоя через `ApplicationContextRunner` допустим, если full-context IT не может это выразить; T1 предпочитает full-context, но startup failure не может выполняться внутри работающего контекста — решить и документировать).
+  - **A-12 `QueryTimeoutIT`** — запрос, превышающий statement timeout, отображается в `QueryTimeoutException` (использовать маленький `statement-timeout` через per-class properties и запрос, который не может завершиться вовремя, например `pg_sleep` через test-only path или намеренно крошечный timeout на реальном search — сохранить детерминизм, никаких sleeps самого тестового потока).
+- Seeding: записывать тестовые данные через реальный writer фазы 2 (bean `SpanBatchWriter`) + `IngestBatchBuilder` из test-jar tc-persistence со значениями `IdpScenario`; partitions через `TestPartitions`. Уникальные данные на тест (`TestIds`, T8).
+- Stubs: интерфейсам ваших сервисов 3a-qry нужны stub beans, выбрасывающие `UnsupportedOperationException`, чтобы контекст запускался, — одна config `StubServices`, явно отмеченная для удаления на шаге d.
+- Вне области работ: производственные реализации (шаг d), REST layer (фаза 5).
 
-## Contracts
+## Контракты
 
-- `agent/design-v2/09-implementation-plan.md` §5.3 — the behaviour column per id is the contract.
-- `agent/design-v2/03-low-level-design.md` §4 — expected `TraceView` content, clamping rules, cursor semantics, limits and error codes.
-- `IdpScenario` (tc-domain test-jar) for T1/T2/T3; your own 3a-qry API types.
+- `agent/design-v2/09-implementation-plan.md` §5.3 — колонка поведения по id является контрактом.
+- `agent/design-v2/03-low-level-design.md` §4 — ожидаемое содержимое `TraceView`, правила clamping, семантика cursor, limits и error codes.
+- `IdpScenario` (test-jar tc-domain) для T1/T2/T3; ваши собственные типы API 3a-qry.
 
-## Rules
+## Правила
 
-- T1–T13 (plan §0.3); `CONVENTIONS.md`; `CLAUDE.md` (Russian comments, `given_when_then`, plain `@DisplayName`).
-- `mvn spotless:apply`; verify: `cd tcs-v2 && mvn verify -pl tc-query-api -am` — expected BUILD FAILURE from the red tests; capture the per-class red reason.
+- T1–T13 (план §0.3); `CONVENTIONS.md`; `CLAUDE.md` (русские comments, `given_when_then`, обычный `@DisplayName`).
+- `mvn spotless:apply`; проверка: `cd tcs-v2 && mvn verify -pl tc-query-api -am` — ожидается BUILD FAILURE от красных тестов; зафиксировать причину красного состояния по классам.
 
-## Report
+## Отчёт
 
-Write `agent/orchestration/reports/3c-qry.md` per the template, return verbatim. One line per test class with its red reason. Cap: ~50 lines.
+Записать `agent/orchestration/reports/3c-qry.md` по шаблону, вернуть дословно. Одна строка на test class с его причиной красного состояния. Ограничение: ~50 строк.

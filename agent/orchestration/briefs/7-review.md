@@ -1,16 +1,16 @@
-# Brief 7-review — independent full demo review
+# Задание 7-review — независимое полное ревью demo
 
-Read-only cold review of Phase 7-0 after the live packet. Review both the root repository and nested `opentelemetry-demo`; do not edit or rebuild while the orchestrator verifies.
+Независимое ревью только для чтения фазы 7-0 после live-пакета. Проверить и корневой репозиторий, и вложенный `opentelemetry-demo`; не изменять и не пересобирать, пока оркестратор выполняет проверку.
 
-Check actual code and live evidence against plan 7-0/L-01…L-12:
+Сверить фактический код и live-доказательства с планом 7-0/L-01…L-12:
 
-- exactly three business modules, real starter/Kafka export, W3C propagation and typed annotation/searchability/correlation without secret leakage;
-- bounded state/threading/transactions, timeout/error mapping and business workflow correctness;
-- Compose health/dependency/order, clean-image builds, internal JWKS + public issuer/audience, role-gated Keycloak demo/noaccess, CORS and ports/networks/resource limits;
-- load generator workflow semantics, bounded retries/concurrency/shutdown and failure accounting;
-- verifier/browser tests prove actual content, not just health/score/status; cleanup traps and no false positive from stale containers/data;
-- DLQ headers/continuation/metrics, outage/lag/offset/recovery/idempotence, finite-load assertions and three-run evidence on the final SHAs;
-- README commands are real and complete; no claim of external benchmarks/unrun checks;
-- Russian comments/DisplayName, constructor injection, named JDBC, text blocks and artifact hygiene.
+- ровно три бизнес-модуля, реальный starter/Kafka export, W3C propagation и типизированные annotations/searchability/correlation без утечки секретов;
+- ограниченные state/threading/transactions, timeout/error mapping и корректность бизнес-процессов;
+- Compose health/dependency/order, clean-image builds, внутренний JWKS + публичный issuer/audience, role-gated Keycloak demo/noaccess, CORS и ports/networks/resource limits;
+- семантика workflow load generator, ограниченные retries/concurrency/shutdown и учёт ошибок;
+- verifier/browser tests доказывают фактическое содержимое, а не только health/score/status; cleanup traps и отсутствие ложноположительных результатов от stale containers/data;
+- DLQ headers/continuation/metrics, outage/lag/offset/recovery/idempotence, проверки finite-load и доказательства трёх запусков на финальных SHA;
+- команды README реальны и полны; никаких утверждений о внешних benchmarks/невыполненных проверках;
+- русские комментарии/DisplayName, constructor injection, named JDBC, text blocks и гигиена артефактов.
 
-Return APPROVE or CHANGES REQUIRED with severity, exact paths/lines and live-evidence gaps. The orchestrator saves the verdict and dispatches corrections. No self-acceptance, commit, README/KB or existing 7-1…7-6 implementation.
+Вернуть APPROVE или CHANGES REQUIRED с severity, точными paths/lines и пробелами в live-доказательствах. Оркестратор сохраняет вердикт и выдаёт исправления. Никакой самоприёмки, commit, README/KB или реализации существующих 7-1…7-6.

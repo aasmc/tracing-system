@@ -1,20 +1,20 @@
-# Brief 7-live — Phase 7-0 live Compose verifier and real UI E2E
+# Задание 7-live — live Compose verifier и реальный UI E2E фазы 7-0
 
-## Prerequisites
+## Предусловия
 
-Phase 6 accepted; demo a+b, infrastructure L-07 and generator L-06 are complete. L-01…L-05 may run concurrently as a test-only packet: do not edit its Java test files. Rebase onto actual files/contracts. No MSW, TestJwtIssuer, MockMvc or component fakes are allowed as live proof.
+Фаза 6 принята; demo a+b, infrastructure L-07 и generator L-06 завершены. L-01…L-05 могут выполняться параллельно как test-only packet: не изменять его Java test files. Перебазировать работу на фактические files/contracts. Никакие MSW, TestJwtIssuer, MockMvc или component fakes не допускаются как live-доказательство.
 
-## Required implementation/checks
+## Требуемая реализация/проверки
 
-1. `deploy/demo/verify/`: stdlib Python live verifier + shell orchestration with bounded polling and cleanup traps. `opentelemetry-demo/ui-e2e/`: pinned Playwright real-browser configuration and journey using real Keycloak/UI/API. Any Compose fix must preserve L-07.
-2. Cold start from `down -v --remove-orphans`; build/start all images; every long-running service healthy and every bootstrap/migrator job exits 0. Record image/container health and startup evidence.
-3. **L-08:** execute a known full business workflow and query `idp.login` by session; exactly three traces with expected service names, timeline/linking values, hashed code and searchable/non-indexed attributes. API token obtained from real Keycloak.
-4. **L-09:** real Chromium journey: Keycloak login as demo, attribute search, three operation bars, open T1/T2/T3, deep-linked span drawer, `otp.attempt` visible in details but absent from indexed keys; no browser/JS errors. Also noaccess 403 and missing/invalid token 401 API paths.
-5. **L-10:** produce unique invalid protobuf bytes to `otlp-traces`; assert real DLQ original key/value + UNDECODABLE/source headers, dead_letter metric increase, then another full login succeeds.
-6. **L-11:** pause PostgreSQL from host (never mount Docker socket); prove consumer lag/no new visible operation; always unpause via trap; recovery gives exactly three traces and no duplicate span identities/offset loss.
-7. **L-12:** CORS positive/negative, secret scan of logs/attributes, five-minute finite business-load run with bounded lag returning to baseline and no OOM/restart. Explicitly not a profile-M benchmark.
-8. Write machine-readable and human-readable smoke evidence outside git/ignored; remove only resources created by verification. Run the complete clean live smoke three consecutive times without flakes; any code change invalidates prior runs.
+1. `deploy/demo/verify/`: stdlib Python live verifier + shell orchestration с ограниченным polling и cleanup traps. `opentelemetry-demo/ui-e2e/`: закреплённая конфигурация Playwright для реального браузера и путь через реальные Keycloak/UI/API. Любое исправление Compose должно сохранять L-07.
+2. Холодный запуск с `down -v --remove-orphans`; собрать/запустить все images; каждый long-running service healthy и каждый bootstrap/migrator job завершается с exit 0. Зафиксировать image/container health и доказательства запуска.
+3. **L-08:** выполнить известный полный бизнес-процесс и запросить `idp.login` по session; ровно три трассы с ожидаемыми service names, timeline/linking values, hashed code и searchable/non-indexed attributes. API token получен из реального Keycloak.
+4. **L-09:** реальный путь Chromium: вход в Keycloak как demo, attribute search, три operation bars, открытие T1/T2/T3, deep-linked span drawer, `otp.attempt` виден в деталях, но отсутствует в indexed keys; никаких browser/JS errors. Также пути noaccess 403 и missing/invalid token 401 API.
+5. **L-10:** отправить уникальные invalid protobuf bytes в `otlp-traces`; проверить реальные DLQ original key/value + UNDECODABLE/source headers, рост dead_letter metric, затем успешность ещё одного полного login.
+6. **L-11:** приостановить PostgreSQL с host (никогда не монтировать Docker socket); доказать consumer lag/отсутствие новой видимой операции; всегда возобновлять через trap; recovery даёт ровно три трассы без duplicate span identities/offset loss.
+7. **L-12:** CORS positive/negative, secret scan logs/attributes, пятиминутный finite business-load run с ограниченным lag, возвращающимся к baseline, и без OOM/restart. Явно не profile-M benchmark.
+8. Записать машинно- и человекочитаемые smoke evidence вне git/ignored; удалить только ресурсы, созданные проверкой. Выполнить полный чистый live smoke три раза подряд без flakes; любое изменение кода аннулирует предыдущие запуски.
 
-## Report
+## Отчёт
 
-Write `agent/orchestration/reports/7-live.md` with exact commands, per-L evidence, startup/health, three run hashes/results and unresolved limits. Return verbatim. No independent-review self-approval, README/KB/commit or existing 7-1…7-6 implementation.
+Записать `agent/orchestration/reports/7-live.md` с точными командами, доказательствами по каждому L, startup/health, hashes/results трёх запусков и нерешёнными ограничениями. Вернуть дословно. Никакого самоутверждения independent review, README/KB/commit или реализации существующих 7-1…7-6.

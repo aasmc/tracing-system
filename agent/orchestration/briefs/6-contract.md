@@ -1,13 +1,13 @@
-# Brief 6-contract — correct OpenAPI nullability found by Phase 6
+# Задание 6-contract — исправление OpenAPI nullability, обнаруженной фазой 6
 
-## Goal
+## Цель
 
-The UI found that the canonical/runtime OpenAPI schemas do not express JSON nullability already present in real R responses. Correct this backend contract within the Phase 6 integration boundary; runtime JSON behaviour does not change.
+UI обнаружил, что канонические/runtime OpenAPI schemas не выражают JSON nullability, уже присутствующую в реальных ответах R. Исправить этот backend contract в рамках границы интеграции фазы 6; поведение runtime JSON не изменяется.
 
-## Required work
+## Требуемая работа
 
-1. Inspect actual query view records and R-test responses: at minimum nullable `nextCursor`, operation `start`/`end`, root fields when rootSpanFound=false, parent span id, resource/scope fields and any other explicitly nullable view component. Do not guess: use the Java declarations and existing IT JSON.
-2. Make both generated runtime schemas and the canonical YAML express those nulls using the correct OpenAPI version idiom. Prefer a general annotations-aware/customizer solution over hiding the issue in UI fixtures. Preserve required/non-nullable fields and all existing semantic extensions/error responses.
-3. Extend `OpenApiIT` with explicit nullable/non-nullable assertions for every affected schema field; retain byte parity. Regenerate canonical YAML from runtime, never hand-edit it.
-4. Run focused query-api tests, spotless and full `tcs-v2 mvn verify` with coverage gates. Record exact totals.
-5. Write `agent/orchestration/reports/6-contract.md`; no commit, no KB update, no Phase 7. The UI implementer will regenerate its client and remove fixture-only nullability casts afterwards.
+1. Проверить фактические query view records и ответы R-tests: как минимум nullable `nextCursor`, operation `start`/`end`, root fields при rootSpanFound=false, parent span id, resource/scope fields и любой другой явно nullable view component. Не угадывать: использовать Java declarations и существующий IT JSON.
+2. Сделать так, чтобы и сгенерированные runtime schemas, и канонический YAML выражали эти nulls с помощью правильной идиомы версии OpenAPI. Предпочесть общее annotations-aware/customizer-решение скрытию проблемы в UI fixtures. Сохранить required/non-nullable fields и все существующие semantic extensions/error responses.
+3. Расширить `OpenApiIT` явными nullable/non-nullable assertions для каждого затронутого schema field; сохранить byte parity. Регенерировать канонический YAML из runtime, никогда не редактировать вручную.
+4. Запустить отдельные query-api tests, spotless и полный `tcs-v2 mvn verify` с coverage gates. Зафиксировать точные итоги.
+5. Записать `agent/orchestration/reports/6-contract.md`; никаких commit, обновления KB или фазы 7. После этого исполнитель UI регенерирует client и удалит fixture-only nullability casts.

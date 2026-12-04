@@ -1,31 +1,31 @@
-# Review corrections for committed Phases 0–3 (no Phase 4 work)
+# Исправления ревью для закоммиченных фаз 0–3 (без работы фазы 4)
 
-## Goal
+## Цель
 
-Correct confirmed review findings without changing the intended storage/query/ingest behaviour. Preserve or strengthen tests. Do not implement Kafka listeners, REST controllers, scheduling or any other future-phase work.
+Исправить подтверждённые замечания ревью без изменения предусмотренного поведения storage/query/ingest. Сохранить или усилить тесты. Не реализовывать Kafka listeners, REST controllers, scheduling или любую другую работу будущих фаз.
 
-## Confirmed findings and required corrections
+## Подтверждённые замечания и необходимые исправления
 
-1. **`Optional` outside return types.** `tc-domain/.../trace/Span.java` has an `Optional<SpanId>` record component; `tc-domain/.../testmodel/domain/SpanBuilder.java` has an `Optional` field. Replace with a `@Nullable SpanId parentSpanId` record component (document the null contract) and a separate `Optional<SpanId> parent()` return accessor if useful. Update all callers/assertions and `SpanBuilder` accordingly. Add the Boot-managed `org.jspecify:jspecify` dependency to tc-domain if needed. Add an ArchUnit check to `DomainArchitectureTest` that domain main code has no `Optional` fields or method parameters. Update the affected `agent/design-v2/05-domain-model.md` signatures/table with a concise deviation note; do not leave the old contract there.
-2. **Raw JDBC and positional SQL remain in tests/test-infra.** Refactor `tc-test-infra/.../JdbcProbe.java` to own `NamedParameterJdbcTemplate`; no raw `JdbcTemplate`/`JdbcOperations`, no API exposing them, no `Object...` positional binds. Use named parameters and `Map`/`MapSqlParameterSource`, including `Map.of()` for parameterless statements. Remove every actual SQL `?` placeholder and every `probe.jdbc()` call across the reactor. A `dataSource()` accessor is acceptable for the few same-connection lock fixtures. Convert SQL concatenation to Java text blocks and bind JSON/key values by name rather than concatenating them.
-3. **P-14 plan fixture.** `AttributeSearchRepositoryIT` manually converts named SQL through positional `?`, `PREPARE` and raw callbacks. First try PostgreSQL 18's standard `EXPLAIN (GENERIC_PLAN, ANALYZE) <repository SQL>` through `NamedParameterJdbcTemplate`, preserving assertions for the attribute index and executor-time partition pruning. This should remove the manual placeholder conversion. If the standard feature cannot express the test, stop and report rather than silently weakening the test.
-4. **Dependency injection.** Remove all field/setter injection and `@Value` in TCS v2, including tests. Use constructor injection; a single constructor needs no `@Autowired`. Remove redundant `@Autowired` from existing single constructors. In `WireMockIT`, inject `Environment` and read the existing issuer property instead of using `@Value`.
-5. **Logging.** `KafkaSpanExporter.BatchFailures.logIfAny` stringifies only the root cause and drops the stack trace. Pass the most specific cause as the last SLF4J argument instead. Strengthen an existing starter test if it can observe the logged throwable without introducing a new dependency.
-6. **Immutability.** Defensively copy `configuredSearchableKeys` in `IngestService` (`List.copyOf` or `Set.copyOf`, matching the field type).
+1. **`Optional` вне возвращаемых типов.** `tc-domain/.../trace/Span.java` имеет компонент record `Optional<SpanId>`; `tc-domain/.../testmodel/domain/SpanBuilder.java` имеет поле `Optional`. Заменить компонентом record `@Nullable SpanId parentSpanId` (документировать контракт null) и при необходимости отдельным возвращающим accessor `Optional<SpanId> parent()`. Соответственно обновить все callers/assertions и `SpanBuilder`. При необходимости добавить управляемую Boot зависимость `org.jspecify:jspecify` в tc-domain. Добавить проверку ArchUnit в `DomainArchitectureTest`, что domain main code не имеет полей `Optional` или параметров методов. Обновить затронутые сигнатуры/таблицу `agent/design-v2/05-domain-model.md` кратким примечанием отклонения; не оставлять там старый контракт.
+2. **Raw JDBC и positional SQL остаются в tests/test-infra.** Отрефакторить `tc-test-infra/.../JdbcProbe.java`, чтобы он владел `NamedParameterJdbcTemplate`; никаких raw `JdbcTemplate`/`JdbcOperations`, никакого API, предоставляющего их, никаких positional binds `Object...`. Использовать named parameters и `Map`/`MapSqlParameterSource`, включая `Map.of()` для statements без параметров. Удалить каждый фактический SQL placeholder `?` и каждый вызов `probe.jdbc()` по reactor. Accessor `dataSource()` допустим для немногих same-connection lock fixtures. Преобразовать конкатенацию SQL в Java text blocks и связывать JSON/key values по имени, а не конкатенацией.
+3. **Fixture плана P-14.** `AttributeSearchRepositoryIT` вручную преобразует named SQL через positional `?`, `PREPARE` и raw callbacks. Сначала попробовать стандартный PostgreSQL 18 `EXPLAIN (GENERIC_PLAN, ANALYZE) <repository SQL>` через `NamedParameterJdbcTemplate`, сохраняя assertions для attribute index и executor-time partition pruning. Это должно устранить ручное преобразование placeholders. Если стандартная возможность не может выразить тест, остановиться и сообщить, а не незаметно ослаблять тест.
+4. **Внедрение зависимостей.** Удалить всё field/setter injection и `@Value` в TCS v2, включая тесты. Использовать constructor injection; одному конструктору не нужен `@Autowired`. Удалить избыточный `@Autowired` из существующих одиночных конструкторов. В `WireMockIT` внедрить `Environment` и читать существующее issuer property вместо `@Value`.
+5. **Логирование.** `KafkaSpanExporter.BatchFailures.logIfAny` преобразует в строку только root cause и теряет stack trace. Вместо этого передавать наиболее конкретную причину последним аргументом SLF4J. Усилить существующий starter test, если он может наблюдать залогированный throwable без введения новой зависимости.
+6. **Неизменяемость.** Защитно копировать `configuredSearchableKeys` в `IngestService` (`List.copyOf` или `Set.copyOf`, соответствуя типу поля).
 
-## Binding rules
+## Обязательные правила
 
-- Read and follow `agent/orchestration/CONVENTIONS.md` and `CLAUDE.md`; their rules now explicitly cover tests and test infrastructure.
-- Russian comments/Javadoc, English identifiers/log/exception messages, text blocks for multi-line strings, no raw `JdbcTemplate`, no SQL `?`, no bare `jdbc.execute`, constructor injection everywhere.
-- Direct `Connection`/`Statement` may remain only where a same-connection lock/role/bootstrap fixture genuinely needs it; do not use it as a general query API.
-- Do not edit the knowledge base or orchestration files; the orchestrator owns those in this packet.
+- Прочитать и следовать `agent/orchestration/CONVENTIONS.md` и `CLAUDE.md`; их правила теперь явно покрывают tests и test infrastructure.
+- Русские comments/Javadoc, английские identifiers/log/exception messages, text blocks для многострочных строк, никакого raw `JdbcTemplate`, никаких SQL `?`, никакого bare `jdbc.execute`, constructor injection везде.
+- Прямые `Connection`/`Statement` могут оставаться только там, где same-connection lock/role/bootstrap fixture действительно нуждается в них; не использовать как общий query API.
+- Не изменять базу знаний или файлы orchestration; в этом пакете ими владеет оркестратор.
 
-## Verification
+## Проверка
 
-1. Run focused tests for every changed behaviour, then `mvn spotless:apply` in `tcs-v2`.
-2. Run `cd tcs-v2 && mvn verify`; it must be green with all existing coverage gates.
-3. Re-scan the whole reactor for `JdbcTemplate`/`JdbcOperations` outside architecture tests, SQL `?`, `@Autowired`, `@Value`, and `Optional` fields/parameters/record components. Report any legitimate external-library API usage separately.
+1. Запустить отдельные тесты для каждого изменённого поведения, затем `mvn spotless:apply` в `tcs-v2`.
+2. Запустить `cd tcs-v2 && mvn verify`; он должен быть зелёным со всеми существующими coverage gates.
+3. Повторно сканировать весь reactor на `JdbcTemplate`/`JdbcOperations` вне architecture tests, SQL `?`, `@Autowired`, `@Value` и `Optional` fields/parameters/record components. Сообщить любое законное использование API внешней библиотеки отдельно.
 
-## Report
+## Отчёт
 
-Write `agent/orchestration/reports/review-0-3.md` using the report template and return it verbatim. List files by finding, exact verification result, any unresolved item and any behavioural contract change. Do not commit.
+Записать `agent/orchestration/reports/review-0-3.md` по шаблону отчёта и вернуть дословно. Перечислить файлы по замечаниям, точный результат проверки, любой нерешённый пункт и любое изменение поведенческого контракта. Не создавать commit.

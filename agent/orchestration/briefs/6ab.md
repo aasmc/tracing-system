@@ -1,27 +1,27 @@
-# Brief 6ab — Phase 6 steps a+b: tc-ui scaffold, routes, API client and MSW model
+# Задание 6ab — шаги a+b фазы 6: scaffold tc-ui, routes, API client и модель MSW
 
-## Goal
+## Цель
 
-Create the standalone `tc-ui` npm project (not a Maven module) and its real route/component/API/auth structure according to design 03 §6. No U-test implementation packet yet.
+Создать автономный npm project `tc-ui` (не Maven module) и его реальную структуру route/component/API/auth согласно design 03 §6. Пока никакого пакета реализации U-tests.
 
-## Scope
+## Область работ
 
-1. **Stack:** React 19, TypeScript 5, Vite, React Router, TanStack Query, oidc-client-ts Authorization Code + PKCE, openapi-typescript + openapi-fetch; Vitest + Testing Library, MSW and Playwright for the next packet. Pin via package-lock.json. No component framework.
-2. **API generation:** `npm run generate-api` reads the committed `tc-query-api/src/main/resources/openapi/tc-query-api.openapi.yaml`; generated output is deterministic. Add a typed request helper for the `x-attr-criteria` extension/repeated query values rather than pretending OpenAPI generated a dynamic parameter.
-3. **Routes/components:** `/`, `/traces/:traceId?span=`, `/operations/:definition?key=&value=` and component tree from 03 §6.2–§6.3. Create coherent real components for search, waterfall/drawer and operation timeline, using the API/auth clients; detailed U assertions come next.
-4. **Auth/config:** AuthProvider, OIDC login/silent-renew structure, runtime `/config.json` (API base, issuer, client id), 403/503 presentation structure. No hardcoded production secrets.
-5. **MSW test model:** handlers for all seven REST endpoints with reusable JSON fixtures matching the actual R-test response shapes (trace/resources/typed attrs/events/links, span 0/1/n, paged search/warnings, keys, definitions/operations, errors). Keep unique/paged behaviour expressible in U tests.
-6. **Build/delivery:** Vite build, nginx SPA fallback (`try_files … /index.html`) and container-start config injection structure. Add appropriate `.gitignore`; no node_modules/dist/log artifacts in git.
-7. **Design/accessibility baseline:** clean responsive technical UI, semantic controls/landmarks, visible focus, keyboard-usable drawer/forms, no external UI framework. Lighthouse and bundle budgets are measured in the final gate, not claimed now.
+1. **Stack:** React 19, TypeScript 5, Vite, React Router, TanStack Query, oidc-client-ts Authorization Code + PKCE, openapi-typescript + openapi-fetch; Vitest + Testing Library, MSW и Playwright для следующего пакета. Закрепить через package-lock.json. Никакого component framework.
+2. **Генерация API:** `npm run generate-api` читает закоммиченный `tc-query-api/src/main/resources/openapi/tc-query-api.openapi.yaml`; сгенерированный output детерминирован. Добавить типизированный request helper для расширения `x-attr-criteria`/repeated query values вместо утверждения, что OpenAPI сгенерировал dynamic parameter.
+3. **Routes/components:** `/`, `/traces/:traceId?span=`, `/operations/:definition?key=&value=` и дерево компонентов из 03 §6.2–§6.3. Создать согласованные реальные компоненты для search, waterfall/drawer и operation timeline, используя API/auth clients; подробные U assertions будут далее.
+4. **Auth/config:** AuthProvider, структура OIDC login/silent-renew, runtime `/config.json` (API base, issuer, client id), структура представления 403/503. Никаких hardcoded production secrets.
+5. **Тестовая модель MSW:** handlers для всех семи REST endpoints с переиспользуемыми JSON fixtures, соответствующими фактическим формам ответов R-tests (trace/resources/typed attrs/events/links, span 0/1/n, paged search/warnings, keys, definitions/operations, errors). Поведение unique/paged должно быть выразимо в U tests.
+6. **Build/delivery:** Vite build, nginx SPA fallback (`try_files … /index.html`) и структура внедрения config при запуске контейнера. Добавить подходящий `.gitignore`; никаких node_modules/dist/log artifacts в git.
+7. **Базовый design/accessibility:** чистый адаптивный технический UI, семантические controls/landmarks, видимый focus, доступные с клавиатуры drawer/forms, никакого внешнего UI framework. Lighthouse и bundle budgets измеряются в финальном gate, сейчас не утверждаются.
 
-## Rules
+## Правила
 
-- Read 03 §6, 06 UC-05…UC-10, canonical OpenAPI and R-test response shapes before writing.
-- UI copy Russian unless a technical label is clearer in English; accessible names must be stable for tests.
-- Do not change backend production code or start Phase 7.
-- No U-tests yet; existing repo remains untouched apart from `tc-ui` and orchestration state/brief.
+- Перед написанием прочитать 03 §6, 06 UC-05…UC-10, канонический OpenAPI и формы ответов R-tests.
+- Текст UI на русском, если технический label не понятнее на английском; доступные names должны быть стабильными для тестов.
+- Не изменять backend production code и не начинать фазу 7.
+- Пока никаких U-tests; существующий репозиторий остаётся нетронутым, кроме `tc-ui` и orchestration state/brief.
 
-## Verification/report
+## Проверка/отчёт
 
-- Run `npm run generate-api`, `npm run build`, and available static checks (`tsc`/lint if configured). Record Node/npm and bundle sizes without claiming the final gzip/Lighthouse gate.
-- Write `agent/orchestration/reports/6ab.md` per template with structure, dependency versions, fixture/API decisions and exact verification. Return verbatim. Do not commit or update the knowledge base.
+- Запустить `npm run generate-api`, `npm run build` и доступные статические проверки (`tsc`/lint при настройке). Зафиксировать Node/npm и bundle sizes без утверждения финального gzip/Lighthouse gate.
+- Записать `agent/orchestration/reports/6ab.md` по шаблону со структурой, версиями зависимостей, решениями fixture/API и точной проверкой. Вернуть дословно. Не создавать commit и не обновлять базу знаний.

@@ -1,16 +1,16 @@
-# Brief 7-review-fix — Phase 7-0 independent review corrections
+# Задание 7-review-fix — исправления независимого ревью фазы 7-0
 
-## Java owner (demo implementer)
+## Владелец Java (исполнитель demo)
 
-- Fix the second-factor session workflow atomically across lookup, downstream OTP, code issuance and consumption. A per-session lock/monitor with a re-check is acceptable; do not serialize unrelated sessions globally. Barrier-controlled concurrent test: exactly one success/code, the other fails cleanly; invalid OTP still permits retry; no extra audit success event.
-- Bind authorization-code redemption to stored issuing `clientId`. Mismatch is rejected without consuming the code or emitting a successful/misattributed audit event; correct client can redeem afterwards. Add full-context tests.
-- Run full demo verify green. Do not edit root verifier/load/README.
+- Атомарно исправить second-factor session workflow на участках lookup, downstream OTP, code issuance и consumption. Допустим per-session lock/monitor с повторной проверкой; не сериализовать глобально несвязанные сессии. Barrier-controlled concurrent test: ровно один success/code, другой завершается чистой ошибкой; invalid OTP по-прежнему разрешает retry; никакого дополнительного audit success event.
+- Привязать authorization-code redemption к сохранённому issuing `clientId`. Mismatch отклоняется без consumption кода или successful/misattributed audit event; правильный client может затем выполнить redeem. Добавить full-context tests.
+- Запустить полный demo verify до зелёного состояния. Не изменять корневые verifier/load/README.
 
-## Live/evidence owner (live verifier)
+## Владелец live/evidence (live verifier)
 
-- Strengthen L-12 to cover all deterministic generated passwords/wrong passwords/OTPs/wrong OTPs and every generated raw authorization/access code/token. A safe approach is SHA-256 secret fingerprints emitted only in the verifier's generator summary/evidence (never raw secrets), then exact/tokenized log scanning and hashing of all textual JSON/attribute values, not key-name filtering. Do not weaken existing scans or store raw secret ledgers.
-- Record root+nested `HEAD` (nullable if unborn) and deterministic source-tree hashes covering tracked, staged/unstaged and untracked non-ignored source files for every run. Include provenance in run.json/evidence summary and verify post-commit source content equivalence.
-- Run static/generator/Compose checks after fixes. Do not run final three live smoke runs until Java and README corrections are complete and the orchestrator dispatches that packet.
-- Write `reports/7-review-fix.md` with red reasons, scan coverage and provenance mechanism. No commit/KB/Phase 7-1…7-6.
+- Усилить L-12 для покрытия всех детерминированно генерируемых passwords/wrong passwords/OTPs/wrong OTPs и каждого сгенерированного raw authorization/access code/token. Безопасный подход — SHA-256 secret fingerprints, выводимые только в generator summary/evidence verifier (никогда raw secrets), затем точное/tokenized сканирование логов и hashing всех текстовых JSON/attribute values, а не фильтрация по key-name. Не ослаблять существующие сканирования и не хранить raw secret ledgers.
+- Записывать root+nested `HEAD` (nullable при unborn) и детерминированные source-tree hashes, покрывающие tracked, staged/unstaged и untracked non-ignored source files для каждого запуска. Включить provenance в run.json/evidence summary и проверить эквивалентность post-commit source content.
+- После исправлений запустить static/generator/Compose checks. Не запускать финальные три live smoke runs, пока не завершены исправления Java и README и оркестратор не выдал этот пакет.
+- Записать `reports/7-review-fix.md` с red reasons, scan coverage и provenance mechanism. Никаких commit/KB/фаз 7-1…7-6.
 
-The previous three live runs are development evidence only, not final acceptance for the corrected tree.
+Предыдущие три live runs являются только доказательствами разработки, а не финальной приёмки исправленного дерева.

@@ -1,21 +1,21 @@
-# Brief 7-demo-c — Phase 7-0 red tests L-01…L-05
+# Задание 7-demo-c — красные тесты L-01…L-05 фазы 7-0
 
-## Goal
+## Цель
 
-Add the real full-context Java integration tests against the completed three-service APIs. Record red reasons and green-on-entry; no production fixes in this packet.
+Добавить реальные полноконтекстные Java integration tests против завершённых API трёх сервисов. Зафиксировать причины красного состояния и green-on-entry; в этом пакете никаких производственных исправлений.
 
-- **L-01 idp-service:** complete three-step flow, invalid password/OTP/expired session/replayed code and downstream statuses, bounded state, hashed/single-use code, exact typed annotation values/searchability and no secrets in spans/logs.
-- **L-02 account-service:** valid/invalid password and OTP, typed normal results, own annotations, deterministic users and no credential leakage.
-- **L-03 audit-service:** login/token events, immutable snapshot/bounded state, exact annotations and no raw code/token leakage.
-- **L-04 every module:** real `KafkaSpanExporter` bean discovery through the actual starter and correct `service.name`/default separation. Use a recording Kafka producer/test fixture rather than claiming a broker E2E here.
-- **L-05 propagation/errors:** real RestClient calls to WireMock account/audit prove W3C `traceparent` belongs to the expected current trace on each hop; delayed downstream → configured 504, error/unavailable → correct 502/typed result; no uninstrumented `RestClient` construction.
+- **L-01 idp-service:** полный трёхшаговый flow, invalid password/OTP/expired session/replayed code и downstream statuses, ограниченный state, hashed/single-use code, точные typed annotation values/searchability и отсутствие секретов в spans/logs.
+- **L-02 account-service:** valid/invalid password и OTP, типизированные normal results, собственные annotations, детерминированные users и отсутствие утечки credentials.
+- **L-03 audit-service:** login/token events, неизменяемый snapshot/ограниченный state, точные annotations и отсутствие утечки raw code/token.
+- **L-04 каждый модуль:** обнаружение реального `KafkaSpanExporter` bean через фактический starter и правильные `service.name`/default separation. Использовать recording Kafka producer/test fixture, не утверждая здесь наличие broker E2E.
+- **L-05 propagation/errors:** реальные RestClient calls к WireMock account/audit доказывают, что W3C `traceparent` принадлежит ожидаемой текущей трассе на каждом hop; delayed downstream → настроенный 504, error/unavailable → правильный 502/typed result; никакого создания неинструментированного `RestClient`.
 
-## Rules
+## Правила
 
-- Full-context `*IT`, constructor injection, Russian comments/DisplayName, bounded Awaitility, real starter/RestClient, WireMock only for downstream servers. No MockitoBean/field injection/plain unit classes outside accepted conventions.
-- Preserve the three-module boundary and all existing green executable smoke behaviour. No Compose/generator/README/KB/commit/Phase 7-1…7-6.
-- Run each new test red where behaviour is missing and record green-on-entry honestly. Do not weaken assertions or implement production fixes.
+- Полноконтекстные `*IT`, constructor injection, русские комментарии/DisplayName, ограниченный Awaitility, реальные starter/RestClient, WireMock только для downstream servers. Никаких MockitoBean/field injection/plain unit classes вне принятых соглашений.
+- Сохранить границу трёх модулей и всё существующее зелёное executable smoke behaviour. Никаких Compose/generator/README/KB/commit/фаз 7-1…7-6.
+- Запускать каждый новый тест красным там, где поведение отсутствует, и честно фиксировать green-on-entry. Не ослаблять assertions и не реализовывать производственные исправления.
 
-## Report
+## Отчёт
 
-Run focused tests and demo `./mvnw verify`; write root `agent/orchestration/reports/7-demo-c.md` with exact counts/red reasons and remaining live work. Return verbatim.
+Запустить отдельные тесты и demo `./mvnw verify`; записать корневой `agent/orchestration/reports/7-demo-c.md` с точными counts/red reasons и оставшейся live-работой. Вернуть дословно.
