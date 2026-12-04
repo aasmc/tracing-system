@@ -7,7 +7,7 @@ COPY tcs-v2/ tcs-v2/
 COPY opentelemetry-demo/ opentelemetry-demo/
 ARG MODULE
 RUN --mount=type=cache,target=/root/.m2 test -n "${MODULE}" \
-    && mvn -f tcs-v2/pom.xml -pl otlp-kafka-export-tracing-starter -am install -DskipTests \
+    && mvn -f tcs-v2/pom.xml -pl otlp-kafka-export-tracing-starter,tc-ingester,tc-query-api,tc-test-infra -am install -DskipTests \
     && mvn -f opentelemetry-demo/pom.xml -pl "${MODULE}" -am package -DskipTests
 
 FROM ${RUNTIME_IMAGE}
