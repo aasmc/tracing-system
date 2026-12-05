@@ -4,7 +4,7 @@
 
 Этот файл является точкой входа для всего стека. Бизнес-модули и их API описаны в [opentelemetry-demo/README.md](opentelemetry-demo/README.md); формат записей Kafka определён в [tcs-v2/otlp-kafka-export-tracing-starter/README.md](tcs-v2/otlp-kafka-export-tracing-starter/README.md).
 
-**Статус проверки: Phase 7-0 ACCEPT.** В `agent/orchestration/reports/7-acceptance.md` зафиксированы вердикт приёмки и независимо повторно запущенные проверки; в `7-final-review.md` зафиксирован независимый вердикт **APPROVE**. Три последовательных финальных холодных запуска из `7-live-complete.md` прошли проверки L-08…L-12 с настоящими Keycloak и Chromium, обработкой повреждённых записей и DLQ, приостановкой и восстановлением PostgreSQL, полной фиксацией происхождения исходного кода и пятиминутным нагрузочным тестом ограниченной длительности. Этот тест проверяет работоспособность системы под нагрузкой, а не измеряет предельную производственную ёмкость.
+**Статус проверки: функциональное демо и Phase 7-0…7-3 приняты.** Java E2E получил независимый **APPROVE**, Collector compatibility и retention — **ACCEPT**. Полный backend проходит 366 тестов, демо — 28/28. Актуальный frozen-tree запуск `/tmp/tcs-live-functional-final-clean/` прошёл L-08…L-12 с настоящими Keycloak и Chromium, DLQ, приостановкой/восстановлением PostgreSQL, 300/300 бизнес-операций и одинаковыми source-tree хешами в начале и конце. Три предыдущих холодных запуска Phase 7-0 также приняты. Нагрузочный сценарий проверяет работоспособность системы, а не измеряет предельную производственную ёмкость. Failover, profile-M benchmarks и production setup по указанию пользователя не входят в текущий объём.
 
 ## Архитектура
 
@@ -303,7 +303,9 @@ docker compose --profile verify run --rm --no-deps \
 
 `run-live.sh` устанавливает `COMPOSE_PROJECT_NAME=tcs-phase7-live`, отключает загрузку `.env` и создаёт временные пароли для любого отсутствующего обязательного значения. Его trap EXIT/INT/TERM и блок Python `finally` возобновляют работу PostgreSQL и удаляют только контейнеры, тома и сети этого проекта. Файлы доказательств и локальные образы остаются для изучения.
 
-Финальные принятые доказательства из `agent/orchestration/reports/7-live-complete.md`, независимо пересчитанные финальным ревью и приёмкой:
+**Актуальный frozen-tree прогон текущих ревизий.** Каталог `/tmp/tcs-live-functional-final-clean/`: **PASS**, L-08…L-12, 88 файлов доказательств, evidence SHA-256 `dc8c5a89f739f638f098413bfd8aad76cfa6ca9948968e5b36f642cb4893dd9e`, `run.json` SHA-256 `18412adb6b477f887ded0ad305fb5befe16dc8794cdce6d98a2c61917a655571`. Root `0cc678e67eb69c72ae71e76483c62d63983cba30` и demo `a556f9bb2e2809a2c950c2cd1a55cacfec8a7867` имеют одинаковые source-tree хеши в начале и конце. Конечная нагрузка завершила **300/300 операций без ошибок** за 306,186 секунды; максимальный lag 17, финальный 0. Объединение содержит 769 отпечатков секретов; 3 979 токенов журналов и 51 298 текстовых значений БД дали ноль совпадений. Все девять долгоживущих сервисов остались healthy, без перезапусков/OOM; ресурсы Compose очищены.
+
+Финальные принятые доказательства Phase 7-0 из `agent/orchestration/reports/7-live-complete.md`, независимо пересчитанные финальным ревью и приёмкой:
 
 | Запуск | Результат / прошло секунд | Evidence SHA-256 | `run.json` SHA-256 | Объединение отпечатков секретов |
 |---|---|---|---|---:|
@@ -511,6 +513,7 @@ rm -rf node_modules dist .lighthouse test-results public/mockServiceWorker.js sr
 
 ## Ссылки на результаты выполнения
 
+- `agent/orchestration/reports/7-functional-final.md` — итоговый **ACCEPT**, frozen-tree live **PASS**, ревизии, хеши и все функциональные доказательства.
 - `agent/orchestration/reports/7-1-e2e.md` — пять настоящих приложений в Java E2E, **28/28** тестов, чистый `package` и no-cache Docker build.
 - `agent/orchestration/reports/7-2-collector.md` — декодирование текущей записи starter настоящим OpenTelemetry Collector.
 - `agent/orchestration/reports/7-3-retention.md` — усиленный retention drill на реальном времени с доказательствами границы и cleanup.
