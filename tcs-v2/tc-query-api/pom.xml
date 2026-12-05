@@ -10,7 +10,7 @@
 
     <artifactId>tc-query-api</artifactId>
     <name>tc-query-api</name>
-    <description>Read-only search and trace API</description>
+    <description>Search, trace reading and global settings API</description>
 
     <dependencies>
         <dependency>

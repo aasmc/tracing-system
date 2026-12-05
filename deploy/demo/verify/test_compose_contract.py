@@ -16,6 +16,7 @@ REQUIRED_PASSWORDS = (
     "KEYCLOAK_ADMIN_PASSWORD",
     "DEMO_USER_PASSWORD",
     "NOACCESS_USER_PASSWORD",
+    "ADMIN_USER_PASSWORD",
 )
 LONG_RUNNING = (
     "postgres",
@@ -214,6 +215,7 @@ class ComposeContract(unittest.TestCase):
         realm = json.loads((ROOT / "deploy/keycloak/tcs-realm.json").read_text(encoding="utf-8"))
         self.assertEqual("tcs", realm["realm"])
         self.assertIn("tcs-reader", {role["name"] for role in realm["roles"]["realm"]})
+        self.assertIn("tcs-admin", {role["name"] for role in realm["roles"]["realm"]})
         client = next(client for client in realm["clients"] if client["clientId"] == "tcs-ui")
         self.assertTrue(client["publicClient"])
         self.assertTrue(client["standardFlowEnabled"])
@@ -229,11 +231,15 @@ class ComposeContract(unittest.TestCase):
         for token in (
             "tcs.read",
             "tcs-reader",
+            "tcs.admin",
+            "tcs-admin",
             "tcs-api",
             "demo",
             "noaccess",
+            "admin",
             "DEMO_USER_PASSWORD",
             "NOACCESS_USER_PASSWORD",
+            "ADMIN_USER_PASSWORD",
             "scope-mappings/realm",
         ):
             self.assertIn(token, init)

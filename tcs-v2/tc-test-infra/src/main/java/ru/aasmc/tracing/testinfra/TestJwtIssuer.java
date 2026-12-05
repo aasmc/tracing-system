@@ -25,7 +25,7 @@ import java.util.UUID;
 
 /**
  * Поддельный OIDC-издатель на {@link TcWireMock}. Публикует документ discovery и JWKS и выпускает JWT RS256.
- * Query API требует scope {@value #SCOPE_READ}.
+ * Query API требует scope {@value #SCOPE_READ} для чтения и {@value #SCOPE_ADMIN} для mutation настроек.
  *
  * <p>Токены подписываются системным временем, а не тестовыми часами, потому что Spring Security проверяет
  * {@code exp}/{@code nbf} по собственным часам.
@@ -36,6 +36,7 @@ public final class TestJwtIssuer {
     public static final String JWKS_PATH = REALM_PATH + "/protocol/openid-connect/certs";
     public static final String DISCOVERY_PATH = REALM_PATH + "/.well-known/openid-configuration";
     public static final String SCOPE_READ = "tcs.read";
+    public static final String SCOPE_ADMIN = "tcs.admin";
 
     private final RSAKey signingKey;
     private final RSAKey unknownKey;
@@ -69,6 +70,11 @@ public final class TestJwtIssuer {
     /** Токен со scope {@value #SCOPE_READ}. */
     public String reader() {
         return token("reader").scopes(SCOPE_READ).mint();
+    }
+
+    /** Токен администратора с read и admin scope. */
+    public String admin() {
+        return token("admin").scopes(SCOPE_READ, SCOPE_ADMIN).mint();
     }
 
     private void publish(WireMockServer server) {

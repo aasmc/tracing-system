@@ -7,8 +7,8 @@ import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 import org.springframework.context.annotation.Bean;
 
 /**
- * Точка входа {@code tc-query-api} (API поиска и чтения трейсов, только чтение). JDBC-адаптеры персистентности
- * регистрирует {@link PersistenceAdaptersConfiguration}.
+ * Точка входа {@code tc-query-api}: чтение трейсов, поиск, глобальные настройки аналитики и правил важности.
+ * JDBC-адаптеры персистентности регистрирует {@link PersistenceAdaptersConfiguration}.
  */
 @SpringBootApplication
 @ConfigurationPropertiesScan

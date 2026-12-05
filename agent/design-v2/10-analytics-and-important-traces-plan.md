@@ -259,14 +259,14 @@
 
 **Файлы:** `tc-query-api`, `deploy/keycloak`, `docker-compose.yml`, `.env`, `.env.example`.
 
-- [ ] Реализовать репозитории и сервисы CRUD виджетов/правил с revision и optimistic locking.
-- [ ] Добавить REST endpoints, ProblemDetail и OpenAPI-контракты.
-- [ ] Добавить `AnalyticsQueryProperties` для default/max/presets обычной и важной статистики; проверять положительность длительностей и `default/preset <= max` при связывании конфигурации.
-- [ ] Добавить `tcs-admin`, `tcs.admin`, пользователя admin и POST/PUT/DELETE в CORS.
-- [ ] Unit tests сервисов и валидации, включая успешные и ошибочные ветки; отдельно проверить нулевой период, default/preset больше max и корректные граничные значения.
-- [ ] Integration tests CRUD, revision, 400/404/409 и сохранение критериев.
-- [ ] SecurityIT: admin может изменять, demo получает 403, noaccess не получает доступ.
-- [ ] Запустить verify модулей и контрактные тесты Compose/Keycloak.
+- [x] Реализовать репозитории и сервисы CRUD виджетов/правил с revision и optimistic locking.
+- [x] Добавить REST endpoints, ProblemDetail и OpenAPI-контракты.
+- [x] Добавить `AnalyticsQueryProperties` для default/max/presets обычной и важной статистики; проверять положительность длительностей и `default/preset <= max` при связывании конфигурации.
+- [x] Добавить `tcs-admin`, `tcs.admin`, пользователя admin и POST/PUT/DELETE в CORS.
+- [x] Unit tests сервисов и валидации, включая успешные и ошибочные ветки; отдельно проверить нулевой период, default/preset больше max и корректные граничные значения.
+- [x] Integration tests CRUD, revision, 400/404/409 и сохранение критериев.
+- [x] SecurityIT: admin может изменять, demo получает 403, noaccess не получает доступ.
+- [x] Запустить verify модулей и контрактные тесты Compose/Keycloak.
 
 ### Этап 3. Классификация и долгое хранение важных трейсов
 

@@ -76,6 +76,15 @@ class ProblemDetailIT {
     }
 
     @Test
+    @DisplayName("нечисловой search limit получает generic 400 без кода ошибки UUID настройки")
+    void given_malformedSearchLimit_when_called_then_genericBadRequest() {
+        ResponseEntity<String> response = get("/api/v2/traces?attr.a=1&limit=not-a-number");
+
+        assertProblem(response, HttpStatus.BAD_REQUEST, "INVALID_REQUEST_PARAMETER");
+        assertThat(response.getBody()).doesNotContain("INVALID_SETTINGS_ID");
+    }
+
+    @Test
     @DisplayName("заблокированный дольше таймаута оператора поиск отвечает 503 QUERY_TIMEOUT")
     void given_lockedTables_when_searched_then_queryTimeout() throws Exception {
         TestRoles.clear();

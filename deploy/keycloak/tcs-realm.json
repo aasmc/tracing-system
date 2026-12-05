@@ -7,6 +7,10 @@
       {
         "name": "tcs-reader",
         "description": "May request the tcs.read OAuth scope"
+      },
+      {
+        "name": "tcs-admin",
+        "description": "May request the tcs.admin OAuth scope and mutate global settings"
       }
     ]
   },

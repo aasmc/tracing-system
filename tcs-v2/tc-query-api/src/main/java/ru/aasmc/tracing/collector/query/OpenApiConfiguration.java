@@ -43,7 +43,8 @@ class OpenApiConfiguration {
         return new OpenAPI()
                 .info(new Info()
                         .title("TCS Query API")
-                        .description("Поиск и чтение трейсов и бизнес-операций Trace Collector System")
+                        .description(
+                                "Поиск и чтение трейсов, бизнес-операций и глобальных настроек Trace Collector System")
                         .version("v2"))
                 // относительный адрес вместо сгенерированного с портом: документ должен быть детерминирован
                 .servers(List.of(new Server().url("/")))
@@ -97,7 +98,29 @@ class OpenApiConfiguration {
             problem(operationByValue, "400");
             problem(operationByValue, "404");
             problem(operationByValue, "503");
+
+            settingsMutation(paths.get("/api/v2/analytics/widgets").getPost(), false);
+            settingsMutation(paths.get("/api/v2/analytics/widgets/{id}").getPut(), true);
+            settingsMutation(paths.get("/api/v2/analytics/widgets/{id}").getDelete(), true);
+            settingsMutation(paths.get("/api/v2/important-rules").getPost(), false);
+            settingsMutation(paths.get("/api/v2/important-rules/{id}").getPut(), true);
+            settingsMutation(paths.get("/api/v2/important-rules/{id}").getDelete(), true);
         };
+    }
+
+    private static void settingsMutation(Operation operation, boolean includesResource) {
+        operation.setSecurity(List.of(new SecurityRequirement().addList(BEARER_SCHEME, List.of("tcs.admin"))));
+        problem(operation, "400");
+        if (includesResource) {
+            problem(operation, "404");
+            problem(operation, "409");
+        }
+        operation
+                .getResponses()
+                .addApiResponse("401", new ApiResponse().description("Bearer JWT is missing or invalid"));
+        operation
+                .getResponses()
+                .addApiResponse("403", new ApiResponse().description("The tcs.admin scope is required"));
     }
 
     private static Map<String, Object> attrCriteria() {
@@ -122,7 +145,8 @@ class OpenApiConfiguration {
     private static void problem(Operation operation, String status) {
         String description = switch (status) {
             case "400" -> "Invalid parameters; the code property names the violation";
-            case "404" -> "Not found within the retention window";
+            case "404" -> "The requested resource was not found";
+            case "409" -> "The supplied settings version is stale";
             default -> "The query exceeded the statement timeout; add a criterion or narrow the time range";
         };
         ApiResponse response = new ApiResponse()

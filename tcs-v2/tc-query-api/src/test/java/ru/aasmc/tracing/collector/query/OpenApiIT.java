@@ -47,14 +47,14 @@ class OpenApiIT {
     }
 
     @Test
-    @DisplayName("JSON-вариант документа доступен и содержит все семь путей и схему bearer")
+    @DisplayName("JSON-вариант документа доступен и содержит все двенадцать путей и схему bearer")
     void given_runningApi_when_jsonApiDocsFetched_then_allPathsAndSecurity() {
         ResponseEntity<String> response = rest.getForEntity("/v3/api-docs", String.class);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         JsonNode document = mapper.readTree(response.getBody());
         JsonNode paths = document.get("paths");
-        assertThat(paths.size()).isEqualTo(7);
+        assertThat(paths.size()).isEqualTo(12);
         assertThat(paths.has("/api/v2/traces")).isTrue();
         assertThat(paths.has("/api/v2/traces/{traceId}")).isTrue();
         assertThat(paths.has("/api/v2/traces/{traceId}/business-operations")).isTrue();
@@ -62,6 +62,11 @@ class OpenApiIT {
         assertThat(paths.has("/api/v2/attribute-keys")).isTrue();
         assertThat(paths.has("/api/v2/business-operation-definitions")).isTrue();
         assertThat(paths.has("/api/v2/business-operations/{definition}")).isTrue();
+        assertThat(paths.has("/api/v2/analytics/options")).isTrue();
+        assertThat(paths.has("/api/v2/analytics/widgets")).isTrue();
+        assertThat(paths.has("/api/v2/analytics/widgets/{id}")).isTrue();
+        assertThat(paths.has("/api/v2/important-rules")).isTrue();
+        assertThat(paths.has("/api/v2/important-rules/{id}")).isTrue();
         assertThat(document.get("components")
                         .get("securitySchemes")
                         .get("bearer")
@@ -110,6 +115,59 @@ class OpenApiIT {
         assertThat(problem).isNotNull();
         assertThat(problem.get("properties").has("code")).isTrue();
         assertThat(problem.get("properties").has("detail")).isTrue();
+    }
+
+    @Test
+    @DisplayName("mutation настроек документируют успех, admin scope и ошибки 400, 404 и 409")
+    void given_apiDocs_when_settingsMutationsInspected_then_securityAndProblemResponses() {
+        JsonNode paths = mapper.readTree(
+                        rest.getForEntity("/v3/api-docs", String.class).getBody())
+                .get("paths");
+
+        JsonNode createWidget = paths.get("/api/v2/analytics/widgets").get("post");
+        assertThat(createWidget.get("security").get(0).get("bearer").get(0).asString())
+                .isEqualTo("tcs.admin");
+        assertThat(createWidget.get("responses").has("201")).isTrue();
+        assertThat(createWidget.get("responses").has("200")).isFalse();
+        assertThat(createWidget.get("responses").has("400")).isTrue();
+        assertThat(createWidget.get("responses").has("401")).isTrue();
+        assertThat(createWidget.get("responses").has("403")).isTrue();
+
+        JsonNode createRule = paths.get("/api/v2/important-rules").get("post");
+        assertThat(createRule.get("responses").has("201")).isTrue();
+        assertThat(createRule.get("responses").has("200")).isFalse();
+        assertThat(paths.get("/api/v2/analytics/widgets/{id}")
+                        .get("delete")
+                        .get("responses")
+                        .has("204"))
+                .isTrue();
+        assertThat(paths.get("/api/v2/important-rules/{id}")
+                        .get("delete")
+                        .get("responses")
+                        .has("204"))
+                .isTrue();
+        for (String path : List.of("/api/v2/analytics/widgets/{id}", "/api/v2/important-rules/{id}")) {
+            JsonNode deleteResponses = paths.get(path).get("delete").get("responses");
+            assertThat(deleteResponses.has("200")).isFalse();
+            assertThat(deleteResponses.get("204").has("content")).isFalse();
+            for (String method : List.of("put", "delete")) {
+                JsonNode operation = paths.get(path).get(method);
+                assertThat(operation.get("security").get(0).get("bearer").get(0).asString())
+                        .isEqualTo("tcs.admin");
+                assertThat(operation.get("responses").has("400")).isTrue();
+                assertThat(operation.get("responses").has("404")).isTrue();
+                assertThat(operation.get("responses").has("409")).isTrue();
+                assertThat(operation
+                                .get("responses")
+                                .get("409")
+                                .get("content")
+                                .get("application/problem+json")
+                                .get("schema")
+                                .get("$ref")
+                                .asString())
+                        .endsWith("/ProblemDetail");
+            }
+        }
     }
 
     @Test

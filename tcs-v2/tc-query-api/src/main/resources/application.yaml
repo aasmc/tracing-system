@@ -26,6 +26,13 @@ tcs:
   retention:
     # общая с ingester'ом настройка: поиск обрезает начало диапазона по началу окна хранения
     window: 1h
+  analytics:
+    default-window: 1h
+    window-presets: 1m,5m,15m,30m,1h
+    max-window: 1h
+    important-default-window: 24h
+    important-window-presets: 5m,15m,1h,6h,24h
+    important-max-window: 168h
   query:
     statement-timeout: 5s
     max-spans-per-trace: 10000
@@ -44,6 +51,7 @@ tcs:
     definitions: []
   security:
     required-scope: tcs.read
+    admin-scope: tcs.admin
     # источники UI для CORS и сети prometheus задаёт развёртывание; пустые списки — самый строгий режим
     cors-allowed-origins: []
     prometheus-allowed-cidrs: []

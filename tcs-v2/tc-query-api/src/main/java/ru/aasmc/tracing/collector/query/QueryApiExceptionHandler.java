@@ -4,6 +4,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import ru.aasmc.tracing.collector.domain.DomainViolationException;
 
 /**
@@ -18,15 +19,29 @@ class QueryApiExceptionHandler {
     @ExceptionHandler(QueryViolationException.class)
     ProblemDetail violation(QueryViolationException exception) {
         HttpStatus status = switch (exception.code()) {
-            case NO_CRITERIA, TOO_MANY_CRITERIA, INVALID_TIME_RANGE, INVALID_CURSOR -> HttpStatus.BAD_REQUEST;
-            case TRACE_NOT_FOUND, UNKNOWN_DEFINITION -> HttpStatus.NOT_FOUND;
+            case NO_CRITERIA,
+                    TOO_MANY_CRITERIA,
+                    INVALID_TIME_RANGE,
+                    INVALID_CURSOR,
+                    INVALID_REQUEST_PARAMETER,
+                    INVALID_SETTINGS_ID,
+                    UNKNOWN_ATTRIBUTE_KEY,
+                    UNKNOWN_WIDGET_DEFINITION -> HttpStatus.BAD_REQUEST;
+            case TRACE_NOT_FOUND, UNKNOWN_DEFINITION, WIDGET_NOT_FOUND, IMPORTANT_RULE_NOT_FOUND ->
+                HttpStatus.NOT_FOUND;
+            case SETTINGS_VERSION_CONFLICT -> HttpStatus.CONFLICT;
         };
         return problem(status, exception.code().name(), exception.getMessage());
     }
 
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    ProblemDetail invalidRequestParameter(MethodArgumentTypeMismatchException exception) {
+        return problem(HttpStatus.BAD_REQUEST, QueryErrorCode.INVALID_REQUEST_PARAMETER.name(), exception.getMessage());
+    }
+
     @ExceptionHandler(DomainViolationException.class)
     ProblemDetail domainViolation(DomainViolationException exception) {
-        // до REST-слоя доходят только нарушения входных данных: идентификаторы и ключи корреляции
+        // до REST-слоя доходят только нарушения входных данных и доменных настроек
         return problem(HttpStatus.BAD_REQUEST, exception.code().name(), exception.getMessage());
     }
 

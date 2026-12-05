@@ -1,13 +1,292 @@
 openapi: 3.1.0
 info:
   title: TCS Query API
-  description: Поиск и чтение трейсов и бизнес-операций Trace Collector System
+  description: "Поиск и чтение трейсов, бизнес-операций и глобальных настроек Trace\
+    \ Collector System"
   version: v2
 servers:
 - url: /
 security:
 - bearer: []
 paths:
+  /api/v2/important-rules/{id}:
+    put:
+      tags:
+      - important-rule-settings-controller
+      operationId: update
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportantRuleUpdateRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ImportantRuleResponse"
+        "400":
+          description: Invalid parameters; the code property names the violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "404":
+          description: The requested resource was not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "409":
+          description: The supplied settings version is stale
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "401":
+          description: Bearer JWT is missing or invalid
+        "403":
+          description: The tcs.admin scope is required
+      security:
+      - bearer:
+        - tcs.admin
+    delete:
+      tags:
+      - important-rule-settings-controller
+      operationId: delete
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: version
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Invalid parameters; the code property names the violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "404":
+          description: The requested resource was not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "409":
+          description: The supplied settings version is stale
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "401":
+          description: Bearer JWT is missing or invalid
+        "403":
+          description: The tcs.admin scope is required
+      security:
+      - bearer:
+        - tcs.admin
+  /api/v2/analytics/widgets/{id}:
+    put:
+      tags:
+      - analytics-settings-controller
+      operationId: update_1
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnalyticsWidgetUpdateRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AnalyticsWidgetResponse"
+        "400":
+          description: Invalid parameters; the code property names the violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "404":
+          description: The requested resource was not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "409":
+          description: The supplied settings version is stale
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "401":
+          description: Bearer JWT is missing or invalid
+        "403":
+          description: The tcs.admin scope is required
+      security:
+      - bearer:
+        - tcs.admin
+    delete:
+      tags:
+      - analytics-settings-controller
+      operationId: delete_1
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: version
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Invalid parameters; the code property names the violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "404":
+          description: The requested resource was not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "409":
+          description: The supplied settings version is stale
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "401":
+          description: Bearer JWT is missing or invalid
+        "403":
+          description: The tcs.admin scope is required
+      security:
+      - bearer:
+        - tcs.admin
+  /api/v2/important-rules:
+    get:
+      tags:
+      - important-rule-settings-controller
+      operationId: list
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ImportantRuleResponse"
+    post:
+      tags:
+      - important-rule-settings-controller
+      operationId: create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportantRuleCreateRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ImportantRuleResponse"
+        "400":
+          description: Invalid parameters; the code property names the violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "401":
+          description: Bearer JWT is missing or invalid
+        "403":
+          description: The tcs.admin scope is required
+      security:
+      - bearer:
+        - tcs.admin
+  /api/v2/analytics/widgets:
+    get:
+      tags:
+      - analytics-settings-controller
+      operationId: widgets
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/AnalyticsWidgetResponse"
+    post:
+      tags:
+      - analytics-settings-controller
+      operationId: create_1
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnalyticsWidgetCreateRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AnalyticsWidgetResponse"
+        "400":
+          description: Invalid parameters; the code property names the violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "401":
+          description: Bearer JWT is missing or invalid
+        "403":
+          description: The tcs.admin scope is required
+      security:
+      - bearer:
+        - tcs.admin
   /api/v2/traces:
     get:
       tags:
@@ -96,7 +375,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
         "404":
-          description: Not found within the retention window
+          description: The requested resource was not found
           content:
             application/problem+json:
               schema:
@@ -207,7 +486,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
         "404":
-          description: Not found within the retention window
+          description: The requested resource was not found
           content:
             application/problem+json:
               schema:
@@ -261,8 +540,185 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
+  /api/v2/analytics/options:
+    get:
+      tags:
+      - analytics-settings-controller
+      operationId: options
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AnalyticsOptionsResponse"
 components:
   schemas:
+    AttributeCriterion:
+      type: object
+      properties:
+        key:
+          type: string
+        value:
+          type: string
+    ImportantRuleUpdateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        retention:
+          type: string
+        enabled:
+          type: boolean
+        version:
+          type: integer
+          format: int64
+        criteria:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/AttributeCriterion"
+    ImportantRuleResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        retention:
+          type: string
+        enabled:
+          type: boolean
+        version:
+          type: integer
+          format: int64
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        criteria:
+          type: array
+          items:
+            $ref: "#/components/schemas/AttributeCriterion"
+    AnalyticsWidgetUpdateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        metricType:
+          type: string
+          enum:
+          - TRACES
+          - OPERATIONS
+        definitionName:
+          type:
+          - string
+          - "null"
+        groupByKey:
+          type:
+          - string
+          - "null"
+        position:
+          type: integer
+          format: int32
+        enabled:
+          type: boolean
+        version:
+          type: integer
+          format: int64
+        criteria:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/AttributeCriterion"
+    AnalyticsWidgetResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        metricType:
+          type: string
+          enum:
+          - TRACES
+          - OPERATIONS
+        definitionName:
+          type:
+          - string
+          - "null"
+        groupByKey:
+          type:
+          - string
+          - "null"
+        position:
+          type: integer
+          format: int32
+        enabled:
+          type: boolean
+        version:
+          type: integer
+          format: int64
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        criteria:
+          type: array
+          items:
+            $ref: "#/components/schemas/AttributeCriterion"
+    ImportantRuleCreateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        retention:
+          type: string
+        enabled:
+          type: boolean
+        criteria:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/AttributeCriterion"
+    AnalyticsWidgetCreateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        metricType:
+          type: string
+          enum:
+          - TRACES
+          - OPERATIONS
+        definitionName:
+          type:
+          - string
+          - "null"
+        groupByKey:
+          type:
+          - string
+          - "null"
+        position:
+          type: integer
+          format: int32
+        enabled:
+          type: boolean
+        criteria:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/AttributeCriterion"
     TraceSearchPage:
       type: object
       properties:
@@ -502,6 +958,25 @@ components:
           type: string
         seenInWindow:
           type: boolean
+    AnalyticsOptionsResponse:
+      type: object
+      properties:
+        defaultWindow:
+          type: string
+        maxWindow:
+          type: string
+        windowPresets:
+          type: array
+          items:
+            type: string
+        importantDefaultWindow:
+          type: string
+        importantMaxWindow:
+          type: string
+        importantWindowPresets:
+          type: array
+          items:
+            type: string
     ProblemDetail:
       type: object
       description: RFC 9457 problem detail with the stable machine-readable code property

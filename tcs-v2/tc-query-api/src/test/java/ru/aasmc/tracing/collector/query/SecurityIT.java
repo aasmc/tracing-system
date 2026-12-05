@@ -2,6 +2,7 @@ package ru.aasmc.tracing.collector.query;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -132,20 +133,31 @@ class SecurityIT {
     }
 
     @Test
-    @DisplayName("preflight с настроенного источника разрешает GET")
-    void given_preflightFromAllowedOrigin_when_optionsCalled_then_getAllowed() {
-        HttpHeaders headers = new HttpHeaders();
-        headers.setOrigin("https://ui.example");
-        headers.setAccessControlRequestMethod(HttpMethod.GET);
+    @DisplayName("preflight разрешает все методы CRUD с настроенного источника и отклоняет чужой источник")
+    void given_preflightFromAllowedOrigin_when_optionsCalled_then_crudMethodsAllowed() {
+        for (HttpMethod method : List.of(HttpMethod.GET, HttpMethod.POST, HttpMethod.PUT, HttpMethod.DELETE)) {
+            HttpHeaders headers = new HttpHeaders();
+            headers.setOrigin("https://ui.example");
+            headers.setAccessControlRequestMethod(method);
 
-        ResponseEntity<String> response =
-                rest.exchange("/api/v2/traces", HttpMethod.OPTIONS, new HttpEntity<>(headers), String.class);
+            ResponseEntity<String> response =
+                    rest.exchange("/api/v2/traces", HttpMethod.OPTIONS, new HttpEntity<>(headers), String.class);
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(response.getHeaders().getFirst("Access-Control-Allow-Origin"))
-                .isEqualTo("https://ui.example");
-        assertThat(response.getHeaders().getFirst("Access-Control-Allow-Methods"))
-                .contains("GET");
+            assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(response.getHeaders().getFirst("Access-Control-Allow-Origin"))
+                    .isEqualTo("https://ui.example");
+            assertThat(response.getHeaders().getFirst("Access-Control-Allow-Methods"))
+                    .contains(method.name());
+        }
+
+        HttpHeaders foreign = new HttpHeaders();
+        foreign.setOrigin("https://evil.example");
+        foreign.setAccessControlRequestMethod(HttpMethod.POST);
+        ResponseEntity<String> rejected =
+                rest.exchange("/api/v2/traces", HttpMethod.OPTIONS, new HttpEntity<>(foreign), String.class);
+        assertThat(rejected.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(rejected.getHeaders().getFirst("Access-Control-Allow-Origin"))
+                .isNull();
     }
 
     @Test

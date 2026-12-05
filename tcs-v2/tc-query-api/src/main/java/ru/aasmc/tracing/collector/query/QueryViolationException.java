@@ -3,8 +3,8 @@ package ru.aasmc.tracing.collector.query;
 import java.io.Serial;
 
 /**
- * Нарушение правил прикладного API чтения: недопустимые параметры поиска или запрошенный объект, которого нет.
- * Несёт стабильный {@link QueryErrorCode}, по которому REST-слой строит ответ с ошибкой.
+ * Нарушение правил прикладного API: недопустимые параметры поиска или настроек либо запрошенный объект, которого
+ * нет. Несёт стабильный {@link QueryErrorCode}, по которому REST-слой строит ответ с ошибкой.
  */
 public final class QueryViolationException extends RuntimeException {
 
