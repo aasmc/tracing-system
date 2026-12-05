@@ -1,5 +1,4 @@
-# Independent sibling projects (not reactor modules; opentelemetry-demo has its own git repository)
-/opentelemetry-demo/
+# Independent sibling project (not a reactor module)
 /otlp-kafka-export-tracing-starter/
 
 # Local deployment secrets
