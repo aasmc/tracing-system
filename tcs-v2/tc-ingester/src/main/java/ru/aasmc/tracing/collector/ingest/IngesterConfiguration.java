@@ -9,6 +9,12 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.transaction.PlatformTransactionManager;
 import ru.aasmc.tracing.collector.ingest.decode.OtlpRecordDecoder;
+import ru.aasmc.tracing.collector.ingest.important.ImportantBackfill;
+import ru.aasmc.tracing.collector.ingest.important.ImportantRulesCache;
+import ru.aasmc.tracing.collector.ingest.important.ImportantTraceClassifier;
+import ru.aasmc.tracing.collector.ingest.important.ImportantTraceIngest;
+import ru.aasmc.tracing.collector.ingest.important.ImportantTraceMaintenance;
+import ru.aasmc.tracing.collector.ingest.important.ImportantTraceMaintenanceScheduler;
 import ru.aasmc.tracing.collector.ingest.kafka.DeadLetterPublisher;
 import ru.aasmc.tracing.collector.ingest.kafka.KafkaDeadLetterPublisher;
 import ru.aasmc.tracing.collector.ingest.partition.PartitionMaintainer;
@@ -16,9 +22,15 @@ import ru.aasmc.tracing.collector.ingest.partition.PartitionMaintenanceScheduler
 import ru.aasmc.tracing.collector.ingest.partition.StartupPartitionMaintenance;
 import ru.aasmc.tracing.collector.ingest.write.IngestBatchBuilder;
 import ru.aasmc.tracing.collector.ingest.write.ResourceWriteCache;
+import ru.aasmc.tracing.collector.persistence.ImportantRuleRepository;
+import ru.aasmc.tracing.collector.persistence.ImportantTraceWriter;
+import ru.aasmc.tracing.collector.persistence.JdbcImportantRuleRepository;
+import ru.aasmc.tracing.collector.persistence.JdbcImportantTraceWriter;
 import ru.aasmc.tracing.collector.persistence.JdbcPartitionRepository;
+import ru.aasmc.tracing.collector.persistence.JdbcRuntimeSettingsRevisionRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcSpanBatchWriter;
 import ru.aasmc.tracing.collector.persistence.PartitionRepository;
+import ru.aasmc.tracing.collector.persistence.RuntimeSettingsRevisionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 
 /**
@@ -29,7 +41,13 @@ import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
  */
 @Configuration(proxyBeanMethods = false)
 @EnableScheduling
-@Import({JdbcSpanBatchWriter.class, JdbcPartitionRepository.class})
+@Import({
+    JdbcSpanBatchWriter.class,
+    JdbcPartitionRepository.class,
+    JdbcImportantRuleRepository.class,
+    JdbcRuntimeSettingsRevisionRepository.class,
+    JdbcImportantTraceWriter.class
+})
 public class IngesterConfiguration {
 
     @Bean
@@ -73,7 +91,8 @@ public class IngesterConfiguration {
             ResourceWriteCache resourceCache,
             DeadLetterPublisher deadLetters,
             IngesterProperties properties,
-            Clock clock) {
+            Clock clock,
+            ImportantTraceIngest importantIngest) {
         return new IngestService(
                 decoder,
                 batchBuilder,
@@ -82,7 +101,57 @@ public class IngesterConfiguration {
                 deadLetters,
                 properties.retentionWindow(),
                 properties.indexing().additionalKeys(),
-                clock);
+                clock,
+                importantIngest);
+    }
+
+    @Bean
+    ImportantRulesCache importantRulesCache(ImportantRuleRepository rules, RuntimeSettingsRevisionRepository revision) {
+        return new ImportantRulesCache(rules, revision);
+    }
+
+    @Bean
+    ImportantTraceClassifier importantTraceClassifier() {
+        return new ImportantTraceClassifier();
+    }
+
+    @Bean
+    ImportantTraceIngest importantTraceIngest(
+            ImportantRulesCache rulesCache, ImportantTraceClassifier classifier, ImportantTraceWriter writer) {
+        return new ImportantTraceIngest(rulesCache, classifier, writer);
+    }
+
+    @Bean
+    ImportantBackfill importantBackfill(
+            ImportantRulesCache rulesCache,
+            ImportantTraceWriter writer,
+            IngesterProperties properties,
+            MeterRegistry registry) {
+        return new ImportantBackfill(rulesCache, writer, properties.important().backfillBatchSize(), registry);
+    }
+
+    @Bean
+    ImportantTraceMaintenance importantTraceMaintenance(
+            ImportantTraceWriter writer,
+            ImportantBackfill backfill,
+            PartitionRepository partitions,
+            IngesterProperties properties,
+            Clock clock,
+            PlatformTransactionManager transactionManager,
+            MeterRegistry registry) {
+        return new ImportantTraceMaintenance(
+                writer,
+                backfill,
+                partitions,
+                properties.important().cleanupBatchSize(),
+                clock,
+                transactionManager,
+                registry);
+    }
+
+    @Bean
+    ImportantTraceMaintenanceScheduler importantTraceMaintenanceScheduler(ImportantTraceMaintenance maintenance) {
+        return new ImportantTraceMaintenanceScheduler(maintenance);
     }
 
     @Bean

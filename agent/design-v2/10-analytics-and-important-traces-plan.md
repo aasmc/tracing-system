@@ -272,13 +272,13 @@
 
 **Файлы:** `tc-ingester`, `tc-persistence`, `tc-schema-changelog`.
 
-- [ ] Добавить revision-кэш правил и `ImportantTraceClassifier` над `IngestBatch.attributes()`.
-- [ ] Реализовать атомарное копирование полных трейсов, атрибутов и ресурсов.
-- [ ] Обработать уже известный важный trace ID, поздние спаны, несколько правил и backfill живого часового окна.
-- [ ] Добавить пакетную очистку expired important data и метрики в существующий maintenance cycle.
-- [ ] Unit tests OR/AND, expiry, disabled rule, error latch и идемпотентности.
-- [ ] JDBC/ingest IT: повтор пакета, поздний спан, ресурс после обычного drop, rollback всей операции.
-- [ ] Retention IT с управляемым Clock: обычный трейс исчезает через час, важный остаётся и исчезает ровно после своего expiry.
+- [x] Добавить revision-кэш правил и `ImportantTraceClassifier` над `IngestBatch.attributes()`.
+- [x] Реализовать атомарное копирование полных трейсов, атрибутов и ресурсов.
+- [x] Обработать уже известный важный trace ID, поздние спаны, несколько правил и backfill живого часового окна.
+- [x] Добавить пакетную очистку expired important data и метрики в существующий maintenance cycle.
+- [x] Unit tests OR/AND, expiry, disabled rule, error latch и идемпотентности.
+- [x] JDBC/ingest IT: повтор пакета, поздний спан, ресурс после обычного drop, rollback всей операции.
+- [x] Retention IT с управляемым Clock: обычный трейс исчезает через час, важный остаётся и исчезает ровно после своего expiry.
 
 ### Этап 4. Единое чтение обычных и важных трейсов
 

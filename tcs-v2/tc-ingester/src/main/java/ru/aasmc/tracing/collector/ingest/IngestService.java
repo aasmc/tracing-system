@@ -20,9 +20,11 @@ import ru.aasmc.tracing.collector.ingest.decode.DecodedResourceSpans;
 import ru.aasmc.tracing.collector.ingest.decode.DecodedScopeSpans;
 import ru.aasmc.tracing.collector.ingest.decode.OtlpRecordDecoder;
 import ru.aasmc.tracing.collector.ingest.decode.RejectionReason;
+import ru.aasmc.tracing.collector.ingest.important.ImportantTraceIngest;
 import ru.aasmc.tracing.collector.ingest.kafka.DeadLetterPublisher;
 import ru.aasmc.tracing.collector.ingest.write.IngestBatchBuilder;
 import ru.aasmc.tracing.collector.ingest.write.ResourceWriteCache;
+import ru.aasmc.tracing.collector.persistence.ImportantCopyResult;
 import ru.aasmc.tracing.collector.persistence.IngestBatch;
 import ru.aasmc.tracing.collector.persistence.ResourceRow;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
@@ -57,6 +59,7 @@ public class IngestService {
     private final RetentionWindow retentionWindow;
     private final Collection<String> configuredSearchableKeys;
     private final Clock clock;
+    private final ImportantTraceIngest importantIngest;
 
     public IngestService(
             OtlpRecordDecoder decoder,
@@ -66,7 +69,8 @@ public class IngestService {
             DeadLetterPublisher deadLetters,
             RetentionWindow retentionWindow,
             Collection<String> configuredSearchableKeys,
-            Clock clock) {
+            Clock clock,
+            ImportantTraceIngest importantIngest) {
         this.decoder = decoder;
         this.batchBuilder = batchBuilder;
         this.writer = writer;
@@ -75,6 +79,7 @@ public class IngestService {
         this.retentionWindow = retentionWindow;
         this.configuredSearchableKeys = List.copyOf(configuredSearchableKeys);
         this.clock = clock;
+        this.importantIngest = importantIngest;
     }
 
     /**
@@ -122,8 +127,19 @@ public class IngestService {
         IngestBatchBuilder.BuiltBatch built = batchBuilder.build(accepted);
         IngestBatch batch = withoutFreshResources(built.batch());
         writer.write(batch);
+        // классификация и копия важных трейсов — в той же транзакции после обычной записи: текущий пакет
+        // уже виден в обычных таблицах, а сбой копии откатывает пакет целиком
+        ImportantCopyResult important = importantIngest.ingest(batch, now);
         recordWrittenResources(batch);
-        return IngestResult.of(records.size(), batch, expired, deadLettered, keyMismatches, built.tooLongValues());
+        return IngestResult.of(
+                records.size(),
+                batch,
+                expired,
+                deadLettered,
+                keyMismatches,
+                built.tooLongValues(),
+                important.traces(),
+                important.spansCopied());
     }
 
     /**

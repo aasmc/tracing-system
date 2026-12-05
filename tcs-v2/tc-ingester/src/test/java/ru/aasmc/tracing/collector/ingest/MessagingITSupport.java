@@ -33,11 +33,11 @@ final class MessagingITSupport {
         KafkaTopicsFixture.tcs().createTopic(topic, KafkaTopicsFixture.TEST_PARTITIONS);
     }
 
-    /** Отправляет запись (ключ, значение, заголовки) в топик теста и возвращает метаданные подтверждения. */
+    /** Отправляет запись (ключ, значение, заголовки, метка времени) в топик теста и возвращает метаданные. */
     static RecordMetadata produce(String topic, ConsumerRecord<String, byte[]> record) {
         List<Header> headers = new ArrayList<>();
         record.headers().forEach(headers::add);
-        return KafkaProbe.tcs().send(topic, record.key(), record.value(), headers);
+        return KafkaProbe.tcs().send(topic, record.key(), record.value(), headers, record.timestamp());
     }
 
     /** Ждёт, пока строка спана появится в базе. */

@@ -29,7 +29,9 @@ class IngesterPropertiesBindingTest {
         "tcs.retention.drop-grace=1m",
         "tcs.retention.drop-lock-timeout=2s",
         "tcs.retention.maintenance-interval=1m",
-        "tcs.retention.resource-refresh-interval=10m"
+        "tcs.retention.resource-refresh-interval=10m",
+        "tcs.important.backfill-batch-size=500",
+        "tcs.important.cleanup-batch-size=1000"
     };
 
     private final ApplicationContextRunner runner =

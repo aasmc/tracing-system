@@ -39,6 +39,11 @@ public final class KafkaTopicsFixture {
         return new KafkaTopicsFixture(TcContainers.kafka().getBootstrapServers());
     }
 
+    /** Фикстура для брокера с известным адресом — используется при старте контейнера, до singleton. */
+    public static KafkaTopicsFixture forBootstrapServers(String bootstrapServers) {
+        return new KafkaTopicsFixture(bootstrapServers);
+    }
+
     /** {@code otlp-traces} и {@code otlp-traces.dlq}; уже существующие топики сохраняются. */
     public KafkaTopicsFixture createStandardTopics() {
         return createTopics(List.of(

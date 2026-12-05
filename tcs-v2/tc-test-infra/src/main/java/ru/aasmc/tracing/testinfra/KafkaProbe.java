@@ -63,6 +63,31 @@ public final class KafkaProbe {
         }
     }
 
+    /**
+     * Отправляет запись с явной меткой времени и ждёт подтверждения — для тестов, которым важно время приёма
+     * записи, а не время брокера.
+     */
+    public RecordMetadata send(
+            String topic, @Nullable String key, byte[] value, List<Header> headers, long timestampMillis) {
+        return send(topic, key == null ? null : key.getBytes(StandardCharsets.UTF_8), value, headers, timestampMillis);
+    }
+
+    /**
+     * Отправляет запись с явной меткой времени и ждёт подтверждения — для тестов, которым важно время приёма
+     * записи, а не время брокера.
+     */
+    public RecordMetadata send(String topic, byte[] key, byte[] value, List<Header> headers, long timestampMillis) {
+        try (KafkaProducer<byte[], byte[]> producer = producer(Map.of())) {
+            return producer.send(new ProducerRecord<>(topic, null, timestampMillis, key, value, headers))
+                    .get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } catch (ExecutionException | TimeoutException e) {
+            throw new IllegalStateException("send to " + topic + " failed", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
     /** Продюсер с тестовыми настройками по умолчанию ({@code acks=all}); {@code overrides} побеждают. Закрывает вызывающий. */
     public KafkaProducer<byte[], byte[]> producer(Map<String, Object> overrides) {
         Map<String, Object> props = new HashMap<>();

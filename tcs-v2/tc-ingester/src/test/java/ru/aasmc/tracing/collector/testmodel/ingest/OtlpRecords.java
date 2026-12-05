@@ -80,6 +80,70 @@ public final class OtlpRecords {
             Instant timestamp,
             Map<String, String> attributes,
             Collection<String> registeredSearchableKeys) {
+        return singleSpan(
+                traceIdHex, spanIdHex, start, timestamp, attributes, registeredSearchableKeys, StatusData.unset());
+    }
+
+    /** Односпановая запись с ошибочным статусом — для сценариев липкого признака ошибки важного трейса. */
+    public static ConsumerRecord<String, byte[]> errorSpan(
+            String traceIdHex,
+            String spanIdHex,
+            Instant start,
+            Instant timestamp,
+            Map<String, String> attributes,
+            Collection<String> registeredSearchableKeys) {
+        return singleSpan(
+                traceIdHex,
+                spanIdHex,
+                start,
+                timestamp,
+                attributes,
+                registeredSearchableKeys,
+                StatusData.error(),
+                "test-service");
+    }
+
+    /** Односпановая запись с явным именем сервиса — для сценариев, которым нужны разные ресурсы. */
+    public static ConsumerRecord<String, byte[]> singleSpan(
+            String traceIdHex,
+            String spanIdHex,
+            Instant start,
+            Instant timestamp,
+            Map<String, String> attributes,
+            Collection<String> registeredSearchableKeys,
+            String serviceName) {
+        return singleSpan(
+                traceIdHex,
+                spanIdHex,
+                start,
+                timestamp,
+                attributes,
+                registeredSearchableKeys,
+                StatusData.unset(),
+                serviceName);
+    }
+
+    private static ConsumerRecord<String, byte[]> singleSpan(
+            String traceIdHex,
+            String spanIdHex,
+            Instant start,
+            Instant timestamp,
+            Map<String, String> attributes,
+            Collection<String> registeredSearchableKeys,
+            StatusData status) {
+        return singleSpan(
+                traceIdHex, spanIdHex, start, timestamp, attributes, registeredSearchableKeys, status, "test-service");
+    }
+
+    private static ConsumerRecord<String, byte[]> singleSpan(
+            String traceIdHex,
+            String spanIdHex,
+            Instant start,
+            Instant timestamp,
+            Map<String, String> attributes,
+            Collection<String> registeredSearchableKeys,
+            StatusData status,
+            String serviceName) {
         AttributesBuilder attributesBuilder = Attributes.builder();
         attributes.forEach((key, value) -> attributesBuilder.put(AttributeKey.stringKey(key), value));
         long startNanos = start.getEpochSecond() * 1_000_000_000L + start.getNano();
@@ -87,14 +151,14 @@ public final class OtlpRecords {
                 .setSpanContext(
                         SpanContext.create(traceIdHex, spanIdHex, TraceFlags.getSampled(), TraceState.getDefault()))
                 .setParentSpanContext(SpanContext.getInvalid())
-                .setResource(Resource.create(Attributes.of(AttributeKey.stringKey("service.name"), "test-service")))
+                .setResource(Resource.create(Attributes.of(AttributeKey.stringKey("service.name"), serviceName)))
                 .setInstrumentationScopeInfo(InstrumentationScopeInfo.create("ru.aasmc.test"))
                 .setName("op-" + spanIdHex)
                 .setKind(SpanKind.SERVER)
                 .setStartEpochNanos(startNanos)
                 .setEndEpochNanos(startNanos + SPAN_DURATION.toNanos())
                 .setAttributes(attributesBuilder.build())
-                .setStatus(StatusData.unset())
+                .setStatus(status)
                 .setHasEnded(true)
                 .build();
         return encode(timestamp, registeredSearchableKeys, List.of(span));

@@ -50,3 +50,6 @@ tcs:
     drop-lock-timeout: 2s
     maintenance-interval: 1m
     resource-refresh-interval: 10m
+  important:
+    backfill-batch-size: 500
+    cleanup-batch-size: 1000

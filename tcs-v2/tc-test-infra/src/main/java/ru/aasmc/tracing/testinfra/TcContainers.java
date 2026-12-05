@@ -134,6 +134,9 @@ public final class TcContainers {
                 .withLabel(REUSE_LABEL, REACTOR)
                 .withReuse(true);
         container.start();
+        // стандартные топики создаются сразу после старта брокера: слушатели контекстов подписываются
+        // на otlp-traces при поднятии и не должны заставать его отсутствующим
+        KafkaTopicsFixture.forBootstrapServers(container.getBootstrapServers()).createStandardTopics();
         return container;
     }
 

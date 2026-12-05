@@ -23,4 +23,14 @@ public class JdbcRuntimeSettingsRevisionRepository implements RuntimeSettingsRev
                         WHERE singleton = true RETURNING revision
                         """, Map.of(), Long.class), "runtime settings revision row is missing");
     }
+
+    @Override
+    public long current() {
+        return Objects.requireNonNull(
+                jdbc.queryForObject(
+                        "SELECT revision FROM tc.runtime_settings_revision WHERE singleton = true",
+                        Map.of(),
+                        Long.class),
+                "runtime settings revision row is missing");
+    }
 }

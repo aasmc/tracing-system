@@ -187,7 +187,8 @@ class IngestServiceIT {
     @Test
     @DisplayName("отрицательные счётчики и неположительные пределы индексирования отклоняются")
     void given_invalidNumbers_when_constructed_then_illegalArgument() {
-        assertThatThrownBy(() -> new IngestResult(-1, 0, 0, 0, 0, 0, 0)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IngestResult(-1, 0, 0, 0, 0, 0, 0, 0, 0))
+                .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new IngesterProperties.Indexing(List.of(), 0, 1))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new IngesterProperties.Indexing(null, 1, 1)).isInstanceOf(NullPointerException.class);

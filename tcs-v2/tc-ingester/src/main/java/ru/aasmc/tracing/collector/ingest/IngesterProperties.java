@@ -15,12 +15,13 @@ import ru.aasmc.tracing.collector.domain.retention.RetentionWindow;
  * @param retention окно хранения и обслуживание партиций
  */
 @ConfigurationProperties("tcs")
-public record IngesterProperties(Ingest ingest, Indexing indexing, Retention retention) {
+public record IngesterProperties(Ingest ingest, Indexing indexing, Retention retention, Important important) {
 
     public IngesterProperties {
         Objects.requireNonNull(ingest, "ingest");
         Objects.requireNonNull(indexing, "indexing");
         Objects.requireNonNull(retention, "retention");
+        Objects.requireNonNull(important, "important");
     }
 
     /** Окно хранения как доменный объект с его инвариантами. */
@@ -132,6 +133,21 @@ public record IngesterProperties(Ingest ingest, Indexing indexing, Retention ret
             // PostgreSQL хранит lock_timeout в миллисекундах: меньшая положительная настройка стала бы нулём
             if (dropLockTimeout.toMillis() < 1) {
                 throw new IllegalArgumentException("dropLockTimeout must be at least 1 ms, got " + dropLockTimeout);
+            }
+        }
+    }
+
+    /**
+     * Обслуживание долговременного хранилища важных трейсов.
+     *
+     * @param backfillBatchSize наибольшее число трейсов одной страницы backfill за тик обслуживания
+     * @param cleanupBatchSize наибольшее число истёкших трейсов и осиротевших ресурсов за один шаг очистки
+     */
+    public record Important(int backfillBatchSize, int cleanupBatchSize) {
+
+        public Important {
+            if (backfillBatchSize <= 0 || cleanupBatchSize <= 0) {
+                throw new IllegalArgumentException("important batch sizes must be positive");
             }
         }
     }

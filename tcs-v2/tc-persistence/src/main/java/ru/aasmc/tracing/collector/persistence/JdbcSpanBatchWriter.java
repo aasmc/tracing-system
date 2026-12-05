@@ -1,13 +1,7 @@
 package ru.aasmc.tracing.collector.persistence;
 
 import java.time.Instant;
-import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeFormatterBuilder;
-import java.time.temporal.ChronoField;
 import java.util.List;
-import java.util.function.Function;
-import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -74,7 +68,7 @@ public class JdbcSpanBatchWriter implements SpanBatchWriter {
         }
         jdbc.update(
                 RESOURCE_UPSERT,
-                new Columns<>(rows)
+                new JdbcColumns<>(rows)
                         .add("hashes", "bigint", ResourceRow::hash)
                         .add("seenAt", "timestamptz", row -> at(row.seenAt()))
                         .add("schemaUrls", "text", ResourceRow::schemaUrl)
@@ -88,7 +82,7 @@ public class JdbcSpanBatchWriter implements SpanBatchWriter {
         }
         jdbc.update(
                 SPAN_INSERT,
-                new Columns<>(rows)
+                new JdbcColumns<>(rows)
                         .add("receivedAt", "timestamptz", row -> at(row.receivedAt()))
                         .add("startTime", "timestamptz", row -> at(row.startTime()))
                         .add("spanId", "bigint", SpanRow::spanId)
@@ -119,7 +113,7 @@ public class JdbcSpanBatchWriter implements SpanBatchWriter {
         }
         jdbc.update(
                 ATTRIBUTE_INSERT,
-                new Columns<>(rows)
+                new JdbcColumns<>(rows)
                         .add("receivedAt", "timestamptz", row -> at(row.receivedAt()))
                         .add("startTime", "timestamptz", row -> at(row.startTime()))
                         .add("spanId", "bigint", AttributeRow::spanId)
@@ -129,43 +123,10 @@ public class JdbcSpanBatchWriter implements SpanBatchWriter {
                         .parameters());
     }
 
-    /** Именованные массивы-колонки одного оператора: по одному {@code add} на колонку списка {@code unnest}. */
-    private static final class Columns<T> {
-
-        private final List<T> rows;
-        private final MapSqlParameterSource parameters = new MapSqlParameterSource();
-
-        Columns(List<T> rows) {
-            this.rows = rows;
-        }
-
-        Columns<T> add(String name, String elementType, Function<T, ?> column) {
-            parameters.addValue(name, JdbcArrays.of(elementType, mapped(rows, column)));
-            return this;
-        }
-
-        MapSqlParameterSource parameters() {
-            return parameters;
-        }
-    }
-
     /**
-     * Моменты времени внутри массивов передаются текстом: кодировщик массивов PgJDBC представляет
-     * {@code java.sql.Timestamp} в зоне JVM по умолчанию, а сервер читает его в зоне сессии; явный UTC-текст
-     * исключает обе зависимости.
+     * Моменты времени внутри массивов передаются текстом в UTC (см. {@link UtcTimestampFormat}).
      */
-    private static final DateTimeFormatter UTC_MICROS = new DateTimeFormatterBuilder()
-            .appendPattern("yyyy-MM-dd HH:mm:ss")
-            .appendFraction(ChronoField.NANO_OF_SECOND, 0, 6, true)
-            .appendLiteral("+00")
-            .toFormatter()
-            .withZone(ZoneOffset.UTC);
-
     private static String at(Instant instant) {
-        return UTC_MICROS.format(instant);
-    }
-
-    private static <T, R> Object[] mapped(List<T> rows, Function<T, R> mapper) {
-        return rows.stream().map(mapper).toArray();
+        return UtcTimestampFormat.at(instant);
     }
 }

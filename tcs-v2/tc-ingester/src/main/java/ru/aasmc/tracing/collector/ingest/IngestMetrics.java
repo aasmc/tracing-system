@@ -28,6 +28,8 @@ public class IngestMetrics {
     private final Counter attributesWritten;
     private final Counter keyMismatches;
     private final Counter tooLongValues;
+    private final Counter importantTraces;
+    private final Counter importantSpans;
     private final Timer batchDuration;
     private final DistributionSummary batchSize;
 
@@ -39,6 +41,8 @@ public class IngestMetrics {
         this.attributesWritten = Counter.builder("tcs.ingest.attributes").register(registry);
         this.keyMismatches = Counter.builder("tcs.ingest.key.mismatch").register(registry);
         this.tooLongValues = Counter.builder("tcs.ingest.attributes.too.long").register(registry);
+        this.importantTraces = Counter.builder("tcs.important.traces").register(registry);
+        this.importantSpans = Counter.builder("tcs.important.spans").register(registry);
         this.batchDuration = Timer.builder("tcs.ingest.batch.duration").register(registry);
         this.batchSize = DistributionSummary.builder("tcs.ingest.batch.size").register(registry);
     }
@@ -64,5 +68,7 @@ public class IngestMetrics {
         attributesWritten.increment(result.attributeRows());
         keyMismatches.increment(result.keyMismatches());
         tooLongValues.increment(result.tooLongValues());
+        importantTraces.increment(result.importantTraces());
+        importantSpans.increment(result.importantSpans());
     }
 }

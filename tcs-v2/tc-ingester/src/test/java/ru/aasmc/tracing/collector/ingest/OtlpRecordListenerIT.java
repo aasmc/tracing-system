@@ -174,7 +174,9 @@ class OtlpRecordListenerIT {
     @DisplayName("отравленная запись уходит в настоящую мёртвую очередь с исходными байтами и заголовками")
     void given_poisonRecord_when_consumed_then_realDeadLetterWithHeaders() {
         Instant now = Instant.now();
-        ConsumerRecord<String, byte[]> poison = InvalidRecords.garbageBytes().record();
+        // метка записи фикстуры фиксирована и стара: с ней запись ушла бы в просроченные, а не в мёртвую очередь
+        ConsumerRecord<String, byte[]> poison =
+                OtlpRecords.withTimestamp(InvalidRecords.garbageBytes().record(), now.toEpochMilli());
         ConsumerRecord<String, byte[]> valid = OtlpRecords.singleSpan(
                 "aa010000000000000000000000000006", "aa01000000000006", now.minusSeconds(30), now, Map.of(), List.of());
 
