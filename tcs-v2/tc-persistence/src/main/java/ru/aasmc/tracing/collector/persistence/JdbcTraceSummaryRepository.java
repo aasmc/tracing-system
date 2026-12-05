@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.UUID;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -48,6 +49,8 @@ public class JdbcTraceSummaryRepository implements TraceSummaryRepository {
             GROUP BY trace_id
             """;
 
+    static final RowMapper<TraceSummary> SUMMARY_ROW = JdbcTraceSummaryRepository::mapSummary;
+
     private final NamedParameterJdbcTemplate jdbc;
 
     public JdbcTraceSummaryRepository(NamedParameterJdbcTemplate jdbc) {
@@ -63,16 +66,20 @@ public class JdbcTraceSummaryRepository implements TraceSummaryRepository {
         return jdbc.query(
                 SUMMARIES,
                 new MapSqlParameterSource().addValue("traceIds", JdbcArrays.of("uuid", values)),
-                (rows, index) -> new TraceSummary(
-                        TraceId.fromUuid(rows.getObject("trace_id", UUID.class)),
-                        rows.getString("root_service_name"),
-                        rows.getString("root_span_name"),
-                        rows.getBoolean("root_span_found"),
-                        rows.getTimestamp("start_time").toInstant(),
-                        rows.getTimestamp("end_time").toInstant(),
-                        rows.getInt("span_count"),
-                        rows.getInt("error_count"),
-                        serviceNames(rows.getArray("service_names"))));
+                SUMMARY_ROW);
+    }
+
+    private static TraceSummary mapSummary(java.sql.ResultSet rows, int index) throws SQLException {
+        return new TraceSummary(
+                TraceId.fromUuid(rows.getObject("trace_id", UUID.class)),
+                rows.getString("root_service_name"),
+                rows.getString("root_span_name"),
+                rows.getBoolean("root_span_found"),
+                rows.getTimestamp("start_time").toInstant(),
+                rows.getTimestamp("end_time").toInstant(),
+                rows.getInt("span_count"),
+                rows.getInt("error_count"),
+                serviceNames(rows.getArray("service_names")));
     }
 
     private static SortedSet<String> serviceNames(Array array) throws SQLException {

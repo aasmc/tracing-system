@@ -1,7 +1,6 @@
 package ru.aasmc.tracing.collector.query;
 
 import jakarta.servlet.http.HttpServletRequest;
-import java.util.Arrays;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.ResponseEntity;
@@ -9,7 +8,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 
 /**
  * Поиск трейсов по атрибутам и автодополнение ключей. Критерии приходят параметрами {@code attr.<ключ>=<значение>}
@@ -25,7 +23,6 @@ import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 @RequestMapping("/api/v2")
 class SearchController {
 
-    private static final String ATTRIBUTE_PREFIX = "attr.";
     private static final String WARNING_HEADER = "Warning";
 
     private final AttributeSearch search;
@@ -41,12 +38,7 @@ class SearchController {
             @RequestParam(required = false) @Nullable String to,
             @RequestParam(required = false) @Nullable Integer limit,
             @RequestParam(required = false) @Nullable String cursor) {
-        List<KeyValue> criteria = request.getParameterMap().entrySet().stream()
-                .filter(param -> param.getKey().startsWith(ATTRIBUTE_PREFIX))
-                .flatMap(param -> Arrays.stream(param.getValue())
-                        .map(value -> new KeyValue(param.getKey().substring(ATTRIBUTE_PREFIX.length()), value)))
-                .toList();
-        SearchCriteria parsed = search.parseCriteria(criteria, from, to, limit, cursor);
+        SearchCriteria parsed = search.parseCriteria(AttributeParameters.read(request), from, to, limit, cursor);
         TraceSearchPage page = search.search(parsed);
         return ResponseEntity.ok()
                 .headers(headers ->

@@ -38,7 +38,7 @@ public class JdbcTraceReader implements TraceReader {
             LIMIT :limit
             """;
 
-    private static final RowMapper<SpanRow> SPAN_ROW = JdbcTraceReader::spanRow;
+    static final RowMapper<SpanRow> SPAN_ROW = JdbcTraceReader::spanRow;
 
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -84,7 +84,7 @@ public class JdbcTraceReader implements TraceReader {
                         rows.getTimestamp("start_time").toInstant()));
     }
 
-    private static SpanRow spanRow(ResultSet rows, int index) throws SQLException {
+    static SpanRow spanRow(ResultSet rows, int index) throws SQLException {
         return new SpanRow(
                 rows.getTimestamp("received_at").toInstant(),
                 rows.getTimestamp("start_time").toInstant(),

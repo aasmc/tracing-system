@@ -47,14 +47,14 @@ class OpenApiIT {
     }
 
     @Test
-    @DisplayName("JSON-вариант документа доступен и содержит все двенадцать путей и схему bearer")
+    @DisplayName("JSON-вариант документа доступен и содержит все четырнадцать путей и схему bearer")
     void given_runningApi_when_jsonApiDocsFetched_then_allPathsAndSecurity() {
         ResponseEntity<String> response = rest.getForEntity("/v3/api-docs", String.class);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         JsonNode document = mapper.readTree(response.getBody());
         JsonNode paths = document.get("paths");
-        assertThat(paths.size()).isEqualTo(12);
+        assertThat(paths.size()).isEqualTo(14);
         assertThat(paths.has("/api/v2/traces")).isTrue();
         assertThat(paths.has("/api/v2/traces/{traceId}")).isTrue();
         assertThat(paths.has("/api/v2/traces/{traceId}/business-operations")).isTrue();
@@ -67,6 +67,8 @@ class OpenApiIT {
         assertThat(paths.has("/api/v2/analytics/widgets/{id}")).isTrue();
         assertThat(paths.has("/api/v2/important-rules")).isTrue();
         assertThat(paths.has("/api/v2/important-rules/{id}")).isTrue();
+        assertThat(paths.has("/api/v2/important-traces")).isTrue();
+        assertThat(paths.has("/api/v2/important-traces/stats")).isTrue();
         assertThat(document.get("components")
                         .get("securitySchemes")
                         .get("bearer")
@@ -115,6 +117,17 @@ class OpenApiIT {
         assertThat(problem).isNotNull();
         assertThat(problem.get("properties").has("code")).isTrue();
         assertThat(problem.get("properties").has("detail")).isTrue();
+
+        JsonNode importantSearch =
+                document.get("paths").get("/api/v2/important-traces").get("get");
+        assertThat(importantSearch.get("x-attr-criteria").get("minItems").asInt())
+                .isZero();
+        assertThat(importantSearch.get("responses").has("400")).isTrue();
+        assertThat(importantSearch.get("responses").has("503")).isTrue();
+        JsonNode importantStats =
+                document.get("paths").get("/api/v2/important-traces/stats").get("get");
+        assertThat(importantStats.get("responses").has("400")).isTrue();
+        assertThat(importantStats.get("responses").has("503")).isTrue();
     }
 
     @Test
@@ -187,6 +200,8 @@ class OpenApiIT {
         assertNullable(schemas, "LinkView", "traceState");
         assertNullable(schemas, "ScopeView", "version");
         assertNullable(schemas, "ResourceView", "schemaUrl");
+        assertNullable(schemas, "TraceSummaryView", "expiresAt");
+        assertNullable(schemas, "SpanMatch", "expiresAt");
 
         // обязательные поля не расширены: у частичного трейса корень подставной, но не null
         assertNotNullable(schemas, "TraceView", "traceId");

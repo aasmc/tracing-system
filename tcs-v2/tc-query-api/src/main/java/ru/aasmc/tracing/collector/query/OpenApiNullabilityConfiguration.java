@@ -46,8 +46,18 @@ class OpenApiNullabilityConfiguration {
                     VIEWS_PACKAGE + schemaName, false, OpenApiNullabilityConfiguration.class.getClassLoader());
             return candidate.isRecord() ? candidate : null;
         } catch (ClassNotFoundException exception) {
-            return null;
+            return nestedSpanMatch(schemaName);
         }
+    }
+
+    /** Вложенная запись ответа span endpoint тоже участвует в nullability контракте. */
+    private static Class<?> nestedSpanMatch(String schemaName) {
+        for (Class<?> candidate : SpanMatches.class.getDeclaredClasses()) {
+            if (candidate.isRecord() && candidate.getSimpleName().equals(schemaName)) {
+                return candidate;
+            }
+        }
+        return null;
     }
 
     private static void markNullableProperties(Schema<?> schema, Class<?> recordClass) {

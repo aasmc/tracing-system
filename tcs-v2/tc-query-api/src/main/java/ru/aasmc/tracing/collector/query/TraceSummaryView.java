@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Обзор трейса в ответах API: корень, временные границы, счётчики и сервисы.
@@ -21,6 +22,9 @@ import java.util.Objects;
  * @param spanCount число спанов
  * @param errorCount число спанов со статусом {@code ERROR}
  * @param serviceNames сервисы всех спанов, отсортированные, неизменяемая копия
+ * @param important читается ли трейс из долговременного хранилища
+ * @param expiresAt срок важного трейса или {@code null} для ordinary
+ * @param matchedRules идентификаторы и исторические имена совпавших правил; пусто для ordinary
  */
 public record TraceSummaryView(
         String traceId,
@@ -31,7 +35,10 @@ public record TraceSummaryView(
         Duration duration,
         int spanCount,
         int errorCount,
-        List<String> serviceNames) {
+        List<String> serviceNames,
+        boolean important,
+        @Nullable Instant expiresAt,
+        List<MatchedRuleView> matchedRules) {
 
     public TraceSummaryView {
         Objects.requireNonNull(traceId, "traceId");
@@ -40,5 +47,6 @@ public record TraceSummaryView(
         Objects.requireNonNull(start, "start");
         Objects.requireNonNull(duration, "duration");
         serviceNames = List.copyOf(serviceNames);
+        matchedRules = List.copyOf(matchedRules);
     }
 }

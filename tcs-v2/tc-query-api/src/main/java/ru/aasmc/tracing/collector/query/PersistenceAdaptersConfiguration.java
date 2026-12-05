@@ -6,10 +6,16 @@ import ru.aasmc.tracing.collector.persistence.JdbcAnalyticsWidgetRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcAttributeKeyRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcAttributeSearchRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcImportantRuleRepository;
+import ru.aasmc.tracing.collector.persistence.JdbcImportantTraceMetadataRepository;
+import ru.aasmc.tracing.collector.persistence.JdbcImportantTraceReader;
+import ru.aasmc.tracing.collector.persistence.JdbcImportantTraceSearchRepository;
+import ru.aasmc.tracing.collector.persistence.JdbcImportantTraceSummaryRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcRuntimeSettingsRevisionRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcTraceAttributeLinks;
 import ru.aasmc.tracing.collector.persistence.JdbcTraceReader;
 import ru.aasmc.tracing.collector.persistence.JdbcTraceSummaryRepository;
+import ru.aasmc.tracing.collector.persistence.RoutingTraceReader;
+import ru.aasmc.tracing.collector.persistence.RoutingTraceSummaryRepository;
 
 /**
  * Регистрирует JDBC-адаптеры чтения и изменения глобальных настроек. Регистрация явная, а не сканированием пакета
@@ -19,7 +25,13 @@ import ru.aasmc.tracing.collector.persistence.JdbcTraceSummaryRepository;
 @Configuration(proxyBeanMethods = false)
 @Import({
     JdbcTraceReader.class,
+    JdbcImportantTraceReader.class,
+    RoutingTraceReader.class,
     JdbcTraceSummaryRepository.class,
+    JdbcImportantTraceSummaryRepository.class,
+    RoutingTraceSummaryRepository.class,
+    JdbcImportantTraceMetadataRepository.class,
+    JdbcImportantTraceSearchRepository.class,
     JdbcAttributeSearchRepository.class,
     JdbcAttributeKeyRepository.class,
     JdbcAnalyticsWidgetRepository.class,

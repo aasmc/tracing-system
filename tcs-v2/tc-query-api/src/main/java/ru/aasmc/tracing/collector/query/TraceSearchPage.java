@@ -6,7 +6,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * Одна страница поиска трейсов по атрибутам.
  *
- * @param traces сводки найденных трейсов, новые совпадения первыми, неизменяемая копия
+ * @param traces сводки найденных трейсов по убыванию trace ID, неизменяемая копия
  * @param nextCursor непрозрачный курсор следующей страницы или {@code null}, если страница последняя
  */
 public record TraceSearchPage(

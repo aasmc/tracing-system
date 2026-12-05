@@ -23,6 +23,8 @@ class QueryApiExceptionHandler {
                     TOO_MANY_CRITERIA,
                     INVALID_TIME_RANGE,
                     INVALID_CURSOR,
+                    INVALID_ANALYTICS_WINDOW,
+                    ANALYTICS_WINDOW_TOO_LARGE,
                     INVALID_REQUEST_PARAMETER,
                     INVALID_SETTINGS_ID,
                     UNKNOWN_ATTRIBUTE_KEY,

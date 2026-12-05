@@ -1,5 +1,6 @@
 package ru.aasmc.tracing.collector.query;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
@@ -14,6 +15,8 @@ import ru.aasmc.tracing.collector.domain.trace.SpanKind;
 import ru.aasmc.tracing.collector.domain.trace.StatusCode;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 import ru.aasmc.tracing.collector.domain.trace.TraceSummary;
+import ru.aasmc.tracing.collector.persistence.ImportantTraceMetadata;
+import ru.aasmc.tracing.collector.persistence.ImportantTraceMetadataRepository;
 import ru.aasmc.tracing.collector.persistence.SpanRow;
 import ru.aasmc.tracing.collector.persistence.TraceReader;
 import ru.aasmc.tracing.collector.persistence.TraceSummaryRepository;
@@ -36,18 +39,24 @@ class TraceAssemblerImpl implements TraceAssembler {
     private final QueryProperties properties;
     private final ObjectMapper mapper;
     private final QueryTransactions transactions;
+    private final ImportantTraceMetadataRepository importantMetadata;
+    private final Clock clock;
 
     TraceAssemblerImpl(
             TraceReader reader,
             TraceSummaryRepository summaries,
             QueryProperties properties,
             ObjectMapper mapper,
-            QueryTransactions transactions) {
+            QueryTransactions transactions,
+            ImportantTraceMetadataRepository importantMetadata,
+            Clock clock) {
         this.reader = reader;
         this.summaries = summaries;
         this.properties = properties;
         this.mapper = mapper;
         this.transactions = transactions;
+        this.importantMetadata = importantMetadata;
+        this.clock = clock;
     }
 
     @Override
@@ -60,13 +69,27 @@ class TraceAssemblerImpl implements TraceAssembler {
     public SpanMatches spanMatches(SpanId spanId) {
         Objects.requireNonNull(spanId, "spanId");
         return transactions.read(() -> {
-            List<SpanMatches.SpanMatch> matches =
-                    reader.tracesContainingSpan(spanId, properties.maxSpanMatches()).stream()
-                            .map(match -> new SpanMatches.SpanMatch(
-                                    match.traceId().toHex(), match.spanName(), match.serviceName(), match.start()))
-                            .toList();
+            List<TraceReader.SpanMatch> stored = reader.tracesContainingSpan(spanId, properties.maxSpanMatches());
+            Map<TraceId, ImportantTraceMetadata> metadata = importantMetadata.unexpired(
+                    stored.stream().map(TraceReader.SpanMatch::traceId).toList(), clock.instant());
+            List<SpanMatches.SpanMatch> matches = stored.stream()
+                    .map(match -> spanMatch(match, metadata.get(match.traceId())))
+                    .toList();
             return new SpanMatches(HEX.toHexDigits(spanId.value()), matches);
         });
+    }
+
+    /** {@code null} metadata означает ordinary трейс без important-полей. */
+    private static SpanMatches.SpanMatch spanMatch(
+            TraceReader.SpanMatch match, @Nullable ImportantTraceMetadata metadata) {
+        return new SpanMatches.SpanMatch(
+                match.traceId().toHex(),
+                match.spanName(),
+                match.serviceName(),
+                match.start(),
+                metadata != null,
+                metadata == null ? null : metadata.expiresAt(),
+                metadata == null ? List.of() : TraceSummaryViews.matchedRules(metadata));
     }
 
     private TraceView doAssemble(TraceId traceId) {
@@ -82,6 +105,10 @@ class TraceAssemblerImpl implements TraceAssembler {
         TraceSummary summary = summaries.summaries(List.of(traceId)).stream()
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("no summary for stored trace " + traceId.toHex()));
+        ImportantTraceMetadata important =
+                importantMetadata.findUnexpired(traceId, clock.instant()).orElse(null);
+        TraceSummaryView summaryView =
+                important == null ? TraceSummaryViews.view(summary) : TraceSummaryViews.important(summary, important);
         List<ResourceHash> hashes = shown.stream()
                 .map(row -> new ResourceHash(row.resourceHash()))
                 .distinct()
@@ -91,7 +118,7 @@ class TraceAssemblerImpl implements TraceAssembler {
                         row -> HEX.toHexDigits(row.hash()),
                         row -> new ResourceView(row.schemaUrl(), AttributeViews.read(row.attributesJson(), mapper))));
         List<SpanView> spans = shown.stream().map(this::spanView).toList();
-        return new TraceView(traceId.toHex(), TraceSummaryViews.view(summary), spans, resources, truncated);
+        return new TraceView(traceId.toHex(), summaryView, spans, resources, truncated);
     }
 
     private SpanView spanView(SpanRow row) {

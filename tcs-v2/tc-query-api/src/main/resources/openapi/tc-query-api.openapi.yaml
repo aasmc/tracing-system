@@ -451,6 +451,117 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
+  /api/v2/important-traces:
+    get:
+      tags:
+      - important-trace-controller
+      operationId: search_1
+      parameters:
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: ruleId
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: errorsOnly
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/TraceSearchPage"
+        "400":
+          description: Invalid parameters; the code property names the violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "503":
+          description: The query exceeded the statement timeout; add a criterion or
+            narrow the time range
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+      x-attr-criteria:
+        prefix: attr.
+        valueSchema:
+          type: string
+        minItems: 0
+        repeatable: true
+        description: "Optional repeated attr.<key>=<value> filters; all distinct pairs\
+          \ must match across important trace spans, without the ordinary retention\
+          \ clamp"
+  /api/v2/important-traces/stats:
+    get:
+      tags:
+      - important-trace-controller
+      operationId: stats
+      parameters:
+      - name: window
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: ruleId
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: errorsOnly
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ImportantTraceStatsResponse"
+        "400":
+          description: Invalid parameters; the code property names the violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "503":
+          description: The query exceeded the statement timeout; add a criterion or
+            narrow the time range
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
   /api/v2/business-operations/{definition}:
     get:
       tags:
@@ -719,6 +830,14 @@ components:
           - "null"
           items:
             $ref: "#/components/schemas/AttributeCriterion"
+    MatchedRuleView:
+      type: object
+      properties:
+        ruleId:
+          type: string
+          format: uuid
+        ruleName:
+          type: string
     TraceSearchPage:
       type: object
       properties:
@@ -756,6 +875,17 @@ components:
           type: array
           items:
             type: string
+        important:
+          type: boolean
+        expiresAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        matchedRules:
+          type: array
+          items:
+            $ref: "#/components/schemas/MatchedRuleView"
     AttributeView:
       type: object
       properties:
@@ -931,6 +1061,17 @@ components:
         start:
           type: string
           format: date-time
+        important:
+          type: boolean
+        expiresAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+        matchedRules:
+          type: array
+          items:
+            $ref: "#/components/schemas/MatchedRuleView"
     SpanMatches:
       type: object
       properties:
@@ -940,6 +1081,27 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/SpanMatch"
+    ImportantTraceStatsResponse:
+      type: object
+      properties:
+        total:
+          type: integer
+          format: int64
+        errors:
+          type: integer
+          format: int64
+        errorRate:
+          type: number
+          format: double
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        dataAsOf:
+          type: string
+          format: date-time
     BusinessOperationDefinitionView:
       type: object
       properties:

@@ -15,6 +15,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.Ordered;
 import org.springframework.web.filter.OncePerRequestFilter;
+import ru.aasmc.tracing.collector.persistence.JdbcImportantTraceWriter;
 import ru.aasmc.tracing.collector.persistence.JdbcPartitionRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcSpanBatchWriter;
 import ru.aasmc.tracing.testinfra.RoleSwitchingDataSource;
@@ -28,7 +29,7 @@ import ru.aasmc.tracing.testinfra.TestRoles;
  * адаптеры нужны только фикстурам, поэтому регистрируются здесь, а не в боевой конфигурации.
  */
 @TestConfiguration(proxyBeanMethods = false)
-@Import({JdbcSpanBatchWriter.class, JdbcPartitionRepository.class})
+@Import({JdbcSpanBatchWriter.class, JdbcPartitionRepository.class, JdbcImportantTraceWriter.class})
 class QueryApiTestDataSourceConfiguration {
 
     /**

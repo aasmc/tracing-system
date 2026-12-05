@@ -105,7 +105,25 @@ class OpenApiConfiguration {
             settingsMutation(paths.get("/api/v2/important-rules").getPost(), false);
             settingsMutation(paths.get("/api/v2/important-rules/{id}").getPut(), true);
             settingsMutation(paths.get("/api/v2/important-rules/{id}").getDelete(), true);
+
+            Operation importantSearch = paths.get("/api/v2/important-traces").getGet();
+            importantSearch.addExtension("x-attr-criteria", importantAttrCriteria());
+            problem(importantSearch, "400");
+            problem(importantSearch, "503");
+            Operation importantStats =
+                    paths.get("/api/v2/important-traces/stats").getGet();
+            problem(importantStats, "400");
+            problem(importantStats, "503");
         };
+    }
+
+    private static Map<String, Object> importantAttrCriteria() {
+        Map<String, Object> criteria = attrCriteria();
+        criteria.put("minItems", 0);
+        criteria.put("description", """
+                Optional repeated attr.<key>=<value> filters; all distinct pairs must match across important \
+                trace spans, without the ordinary retention clamp""");
+        return criteria;
     }
 
     private static void settingsMutation(Operation operation, boolean includesResource) {

@@ -153,7 +153,10 @@ class TraceAssemblerIT {
                         Duration.ofMillis(38_590),
                         2,
                         1,
-                        List.of(authService, gateway).stream().sorted().toList()));
+                        List.of(authService, gateway).stream().sorted().toList(),
+                        false,
+                        null,
+                        List.of()));
         assertThat(view.spans())
                 .extracting(SpanView::name)
                 .containsExactly("POST /login/otp", "SecondFactorService.verify");
