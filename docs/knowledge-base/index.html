@@ -1407,27 +1407,26 @@
   генератор бизнес-нагрузки и верификатор. Он доказывает сквозной путь «вход пользователя → спаны в Kafka →
   поиск и водопад в UI» без единой заглушки: браузерный сценарий проходит через настоящий Keycloak, а проверки
   читают настоящие топики и базу. Полное руководство по запуску — корневой
-  <a href="../../README.md"><code>README.md</code></a>; вложенный репозиторий демо зафиксирован ревизией
-  <code>a556f9bb2e2809a2c950c2cd1a55cacfec8a7867</code>.</p>
+  <a href="../../README.md"><code>README.md</code></a>; исходники каталога <code>opentelemetry-demo</code>
+  входят в основной репозиторий.</p>
 
   <h3 id="demo-run">Интерактивный запуск: <code>./start-demo.sh</code></h3>
   <div class="note"><strong>Одна команда — работающий стенд.</strong> Скрипт
   <code>start-demo.sh</code> в корне репозитория поднимает демо для ручной работы и <em>оставляет его
   запущенным</em>: стек и бизнес-нагрузка продолжают работать после выхода скрипта.</div>
   <ul>
-    <li><strong>Конфигурация.</strong> При отсутствии <code>.env</code> скрипт генерирует его сам: случайные
-      пароли инфраструктуры (PostgreSQL, роли <code>tc_*</code>, админ Keycloak) из <code>/dev/urandom</code>
-      с правами <code>600</code> и пользователя демо <code>demo</code>/<code>demo</code>. Существующий
-      <code>.env</code> не перезаписывается — используется как есть (тогда пароль пользователя — из вашего
-      файла).</li>
+    <li><strong>Конфигурация.</strong> Готовый <code>.env</code> с общедоступными паролями локального демо
+      хранится в Git, поэтому чистый клон не требует подготовки конфигурации. Необязательный
+      <code>.env.local</code> игнорируется Git и загружается скриптом поверх <code>.env</code>; в нём можно
+      переопределить только нужные значения, например <code>DEMO_USER_PASSWORD</code>.</li>
     <li><strong>Запуск и ожидание.</strong> <code>docker compose up --build -d</code>, затем до 15 минут
       ожидания готовности: одноразовые задания (<code>kafka-init</code>, <code>migrator</code>,
       <code>keycloak-init</code>) завершились с кодом 0, все сервисы — healthy, генератор нагрузки работает.
       После этого скрипт ждёт (до 2 минут) первую завершённую бизнес-операцию — событие
       <code>"event": "operation_finished"</code> в логах генератора. Любой сбой печатает логи упавшего
       сервиса и подсказку для диагностики.</li>
-    <li><strong>Куда идти.</strong> UI — <code>http://localhost:8080</code> (вход <code>demo</code>/<code>demo</code>,
-      если <code>.env</code> создан скриптом); бизнес-API IdP — <code>:8082</code>, query-api —
+    <li><strong>Куда идти.</strong> UI — <code>http://localhost:8080</code> (вход <code>demo</code>/<code>demo</code>
+      либо пароль из <code>.env.local</code>); бизнес-API IdP — <code>:8082</code>, query-api —
       <code>:8081</code>, Keycloak — <code>:9080</code>.</li>
     <li><strong>Управление.</strong> Наблюдать нагрузку — <code>docker compose logs -f load-generator</code>;
       остановить только нагрузку — <code>docker compose stop load-generator</code>; остановить стек —

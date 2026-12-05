@@ -267,20 +267,27 @@ class ComposeContract(unittest.TestCase):
         all_origins = json.dumps(self.config)
         self.assertNotIn("https://", all_origins.replace("https://www.w3.org/", ""))
 
-    def test_required_password_placeholders_and_git_exclusions(self):
-        example = (ROOT / ".env.example").read_text(encoding="utf-8")
-        values = dict(
-            line.split("=", 1)
-            for line in example.splitlines()
-            if line and not line.startswith("#")
-        )
-        for name in REQUIRED_PASSWORDS:
-            self.assertIn(name, values)
-            self.assertTrue(values[name].startswith("replace-with-"), name)
-            self.assertRegex(self.compose_text, rf"{name}:\s*\$\{{{name}:\?")
+    def test_demo_passwords_and_local_override_exclusions(self):
+        example_values = None
+        for filename in (".env", ".env.example"):
+            values = dict(
+                line.split("=", 1)
+                for line in (ROOT / filename).read_text(encoding="utf-8").splitlines()
+                if line and not line.startswith("#")
+            )
+            for name in REQUIRED_PASSWORDS:
+                self.assertIn(name, values)
+                self.assertTrue(values[name], name)
+                self.assertFalse(values[name].startswith("replace-with-"), name)
+                self.assertRegex(self.compose_text, rf"{name}:\s*\$\{{{name}:\?")
+            if example_values is None:
+                example_values = values
+            else:
+                self.assertEqual(example_values, values)
         self.assertNotIn('"users"', (ROOT / "deploy/keycloak/tcs-realm.json").read_text(encoding="utf-8"))
         gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
-        self.assertIn("/.env", gitignore)
+        self.assertIn("/.env.local", gitignore)
+        self.assertNotIn("/.env", gitignore)
         dockerignore = (ROOT / ".dockerignore").read_text(encoding="utf-8")
         for excluded in (".git", ".env", "target", "node_modules"):
             self.assertIn(excluded, dockerignore)

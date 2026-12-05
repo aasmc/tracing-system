@@ -1,8 +1,9 @@
 # Independent sibling project (not a reactor module)
 /otlp-kafka-export-tracing-starter/
 
-# Local deployment secrets
-/.env
+# Local deployment overrides; .env contains public demo-only credentials
+/.env.local
+/.env.local.*
 /.env.*
 !/.env.example
 
