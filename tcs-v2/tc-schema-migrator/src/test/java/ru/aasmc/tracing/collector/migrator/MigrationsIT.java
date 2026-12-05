@@ -12,8 +12,8 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import ru.aasmc.tracing.testinfra.JdbcProbe;
 
 /**
- * Чейнджлог v2 против пустой схемы: таблицы данных, функции партиций и чейнджсет прав, а также повторный запуск,
- * который ничего не меняет.
+ * Чейнджлог v2 против пустой схемы: таблицы данных и настроек, важное хранилище, проекция операций, функции партиций
+ * и чейнджсет прав, а также повторный запуск, который ничего не меняет.
  */
 @MigratorIT
 class MigrationsIT {
@@ -27,13 +27,36 @@ class MigrationsIT {
     }
 
     @Test
-    @DisplayName("чейнджлог создаёт таблицы данных и функции партиций в схеме tc")
+    @DisplayName("чейнджлог создаёт таблицы данных, настроек, важного хранилища и функции партиций")
     void given_emptySchema_when_migratorRan_then_tablesAndFunctionsExist() {
         List<String> tables = jdbc.queryForList("""
                 SELECT tablename FROM pg_tables WHERE schemaname = 'tc' AND tablename IN
-                       ('resource', 'span', 'trace_attribute', 'data_partition')
+                       ('resource', 'span', 'trace_attribute', 'data_partition', 'runtime_settings_revision',
+                        'analytics_widget', 'analytics_widget_criterion', 'important_rule',
+                        'important_rule_criterion', 'important_trace', 'important_trace_rule_match',
+                        'important_span', 'important_trace_attribute', 'important_resource', 'operation_instance',
+                        'operation_trace', 'operation_correlation', 'operation_projection_checkpoint')
                 """, Map.of(), String.class);
-        assertThat(tables).containsExactlyInAnyOrder("resource", "span", "trace_attribute", "data_partition");
+        assertThat(tables)
+                .containsExactlyInAnyOrder(
+                        "resource",
+                        "span",
+                        "trace_attribute",
+                        "data_partition",
+                        "runtime_settings_revision",
+                        "analytics_widget",
+                        "analytics_widget_criterion",
+                        "important_rule",
+                        "important_rule_criterion",
+                        "important_trace",
+                        "important_trace_rule_match",
+                        "important_span",
+                        "important_trace_attribute",
+                        "important_resource",
+                        "operation_instance",
+                        "operation_trace",
+                        "operation_correlation",
+                        "operation_projection_checkpoint");
 
         List<String> functions = jdbc.queryForList("""
                 SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace

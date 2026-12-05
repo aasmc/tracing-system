@@ -248,12 +248,12 @@
 
 **Файлы:** `tc-domain`, `tc-schema-changelog`, связанные persistence tests.
 
-- [ ] Добавить валидируемые доменные типы критериев, виджета, important rule и retention.
-- [ ] Создать `003-analytics-and-important-traces.sql` с таблицами, PK, индексами и русскими комментариями.
-- [ ] Обновить `900-grants.sql`: ingester читает настройки и пишет important store; query управляет настройками и проекцией, но не получает лишних прав на обычные данные.
-- [ ] Тесты доменной валидации: успех, пустые значения, дубли, нулевой/слишком большой retention.
-- [ ] Миграционные тесты: constraints, индексы, права `tc_ingester` и `tc_query`.
-- [ ] Запустить `mvn -pl tc-domain,tc-schema-changelog,tc-persistence -am verify`.
+- [x] Добавить валидируемые доменные типы критериев, виджета, important rule и retention.
+- [x] Создать `003-analytics-and-important-traces.sql` с таблицами, PK, индексами и русскими комментариями.
+- [x] Обновить `900-grants.sql`: ingester читает настройки и пишет important store; query управляет настройками и проекцией, но не получает лишних прав на обычные данные.
+- [x] Тесты доменной валидации: успех, пустые значения, дубли, нулевой/слишком большой retention.
+- [x] Миграционные тесты: constraints, индексы, права `tc_ingester` и `tc_query`.
+- [x] Запустить `mvn -pl tc-domain,tc-schema-changelog,tc-persistence -am verify`.
 
 ### Этап 2. Runtime-настройки и административная безопасность
 
