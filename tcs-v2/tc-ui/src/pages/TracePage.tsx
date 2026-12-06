@@ -30,7 +30,7 @@ export function TracePage() {
 
   return (
     <div className="page-stack trace-page">
-      <Link to="/" className="back-link">← К поиску</Link>
+      <Link to="/search" className="back-link">← К поиску</Link>
       {traceQuery.isPending && <LoadingState>Загружаем трейс…</LoadingState>}
       {traceQuery.error && <ErrorNotice error={traceQuery.error} title="Не удалось загрузить трейс" />}
       {traceQuery.data && (

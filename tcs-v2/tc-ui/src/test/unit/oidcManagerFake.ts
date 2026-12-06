@@ -5,14 +5,15 @@ export interface RedirectCall {
   state?: { returnTo?: string };
 }
 
-export function fakeUser(accessToken = 'unit-token', state?: unknown): User {
+export function fakeUser(accessToken = 'unit-token', state?: unknown, scope = 'openid profile tcs.read'): User {
   return {
     access_token: accessToken,
     token_type: 'Bearer',
-    profile: { sub: 'unit-user', preferred_username: 'unit.user' },
+    profile: { sub: 'unit-user', preferred_username: 'unit.user', scope },
+    scope,
     state,
     expired: false,
-  } as User;
+  } as unknown as User;
 }
 
 class FakeEvents {

@@ -24,7 +24,7 @@ export function OperationPage() {
 
   return (
     <div className="page-stack">
-      <Link to="/" className="back-link">← К поиску</Link>
+      <Link to="/search" className="back-link">← К поиску</Link>
       {!enabled ? (
         <>
           <header className="page-header">

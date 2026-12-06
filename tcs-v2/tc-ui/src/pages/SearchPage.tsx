@@ -1,5 +1,6 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useApi } from '../api/client';
 import type { SearchRequest } from '../api/client';
 import { AttributeCriteriaForm } from '../components/AttributeCriteriaForm';
@@ -12,7 +13,19 @@ type SearchFormRequest = Omit<SearchRequest, 'cursor'>;
 
 export function SearchPage() {
   const api = useApi();
-  const [request, setRequest] = useState<SearchFormRequest | null>(null);
+  const [searchParams] = useSearchParams();
+  const [request, setRequest] = useState<SearchFormRequest | null>(() => {
+    const criteria = [...searchParams.entries()]
+      .filter(([key]) => key.startsWith('attr.'))
+      .map(([key, value]) => ({ key: key.slice(5), value }));
+    if (!criteria.length) return null;
+    return {
+      criteria,
+      from: searchParams.get('from') ?? undefined,
+      to: searchParams.get('to') ?? undefined,
+      limit: Number(searchParams.get('limit') ?? 20),
+    };
+  });
   const search = useInfiniteQuery({
     queryKey: ['trace-search', request],
     queryFn: ({ pageParam }) => {
@@ -35,7 +48,7 @@ export function SearchPage() {
         <IdSearchBox />
         <OperationSearchForm />
       </div>
-      <AttributeCriteriaForm onSearch={setRequest} searching={search.isFetching && !search.isFetchingNextPage} />
+      <AttributeCriteriaForm initialRequest={request} onSearch={setRequest} searching={search.isFetching && !search.isFetchingNextPage} />
       {search.error && <ErrorNotice error={search.error} title="Поиск не выполнен" />}
       {search.data && (
         <TraceResultsTable

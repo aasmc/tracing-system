@@ -5,7 +5,7 @@
 ## Текущее положение
 
 - **Автономность:** постоянное указание пользователя — выполнять весь план без ревью человека на phase gates. Независимые ревью, acceptance, тесты и коммиты остаются обязательными автоматическими проверками. Остановка возможна только при подлинном внешнем блокере или завершении плана.
-- **Текущая работа:** A1–A6 приняты независимыми `APPROVE`/`ACCEPT`; analytics API полный, query-api 118 IT. Выполняется A7 — дашборд, window presets и runtime-настройки в UI по плану 10. Далее A8 important UI, A9 demo/docs/live acceptance.
+- **Текущая работа:** A1–A7 приняты независимыми `APPROVE`/`ACCEPT`; UI dashboard/settings готовы, 58 unit + 8 Chromium, a11y 100. Выполняется A8 — экран важных трейсов/операций, badges/errors/expiry и E2E по плану 10. Далее A9 demo/docs/live acceptance.
 - **Завершённый базовый объём:** функциональный план 09 принят. Phase 7-1…7-3 реализованы, независимо проверены и приняты. Полный backend — 366 тестов, демо — 28/28. Frozen-tree live `/tmp/tcs-live-functional-final-clean/` — **PASS**, L-08…L-12 и provenance зелёные. Финальная независимая приёмка — **ACCEPT** (`reports/7-functional-final.md`).
 - **Завершённые этапы:** 0, S, 1, 2, 3 — через `e311d97` с ревью `53ea330`/`677be5d`; Phase 4 — `e5fa722`/`14e18c4`; Phase 5 — `268ed6a`/`57301d0`; Phase 6 — `21fef33`/`e7bb4c0`; Phase 7-0 — `8111b93`/`b3400a2`; Phase 7-1 — `257dafd`, nested `a556f9b`; Phase 7-2 — `c251de5`/`d55fa86`; Phase 7-3 — `f0032fa`/`73a4942`.
 - **Исключено из текущего объёма по указанию пользователя:** Phase 7-4 failover, Phase 7-5 profile-M benchmarks и Phase 7-6 production deployment (Helm/Grafana/runbook). Их незавершённые артефакты удалены; возобновление возможно только по отдельному указанию.

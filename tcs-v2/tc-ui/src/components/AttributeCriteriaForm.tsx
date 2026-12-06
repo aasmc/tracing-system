@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useApi } from '../api/client';
 import type { AttributeCriterion, SearchRequest } from '../api/client';
-import { toIsoUtc } from '../utils/format';
+import { toDateTimeLocal, toIsoUtc } from '../utils/format';
 import { ErrorNotice } from './ErrorNotice';
 
 interface CriterionRow extends AttributeCriterion {
@@ -11,15 +11,18 @@ interface CriterionRow extends AttributeCriterion {
 
 let nextRowId = 1;
 
-export function AttributeCriteriaForm({ onSearch, searching }: {
+export function AttributeCriteriaForm({ onSearch, searching, initialRequest }: {
   onSearch: (request: Omit<SearchRequest, 'cursor'>) => void;
   searching: boolean;
+  initialRequest?: Omit<SearchRequest, 'cursor'> | null;
 }) {
   const api = useApi();
-  const [rows, setRows] = useState<CriterionRow[]>([{ id: nextRowId++, key: '', value: '' }]);
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [limit, setLimit] = useState(20);
+  const [rows, setRows] = useState<CriterionRow[]>(() => initialRequest?.criteria.length
+    ? initialRequest.criteria.map((criterion) => ({ ...criterion, id: nextRowId++ }))
+    : [{ id: nextRowId++, key: '', value: '' }]);
+  const [from, setFrom] = useState(toDateTimeLocal(initialRequest?.from));
+  const [to, setTo] = useState(toDateTimeLocal(initialRequest?.to));
+  const [limit, setLimit] = useState(initialRequest?.limit ?? 20);
   const [validation, setValidation] = useState<string | null>(null);
   const keysQuery = useQuery({ queryKey: ['attribute-keys'], queryFn: () => api.attributeKeys() });
 

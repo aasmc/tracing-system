@@ -40,7 +40,7 @@ describe('U-01 — поиск по идентификатору', () => {
     await user.click(open());
 
     expect(await screen.findByText('Спан не найден в окне хранения.')).toBeInTheDocument();
-    expect(window.location.pathname).toBe('/');
+    expect(window.location.pathname).toBe('/search');
   });
 
   it('при повторном uppercase span id перечисляет все совпадения', async () => {
@@ -51,7 +51,7 @@ describe('U-01 — поиск по идентификатору', () => {
 
     expect(await screen.findByText('Найдено совпадений: 2')).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: /SecondFactorService.verify|RetrySecondFactor.verify/ })).toHaveLength(2);
-    expect(window.location.pathname).toBe('/');
+    expect(window.location.pathname).toBe('/search');
   });
 
   it.each(['', 'abc', '0af7651916cd43dd8448eb211c8031', '0af7651916cd43dd8448eb211c80319c1', 'zzzzzzzzzzzzzzzz'])(

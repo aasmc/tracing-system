@@ -6,8 +6,10 @@ import { AuthProvider } from './auth/AuthProvider';
 import { AppLayout } from './components/AppLayout';
 import { RuntimeConfigProvider } from './config/runtime';
 import type { RuntimeConfig } from './config/runtime';
+import { AnalyticsPage } from './pages/AnalyticsPage';
 import { OperationPage } from './pages/OperationPage';
 import { SearchPage } from './pages/SearchPage';
+import { SettingsPage } from './pages/SettingsPage';
 import { TracePage } from './pages/TracePage';
 
 export function App({ config }: { config: RuntimeConfig }) {
@@ -29,7 +31,9 @@ export function App({ config }: { config: RuntimeConfig }) {
             <BrowserRouter>
               <Routes>
                 <Route element={<AppLayout />}>
-                  <Route index element={<SearchPage />} />
+                  <Route index element={<AnalyticsPage />} />
+                  <Route path="search" element={<SearchPage />} />
+                  <Route path="settings" element={<SettingsPage />} />
                   <Route path="traces/:traceId" element={<TracePage />} />
                   <Route path="operations/:definition" element={<OperationPage />} />
                   <Route path="*" element={<NotFound />} />
@@ -48,7 +52,7 @@ function NotFound() {
     <section className="panel">
       <p className="eyebrow">404</p>
       <h1>Страница не найдена</h1>
-      <a className="button button-primary" href="/">Перейти к поиску</a>
+      <a className="button button-primary" href="/">Перейти к аналитике</a>
     </section>
   );
 }

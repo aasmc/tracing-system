@@ -6,12 +6,29 @@ import { useRuntimeConfig } from '../config/runtime';
 
 interface AuthContextValue {
   user: User;
+  isAdmin: boolean;
   userManager: UserManager;
   login: () => Promise<void>;
   logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+function hasAdminScope(user: User): boolean {
+  let tokenScope: unknown;
+  try {
+    const payload = user.access_token.split('.')[1];
+    if (payload) {
+      tokenScope = JSON.parse(atob(payload.replaceAll('-', '+').replaceAll('_', '/')))?.scope;
+    }
+  } catch {
+    tokenScope = undefined;
+  }
+  const scope = tokenScope ?? user.profile.scope ?? user.scope;
+  return Array.isArray(scope)
+    ? scope.includes('tcs.admin')
+    : typeof scope === 'string' && scope.split(/\s+/).includes('tcs.admin');
+}
 
 function returnPath(user: User): string {
   const state = user.state as { returnTo?: unknown } | undefined;
@@ -28,7 +45,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       post_logout_redirect_uri: `${window.location.origin}/`,
       silent_redirect_uri: `${window.location.origin}/auth/silent-renew`,
       response_type: 'code',
-      scope: 'openid profile tcs.read',
+      scope: 'openid profile tcs.read tcs.admin',
       automaticSilentRenew: true,
       userStore: new WebStorageStateStore({ store: window.sessionStorage }),
     };
@@ -147,7 +164,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <AuthContext.Provider value={{ user, userManager, login, logout }}>
+    <AuthContext.Provider value={{ user, isAdmin: hasAdminScope(user), userManager, login, logout }}>
       {children}
     </AuthContext.Provider>
   );

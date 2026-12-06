@@ -9,7 +9,7 @@ const userStorageKey = `oidc.user:${issuer}:${clientId}`;
 const richTrace = loginScenario.traces[1];
 const richTraceId = richTrace.traceId!;
 
-async function openApp(page: Page, path: string) {
+async function openApp(page: Page, path: string, scope = 'openid profile tcs.read') {
   await page.route('**/*', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -20,13 +20,13 @@ async function openApp(page: Page, path: string) {
     }
     await route.continue();
   });
-  await page.addInitScript(({ issuer: authority, clientId: id, storageKey }) => {
+  await page.addInitScript(({ issuer: authority, clientId: id, storageKey, scope: requestedScope }) => {
     if (window.sessionStorage.getItem(storageKey)) return;
     const now = Math.floor(Date.now() / 1000);
     window.sessionStorage.setItem(storageKey, JSON.stringify({
-      access_token: 'e2e-token',
+      access_token: requestedScope.includes('tcs.admin') ? 'admin-token' : 'reader-token',
       token_type: 'Bearer',
-      scope: 'openid profile tcs.read',
+      scope: requestedScope,
       expires_at: now + 3600,
       profile: {
         sub: 'e2e-user',
@@ -37,7 +37,7 @@ async function openApp(page: Page, path: string) {
         iat: now,
       },
     }));
-  }, { issuer, clientId, storageKey: userStorageKey });
+  }, { issuer, clientId, storageKey: userStorageKey, scope });
   await page.goto(path);
 }
 
@@ -52,7 +52,7 @@ async function useToken(page: Page, accessToken: string) {
 }
 
 test('journey A: attribute search → load more → trace → native drawer → deep-link reload', async ({ page }) => {
-  await openApp(page, '/');
+  await openApp(page, '/search');
   await expect(page.getByRole('heading', { name: 'Найдите цепочку вызовов' })).toBeVisible();
   await page.getByLabel('Ключ атрибута 1').fill(SESSION_KEY);
   await page.getByLabel('Значение 1').fill(loginScenario.session);
@@ -98,14 +98,14 @@ test('journey C: invalid input without lookup, then dedicated 403 and helpful 50
   page.on('request', (request) => {
     if (/\/api\/v2\/(spans|traces)\//.test(new URL(request.url()).pathname)) lookupRequests.push(request.url());
   });
-  await openApp(page, '/');
+  await openApp(page, '/search');
   await page.getByLabel('ID трейса или спана').fill('not-a-hex-id');
   await page.getByRole('button', { name: 'Открыть' }).click();
   await expect(page.getByText('Введите 32 hex-символа для трейса или 16 для спана')).toBeVisible();
   expect(lookupRequests).toEqual([]);
 
   await useToken(page, 'forbidden');
-  await page.goto('/');
+  await page.goto('/search');
   const forbidden = page.getByRole('alert', { name: 'Недостаточно прав' });
   await expect(forbidden).toHaveCount(2);
   await expect(page.getByRole('button', { name: 'Войти под другой учётной записью' })).toHaveCount(2);
@@ -122,7 +122,7 @@ test('journey C: invalid input without lookup, then dedicated 403 and helpful 50
 
 
 test('review: placeholder contrast is measured above 4.5:1', async ({ page }) => {
-  await openApp(page, '/');
+  await openApp(page, '/search');
   const input = page.getByLabel('ID трейса или спана');
   await expect(input).toBeVisible();
   const color = await input.evaluate((element) => getComputedStyle(element, '::placeholder').color);
@@ -189,4 +189,41 @@ test('review: manual scroll evicts remembered row but Tab re-enters a visible tr
   expect(await page.getByRole('treeitem').count()).toBeLessThan(41);
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('treeitem', { name: /child-14/ })).toBeFocused();
+});
+
+
+test('A7: admin сразу видит client_id статистику и создаёт generic widget без пересборки', async ({ page }) => {
+  await openApp(page, '/', 'openid profile tcs.read tcs.admin');
+  await expect(page.getByRole('heading', { name: 'Статистика по client_id' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'bookstore', exact: true })).toBeVisible();
+
+  await page.getByRole('link', { name: 'Настройки' }).click();
+  await page.getByRole('button', { name: 'Новый виджет' }).click();
+  await page.getByLabel('Название виджета').fill('Браузерный generic widget');
+  await page.getByLabel('Ключ группировки').fill('client_id');
+  await page.getByRole('button', { name: 'Создать виджет' }).click();
+  await expect(page.getByRole('heading', { name: 'Браузерный generic widget' })).toBeVisible();
+
+  await page.getByRole('link', { name: 'Аналитика' }).click();
+  await expect(page.getByRole('heading', { name: 'Браузерный generic widget' })).toBeVisible();
+  await expect(page.locator('.analytics-card').filter({ hasText: 'Браузерный generic widget' })).toContainText('bookstore-web');
+});
+
+test('A7: reader получает явный settings denial, а прямая mutation возвращает 403', async ({ page }) => {
+  await openApp(page, '/settings');
+  await expect(page.getByRole('heading', { name: 'Недостаточно прав' })).toBeVisible();
+  await expect(page.getByText(/нет области tcs.admin/)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Настройки' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Новый виджет' })).toHaveCount(0);
+
+  const result = await page.evaluate(async () => {
+    const response = await fetch('/api/v2/analytics/widgets', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer reader-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Запрещено', metricType: 'TRACES', position: 0, enabled: true, criteria: [] }),
+    });
+    return { status: response.status, body: await response.json() as { code?: string } };
+  });
+  expect(result.status).toBe(403);
+  expect(result.body.code).toBe('ACCESS_DENIED');
 });

@@ -11,6 +11,7 @@ import {
 } from './fixtures';
 import type { LoginScenario } from './fixtures';
 import { decodeTraceCursor, encodeTraceCursor } from './cursor';
+import { analyticsHandlers } from './analytics';
 
 const RETENTION_START = Date.parse('2026-11-28T08:10:00Z');
 
@@ -40,6 +41,7 @@ export function createHandlers(scenario: LoginScenario = loginScenario) {
   const traceById = new Map([...scenario.traces, largeTraceFixture].map((trace) => [trace.traceId, trace]));
 
   return [
+    ...analyticsHandlers,
     http.get('*/api/v2/traces', ({ request }) => {
       const overridden = errorOverride(request);
       if (overridden) return overridden;

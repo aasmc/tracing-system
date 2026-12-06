@@ -32,6 +32,29 @@ export function toIsoUtc(value: string): string | undefined {
   return new Date(`${withSeconds}Z`).toISOString();
 }
 
+export function formatWindow(value: string): string {
+  const match = /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(value);
+  if (!match) return value;
+  const [, days, hours, minutes, seconds] = match;
+  const parts: string[] = [];
+  const add = (raw: string | undefined, forms: [string, string, string]) => {
+    const count = Number(raw ?? 0);
+    if (!count) return;
+    const mod100 = count % 100;
+    const form = mod100 >= 11 && mod100 <= 14 ? forms[2] : count % 10 === 1 ? forms[0] : count % 10 >= 2 && count % 10 <= 4 ? forms[1] : forms[2];
+    parts.push(`${count} ${form}`);
+  };
+  add(days, ['день', 'дня', 'дней']);
+  add(hours, ['час', 'часа', 'часов']);
+  add(minutes, ['минута', 'минуты', 'минут']);
+  add(seconds, ['секунда', 'секунды', 'секунд']);
+  return parts.join(' ') || value;
+}
+
+export function toDateTimeLocal(value: string | undefined): string {
+  return value ? value.slice(0, 19) : '';
+}
+
 export function formatAttributeValue(value: unknown): string {
   if (value === null) return 'null';
   if (typeof value === 'string') return value;

@@ -14,7 +14,7 @@ export function renderApp(path = '/') {
 }
 
 export async function renderSearchApp() {
-  const result = renderApp('/');
+  const result = renderApp('/search');
   await screen.findByRole('heading', { name: 'Найдите цепочку вызовов' });
   return result;
 }

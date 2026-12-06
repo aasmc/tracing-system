@@ -13,7 +13,8 @@ const origin = 'http://127.0.0.1:5174';
 const traceId = '0000002a000000000000000000000002';
 const session = 'as-777-42';
 const screens = [
-  { name: 'search', path: '/', readiness: 'populatedSearch' },
+  { name: 'analytics', path: '/?window=PT1H', readiness: 'analyticsCards' },
+  { name: 'search', path: '/search', readiness: 'populatedSearch' },
   { name: 'trace-drawer', path: `/traces/${traceId}?span=00f067aa0ba902b7`, readiness: 'openDialog' },
   { name: 'operation', path: `/operations/idp.login?key=idp.auth_session_id&value=${session}`, readiness: 'operationBars' },
 ];
@@ -42,7 +43,10 @@ async function assertScreenReadiness(page, screen) {
     throw new Error(`${screen.name}: authentication/config/not-found screen is not an audit target`);
   }
 
-  if (screen.readiness === 'populatedSearch') {
+  if (screen.readiness === 'analyticsCards') {
+    await page.waitForFunction(() => document.querySelectorAll('.analytics-card').length === 3 &&
+      document.body.textContent?.includes('Статистика по client_id'));
+  } else if (screen.readiness === 'populatedSearch') {
     await page.waitForFunction(() => document.querySelectorAll('.trace-table tbody tr').length === 2);
   } else if (screen.readiness === 'openDialog') {
     await page.waitForFunction(() => {

@@ -15,6 +15,16 @@ export type TraceSearchPage = components['schemas']['TraceSearchPage'];
 export type BusinessOperationView = components['schemas']['BusinessOperationView'];
 export type BusinessOperationDefinitionView = components['schemas']['BusinessOperationDefinitionView'];
 export type ProblemDetail = components['schemas']['ProblemDetail'];
+export type AnalyticsOptionsResponse = components['schemas']['AnalyticsOptionsResponse'];
+export type AnalyticsResponse = components['schemas']['AnalyticsResponse'];
+export type AnalyticsWidgetResult = components['schemas']['AnalyticsWidgetResult'];
+export type AnalyticsWidgetResponse = components['schemas']['AnalyticsWidgetResponse'];
+export type AnalyticsWidgetCreateRequest = components['schemas']['AnalyticsWidgetCreateRequest'];
+export type AnalyticsWidgetUpdateRequest = components['schemas']['AnalyticsWidgetUpdateRequest'];
+export type ImportantRuleResponse = components['schemas']['ImportantRuleResponse'];
+export type ImportantRuleCreateRequest = components['schemas']['ImportantRuleCreateRequest'];
+export type ImportantRuleUpdateRequest = components['schemas']['ImportantRuleUpdateRequest'];
+export type ApiAttributeCriterion = components['schemas']['AttributeCriterion'];
 
 export interface AttributeCriterion {
   key: string;
@@ -64,6 +74,12 @@ async function unwrap<T>(result: ApiResult<T>): Promise<T> {
   return result.data;
 }
 
+function unwrapNoContent(result: ApiResult<never>): void {
+  if (!result.response.ok) {
+    throw new ApiError(result.response.status, asProblem(result.error));
+  }
+}
+
 export function serializeSearchQuery(query: SearchQuery | undefined, criteria: readonly AttributeCriterion[]): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query ?? {})) {
@@ -106,6 +122,45 @@ export function createQueryApi(config: RuntimeConfig, getAccessToken: () => Prom
     async operation(definition: string, key: string, value: string): Promise<BusinessOperationView> {
       return unwrap(await client.GET('/api/v2/business-operations/{definition}', {
         params: { path: { definition }, query: { key, value } },
+      }));
+    },
+    async analyticsOptions(): Promise<AnalyticsOptionsResponse> {
+      return unwrap(await client.GET('/api/v2/analytics/options'));
+    },
+    async analytics(window: string): Promise<AnalyticsResponse> {
+      return unwrap(await client.GET('/api/v2/analytics', { params: { query: { window } } }));
+    },
+    async widgets(): Promise<AnalyticsWidgetResponse[]> {
+      return unwrap(await client.GET('/api/v2/analytics/widgets'));
+    },
+    async createWidget(body: AnalyticsWidgetCreateRequest): Promise<AnalyticsWidgetResponse> {
+      return unwrap(await client.POST('/api/v2/analytics/widgets', { body }));
+    },
+    async updateWidget(id: string, body: AnalyticsWidgetUpdateRequest): Promise<AnalyticsWidgetResponse> {
+      return unwrap(await client.PUT('/api/v2/analytics/widgets/{id}', { params: { path: { id } }, body }));
+    },
+    async deleteWidget(id: string, version: number): Promise<void> {
+      unwrapNoContent(await client.DELETE('/api/v2/analytics/widgets/{id}', {
+        params: { path: { id }, query: { version } },
+      }));
+    },
+    async importantRules(): Promise<ImportantRuleResponse[]> {
+      return unwrap(await client.GET('/api/v2/important-rules'));
+    },
+    async createImportantRule(body: ImportantRuleCreateRequest): Promise<ImportantRuleResponse> {
+      return unwrap(await client.POST('/api/v2/important-rules', { body }));
+    },
+    async updateImportantRule(id: string, body: ImportantRuleUpdateRequest): Promise<ImportantRuleResponse> {
+      return unwrap(await client.PUT('/api/v2/important-rules/{id}', { params: { path: { id } }, body }));
+    },
+    async deleteImportantRule(id: string, version: number): Promise<void> {
+      unwrapNoContent(await client.DELETE('/api/v2/important-rules/{id}', {
+        params: { path: { id }, query: { version } },
+      }));
+    },
+    async attributeValues(key: string, prefix = ''): Promise<string[]> {
+      return unwrap(await client.GET('/api/v2/analytics/attribute-values', {
+        params: { query: { key, prefix, limit: 20 } },
       }));
     },
     async search(request: SearchRequest): Promise<SearchResult> {

@@ -105,7 +105,7 @@ describe('U-06 — OIDC и ошибки доступа', () => {
 
   it('одновременные ошибки keys/definitions имеют уникальные IDs и оба доступны по имени', async () => {
     oidcController.currentUser = fakeUser('forbidden');
-    renderApp('/');
+    renderApp('/search');
 
     await screen.findAllByRole('alert', { name: 'Недостаточно прав' });
     await waitFor(() => expect(screen.getAllByRole('alert', { name: 'Недостаточно прав' })).toHaveLength(2));

@@ -2,7 +2,7 @@ import { Link, NavLink, Outlet } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
 
 export function AppLayout() {
-  const { user, logout } = useAuth();
+  const { user, isAdmin, logout } = useAuth();
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main-content">К основному содержимому</a>
@@ -12,7 +12,9 @@ export function AppLayout() {
           <span><strong>TCS</strong><small>Trace Collector System</small></span>
         </Link>
         <nav aria-label="Основная навигация">
-          <NavLink to="/" end>Поиск</NavLink>
+          <NavLink to="/" end>Аналитика</NavLink>
+          <NavLink to="/search">Поиск</NavLink>
+          {isAdmin && <NavLink to="/settings">Настройки</NavLink>}
         </nav>
         <div className="account">
           <span title={user.profile.sub}>{user.profile.preferred_username ?? user.profile.sub}</span>
