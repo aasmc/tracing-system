@@ -359,3 +359,27 @@ input:hover, select:hover { border-color: var(--blue); }
   .settings-form-grid { grid-template-columns: 1fr; }
   .settings-item-summary { flex-direction: column; }
 }
+
+
+.badge-important { color: #075985; background: #e0f2fe; border: 1px solid #7dd3fc; }
+.important-metadata { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; grid-column: 1 / -1; color: #075985; background: #f0f9ff; border-color: #7dd3fc; }
+.important-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.important-stats article { padding: 20px; background: white; border: 1px solid var(--border); border-radius: 10px; }
+.important-stats article.has-error { border-left: 4px solid var(--danger); }
+.important-stats span, .important-stats strong { display: block; }
+.important-stats span { color: var(--muted); font-size: 12px; }
+.important-stats strong { margin-top: 8px; color: var(--navy); font-size: 30px; }
+.important-tabs { display: flex; gap: 4px; border-bottom: 2px solid var(--border); }
+.important-tabs [role="tab"] { padding: 12px 22px; color: var(--blue-dark); background: transparent; border: 0; border-bottom: 3px solid transparent; font-weight: 700; }
+.important-tabs [aria-selected="true"] { color: var(--navy); background: #e6f0f7; border-bottom-color: var(--blue); }
+.important-filters { display: grid; grid-template-columns: minmax(170px, 1fr) minmax(200px, 1fr) auto; gap: 16px; align-items: end; }
+.important-table { width: 100%; min-width: 980px; border-collapse: collapse; font-size: 12px; }
+.important-table th { padding: 10px; color: var(--muted); background: #f7f9fc; text-align: left; font-size: 10px; text-transform: uppercase; }
+.important-table td { padding: 13px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.important-table .badge { margin-top: 6px; }
+
+@media (max-width: 700px) {
+  .important-stats { grid-template-columns: 1fr; }
+  .important-filters { grid-template-columns: 1fr; }
+  .important-tabs [role="tab"] { flex: 1; padding: 12px; }
+}

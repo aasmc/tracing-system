@@ -101,6 +101,7 @@ class BusinessOperationServiceIT {
         assertThat(view.start()).isEqualTo(DAY);
         assertThat(view.end()).isEqualTo(DAY.plusSeconds(41));
         assertThat(view.hasErrors()).isTrue();
+        assertThat(view.important()).isFalse();
         assertThat(view.truncated()).isFalse();
         assertThat(view.traces())
                 .extracting(trace -> trace.summary().traceId())
@@ -214,6 +215,7 @@ class BusinessOperationServiceIT {
         assertThat(view.end()).isNull();
         assertThat(view.hasErrors()).isFalse();
         assertThat(view.truncated()).isFalse();
+        assertThat(view.important()).isFalse();
     }
 
     @Test

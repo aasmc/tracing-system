@@ -14,6 +14,7 @@ export function AppLayout() {
         <nav aria-label="Основная навигация">
           <NavLink to="/" end>Аналитика</NavLink>
           <NavLink to="/search">Поиск</NavLink>
+          <NavLink to="/important">Важное</NavLink>
           {isAdmin && <NavLink to="/settings">Настройки</NavLink>}
         </nav>
         <div className="account">

@@ -12,6 +12,7 @@ import {
 import type { LoginScenario } from './fixtures';
 import { decodeTraceCursor, encodeTraceCursor } from './cursor';
 import { analyticsHandlers } from './analytics';
+import { importantHandlers, importantTraceFixture, successfulImportantTraceFixture } from './important';
 
 const RETENTION_START = Date.parse('2026-11-28T08:10:00Z');
 
@@ -38,10 +39,16 @@ function isSpanId(value: string): boolean {
 }
 
 export function createHandlers(scenario: LoginScenario = loginScenario) {
-  const traceById = new Map([...scenario.traces, largeTraceFixture].map((trace) => [trace.traceId, trace]));
+  const traceById = new Map([
+    ...scenario.traces,
+    largeTraceFixture,
+    importantTraceFixture,
+    successfulImportantTraceFixture,
+  ].map((trace) => [trace.traceId, trace]));
 
   return [
     ...analyticsHandlers,
+    ...importantHandlers,
     http.get('*/api/v2/traces', ({ request }) => {
       const overridden = errorOverride(request);
       if (overridden) return overridden;
@@ -150,9 +157,17 @@ export function createHandlers(scenario: LoginScenario = loginScenario) {
       const matches = scenario.operation.primaryValues?.includes(value) || scenario.operation.traces?.some((trace) =>
         trace.linkingValues?.some((item) => item.key === key && item.value === value),
       );
+      if (value === 'ordinary-operation' || value === 'partial-ordinary' || value === 'important-nonpartial') {
+        return HttpResponse.json({
+          ...scenario.operation,
+          primaryValues: [value],
+          important: value === 'important-nonpartial',
+          partial: value !== 'important-nonpartial' && value !== 'ordinary-operation',
+        });
+      }
       return HttpResponse.json(matches
-        ? scenario.operation
-        : { ...emptyOperationFixture, primaryValues: [value] });
+        ? { ...scenario.operation, important: value === loginScenario.session, partial: value === loginScenario.session }
+        : { ...emptyOperationFixture, important: false, primaryValues: [value] });
     }),
   ];
 }

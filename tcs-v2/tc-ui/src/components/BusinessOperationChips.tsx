@@ -22,6 +22,7 @@ export function BusinessOperationChips({ operations }: { operations: BusinessOpe
             >
               <strong>{operation.definition}</strong>
               <span>{primary} · {operation.traces?.length ?? 0} трейсов</span>
+              {operation.important && <span className="badge badge-important">Важный</span>}
               {operation.hasErrors && <span className="error-dot" title="Есть ошибки" aria-label="Есть ошибки" />}
             </Link>
           );

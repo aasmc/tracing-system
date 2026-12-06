@@ -22,6 +22,13 @@ export function TraceHeader({ trace }: { trace: TraceView }) {
       {trace.truncated && (
         <div className="notice notice-warning" role="status">Трейс обрезан по лимиту числа спанов. Показаны самые ранние фрагменты.</div>
       )}
+      {summary?.important && (
+        <div className="notice important-metadata" role="status">
+          <span className="badge badge-important">Важный</span>
+          {summary.matchedRules?.map((rule) => <span className="tag" key={rule.ruleId}>{rule.ruleName}</span>)}
+          <span>Хранится до: {formatInstant(summary.expiresAt)}</span>
+        </div>
+      )}
       <div className="service-list" aria-label="Сервисы трейса">
         {summary?.serviceNames?.map((service) => <span className="tag" key={service}>{service}</span>)}
       </div>

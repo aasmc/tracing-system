@@ -227,6 +227,7 @@ class OpenApiIT {
         assertNotNullable(schemas, "SpanView", "resource");
         assertNotNullable(schemas, "BusinessOperationView", "definition");
         assertNotNullable(schemas, "BusinessOperationView", "partial");
+        assertNotNullable(schemas, "BusinessOperationView", "important");
         assertNotNullable(schemas, "BusinessOperationDefinitionView", "description");
         assertNotNullable(schemas, "AnalyticsResponse", "dataAsOf");
         assertNotNullable(schemas, "ImportantOperationView", "partial");

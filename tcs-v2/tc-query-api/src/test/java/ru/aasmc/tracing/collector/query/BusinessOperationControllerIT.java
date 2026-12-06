@@ -118,6 +118,7 @@ class BusinessOperationControllerIT {
         assertThat(view.get("primaryValues").get(0).asString()).isEqualTo(login.session());
         assertThat(view.get("truncated").asBoolean()).isFalse();
         assertThat(view.get("hasErrors").asBoolean()).isTrue();
+        assertThat(view.get("important").asBoolean()).isFalse();
         JsonNode traces = view.get("traces");
         assertThat(traces.size()).isEqualTo(3);
         assertThat(traces.get(0).get("summary").get("traceId").asString())
@@ -157,6 +158,7 @@ class BusinessOperationControllerIT {
         assertThat(view.get("traces").size()).isZero();
         assertThat(view.get("start").isNull()).isTrue();
         assertThat(view.get("end").isNull()).isTrue();
+        assertThat(view.get("important").asBoolean()).isFalse();
     }
 
     @Test

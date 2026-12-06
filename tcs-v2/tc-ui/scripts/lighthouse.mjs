@@ -17,6 +17,8 @@ const screens = [
   { name: 'search', path: '/search', readiness: 'populatedSearch' },
   { name: 'trace-drawer', path: `/traces/${traceId}?span=00f067aa0ba902b7`, readiness: 'openDialog' },
   { name: 'operation', path: `/operations/idp.login?key=idp.auth_session_id&value=${session}`, readiness: 'operationBars' },
+  { name: 'important-traces', path: '/important?window=PT24H', readiness: 'importantTraces' },
+  { name: 'important-operations', path: '/important?tab=operations&window=PT24H', readiness: 'importantOperations' },
 ];
 
 async function waitForServer() {
@@ -58,6 +60,12 @@ async function assertScreenReadiness(page, screen) {
   } else if (screen.readiness === 'operationBars') {
     await page.waitForFunction(() => document.querySelectorAll('.timeline-bar').length === 3 &&
       [...document.querySelectorAll('h1')].some((heading) => heading.textContent === 'idp.login'));
+  } else if (screen.readiness === 'importantTraces') {
+    await page.waitForFunction(() => document.querySelectorAll('.important-table tbody tr').length === 2 &&
+      document.querySelector('.important-stats')?.textContent?.includes('Доля ошибок'));
+  } else if (screen.readiness === 'importantOperations') {
+    await page.waitForFunction(() => document.querySelectorAll('.important-table tbody tr').length === 2 &&
+      document.body.textContent?.includes('Частичная'));
   } else {
     throw new Error(`${screen.name}: unknown readiness contract`);
   }

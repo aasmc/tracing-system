@@ -227,3 +227,47 @@ test('A7: reader получает явный settings denial, а прямая mu
   expect(result.status).toBe(403);
   expect(result.body.code).toBe('ACCESS_DENIED');
 });
+
+
+test('A8: ошибка важного трейса заметна, errorsOnly фильтрует, waterfall показывает expiry', async ({ page }) => {
+  await openApp(page, '/important');
+  await expect(page.getByRole('heading', { name: 'Важные трейсы и операции' })).toBeVisible();
+  await expect(page.locator('.important-stats')).toContainText(/50\s*%/);
+  await expect(page.getByText('Ошибок: 1')).toBeVisible();
+  await expect(page.getByText('Ошибок: 0')).toBeVisible();
+
+  await page.getByLabel('Только ошибки').click();
+  await expect(page.getByLabel('Только ошибки')).toBeChecked();
+  await expect(page.getByRole('link', { name: 'POST /login', exact: true })).toHaveCount(0);
+  await page.getByRole('link', { name: 'POST /login/otp' }).click();
+  await expect(page.getByRole('tree', { name: 'Спаны трейса' })).toBeVisible();
+  await expect(page.getByText('Важный', { exact: true })).toBeVisible();
+  await expect(page.getByText('Ошибки авторизации', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Хранится до:/)).toBeVisible();
+});
+
+test('A8: важная операция открывает timeline с important/partial metadata', async ({ page }) => {
+  await openApp(page, '/important?tab=operations');
+  await expect(page.getByRole('tab', { name: 'Операции' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByText('Частичная', { exact: true })).toBeVisible();
+  await expect(page.getByText('Ошибочных трейсов: 1')).toBeVisible();
+  await page.getByRole('row').filter({ hasText: loginScenario.session }).getByRole('link', { name: 'idp.login' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Ход операции' })).toBeVisible();
+  await expect(page.locator('.timeline-bar')).toHaveCount(3);
+  await expect(page.getByText('Важный', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Часть обычных трейсов уже недоступна/)).toBeVisible();
+  await expect(page.getByText('Частичная', { exact: true })).toBeVisible();
+});
+
+
+test('A8 review: spoofed ordinary не получает Важный, copied important non-partial сохраняет badge', async ({ page }) => {
+  await openApp(page, '/operations/idp.login?key=idp.auth_session_id&value=ordinary-operation&important=true');
+  await expect(page.getByRole('heading', { name: 'idp.login', level: 1 })).toBeVisible();
+  await expect(page.getByText('Важный', { exact: true })).toHaveCount(0);
+
+  await page.goto('/operations/idp.login?key=idp.auth_session_id&value=important-nonpartial');
+  await expect(page.getByRole('heading', { name: 'idp.login', level: 1 })).toBeVisible();
+  await expect(page.getByText('Важный', { exact: true })).toBeVisible();
+  await expect(page.getByText('Частичная', { exact: true })).toHaveCount(0);
+});

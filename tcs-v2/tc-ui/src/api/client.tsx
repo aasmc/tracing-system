@@ -25,6 +25,9 @@ export type ImportantRuleResponse = components['schemas']['ImportantRuleResponse
 export type ImportantRuleCreateRequest = components['schemas']['ImportantRuleCreateRequest'];
 export type ImportantRuleUpdateRequest = components['schemas']['ImportantRuleUpdateRequest'];
 export type ApiAttributeCriterion = components['schemas']['AttributeCriterion'];
+export type ImportantTraceStatsResponse = components['schemas']['ImportantTraceStatsResponse'];
+export type ImportantOperationView = components['schemas']['ImportantOperationView'];
+export type ImportantOperationPage = components['schemas']['ImportantOperationPage'];
 
 export interface AttributeCriterion {
   key: string;
@@ -42,6 +45,20 @@ export interface SearchRequest {
 export interface SearchResult {
   page: TraceSearchPage;
   warnings: string[];
+}
+
+export interface ImportantTraceRequest extends SearchRequest {
+  ruleId?: string;
+  errorsOnly?: boolean;
+}
+
+export interface ImportantOperationRequest {
+  definition?: string;
+  errorsOnly?: boolean;
+  from?: string;
+  to?: string;
+  limit?: number;
+  cursor?: string;
 }
 
 type SearchQuery = NonNullable<paths['/api/v2/traces']['get']['parameters']['query']>;
@@ -162,6 +179,26 @@ export function createQueryApi(config: RuntimeConfig, getAccessToken: () => Prom
       return unwrap(await client.GET('/api/v2/analytics/attribute-values', {
         params: { query: { key, prefix, limit: 20 } },
       }));
+    },
+    async importantStats(request: { window: string; ruleId?: string; errorsOnly?: boolean }): Promise<ImportantTraceStatsResponse> {
+      return unwrap(await client.GET('/api/v2/important-traces/stats', { params: { query: request } }));
+    },
+    async importantTraces(request: ImportantTraceRequest): Promise<TraceSearchPage> {
+      const query = {
+        from: request.from,
+        to: request.to,
+        limit: request.limit,
+        cursor: request.cursor,
+        ruleId: request.ruleId,
+        errorsOnly: request.errorsOnly,
+      };
+      return unwrap(await client.GET('/api/v2/important-traces', {
+        params: { query },
+        querySerializer: (fixedQuery) => serializeSearchQuery(fixedQuery, request.criteria),
+      }));
+    },
+    async importantOperations(request: ImportantOperationRequest): Promise<ImportantOperationPage> {
+      return unwrap(await client.GET('/api/v2/important-operations', { params: { query: request } }));
     },
     async search(request: SearchRequest): Promise<SearchResult> {
       const query: SearchQuery = {

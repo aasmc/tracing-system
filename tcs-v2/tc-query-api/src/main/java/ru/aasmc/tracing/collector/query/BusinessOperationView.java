@@ -21,6 +21,7 @@ import org.jspecify.annotations.Nullable;
  *     обычно это значит, что одно из значений разделяют слишком многие трейсы и ключ стоит пересмотреть
  * @param traces трейсы операции по времени начала, неизменяемая копия
  * @param partial часть сохранённых members уже недоступна после ordinary expiry и пропущена в traces
+ * @param important хотя бы один доступный member является unexpired important trace; не выводится из partial
  * @param dataAsOf момент checkpoint проекции или {@code null}, если определение ещё не обрабатывалось
  */
 public record BusinessOperationView(
@@ -32,6 +33,7 @@ public record BusinessOperationView(
         boolean truncated,
         List<OperationTraceView> traces,
         boolean partial,
+        boolean important,
         @Nullable Instant dataAsOf) {
 
     public BusinessOperationView {

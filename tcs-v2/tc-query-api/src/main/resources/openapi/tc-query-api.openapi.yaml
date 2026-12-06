@@ -1166,6 +1166,8 @@ components:
             $ref: "#/components/schemas/OperationTraceView"
         partial:
           type: boolean
+        important:
+          type: boolean
         dataAsOf:
           type:
           - string

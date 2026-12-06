@@ -132,6 +132,7 @@ class BusinessOperationServiceImpl implements BusinessOperationService {
                 operation.truncated(),
                 traces,
                 found.size() < operation.memberIds().size(),
+                !important.isEmpty(),
                 dataAsOf);
     }
 
@@ -155,7 +156,8 @@ class BusinessOperationServiceImpl implements BusinessOperationService {
     }
 
     private static BusinessOperationView empty(String definition, @Nullable Instant dataAsOf) {
-        return new BusinessOperationView(definition, List.of(), null, null, false, false, List.of(), false, dataAsOf);
+        return new BusinessOperationView(
+                definition, List.of(), null, null, false, false, List.of(), false, false, dataAsOf);
     }
 
     private Instant dataAsOf(String definition) {

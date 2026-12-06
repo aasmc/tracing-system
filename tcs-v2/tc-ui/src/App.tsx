@@ -7,6 +7,7 @@ import { AppLayout } from './components/AppLayout';
 import { RuntimeConfigProvider } from './config/runtime';
 import type { RuntimeConfig } from './config/runtime';
 import { AnalyticsPage } from './pages/AnalyticsPage';
+import { ImportantPage } from './pages/ImportantPage';
 import { OperationPage } from './pages/OperationPage';
 import { SearchPage } from './pages/SearchPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -34,6 +35,7 @@ export function App({ config }: { config: RuntimeConfig }) {
                   <Route index element={<AnalyticsPage />} />
                   <Route path="search" element={<SearchPage />} />
                   <Route path="settings" element={<SettingsPage />} />
+                  <Route path="important" element={<ImportantPage />} />
                   <Route path="traces/:traceId" element={<TracePage />} />
                   <Route path="operations/:definition" element={<OperationPage />} />
                   <Route path="*" element={<NotFound />} />
