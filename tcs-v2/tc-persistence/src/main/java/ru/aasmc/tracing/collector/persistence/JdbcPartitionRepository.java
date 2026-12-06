@@ -45,11 +45,16 @@ public class JdbcPartitionRepository implements PartitionRepository {
 
     @Override
     public boolean tryLock() {
+        return tryLock(LOCK_KEY);
+    }
+
+    @Override
+    public boolean tryLock(long lockKey) {
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException(
                     "tryLock must run inside a transaction: the advisory lock is transaction-scoped");
         }
-        return Boolean.TRUE.equals(jdbc.queryForObject(TRY_LOCK, Map.of("key", LOCK_KEY), Boolean.class));
+        return Boolean.TRUE.equals(jdbc.queryForObject(TRY_LOCK, Map.of("key", lockKey), Boolean.class));
     }
 
     @Override

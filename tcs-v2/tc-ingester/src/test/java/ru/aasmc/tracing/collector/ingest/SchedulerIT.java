@@ -114,6 +114,14 @@ class SchedulerIT {
                     assertThat(entry.currentUser()).isEqualTo("tc_ingester");
                     assertThat(entry.currentRole()).isEqualTo("tc_ingester");
                 });
+        // обслуживание партиций и важных трейсов работают на разных потоках пула: долгий backfill
+        // важных трейсов не задерживает тики партиций на общем однопоточном планировщике
+        assertThat(roleProbe.entries().stream()
+                        .map(AsyncRoleProbe.Entry::thread)
+                        .filter(name -> name.startsWith("scheduling-"))
+                        .distinct())
+                .as("обслуживание партиций и важных трейсов на разных потоках планировщика")
+                .hasSizeGreaterThanOrEqualTo(2);
     }
 
     private double droppedCount(String table) {

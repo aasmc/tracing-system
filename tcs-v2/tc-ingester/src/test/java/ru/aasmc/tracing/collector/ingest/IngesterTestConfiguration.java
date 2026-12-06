@@ -89,6 +89,12 @@ class IngesterTestConfiguration {
             }
 
             @Override
+            public boolean tryLock(long lockKey) {
+                probe.recordCurrent(jdbc);
+                return delegate.tryLock(lockKey);
+            }
+
+            @Override
             public int ensure(Instant from, Instant until, Duration width) {
                 return delegate.ensure(from, until, width);
             }
