@@ -312,13 +312,13 @@
 
 **Файлы:** `tc-persistence`, `tc-query-api`, OpenAPI.
 
-- [ ] Реализовать `COUNT(DISTINCT trace_id)` по CTE совпавших критериев и отдельный подсчёт ошибок.
-- [ ] Реализовать count операций по проекции, фильтр по member attributes и группировку с limit 20.
-- [ ] Добавить dashboard aggregation endpoint, attribute-values, important stats/traces/operations.
-- [ ] Задать разумный statement timeout и не возвращать неограниченные группы/страницы.
-- [ ] Repository IT: несколько спанов одного трейса, AND-критерии, ошибки, group truncation, границы времени и keyset.
-- [ ] Controller IT: скалярные/групповые ответы, definition filter, warnings, 400/403/404/503; окна 1 минута и ровно `max-window` принимаются, `max-window + 1s` получает `ANALYTICS_WINDOW_TOO_LARGE`.
-- [ ] Проверить планы запросов на реалистичном демонстрационном объёме и отсутствие обхода операций в request path.
+- [x] Реализовать `COUNT(DISTINCT trace_id)` по CTE совпавших критериев и отдельный подсчёт ошибок.
+- [x] Реализовать count операций по проекции, фильтр по member attributes и группировку с limit 20.
+- [x] Добавить dashboard aggregation endpoint, attribute-values, important stats/traces/operations.
+- [x] Задать разумный statement timeout и не возвращать неограниченные группы/страницы.
+- [x] Repository IT: несколько спанов одного трейса, AND-критерии, ошибки, group truncation, границы времени и keyset.
+- [x] Controller IT: скалярные/групповые ответы, definition filter, warnings, 400/403/404/503; окна 1 минута и ровно `max-window` принимаются, `max-window + 1s` получает `ANALYTICS_WINDOW_TOO_LARGE`.
+- [x] Проверить планы запросов на реалистичном демонстрационном объёме и отсутствие обхода операций в request path.
 
 ### Этап 7. Дашборд и настройки UI
 

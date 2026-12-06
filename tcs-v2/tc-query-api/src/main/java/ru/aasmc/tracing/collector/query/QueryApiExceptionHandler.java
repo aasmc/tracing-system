@@ -28,7 +28,8 @@ class QueryApiExceptionHandler {
                     INVALID_REQUEST_PARAMETER,
                     INVALID_SETTINGS_ID,
                     UNKNOWN_ATTRIBUTE_KEY,
-                    UNKNOWN_WIDGET_DEFINITION -> HttpStatus.BAD_REQUEST;
+                    UNKNOWN_WIDGET_DEFINITION,
+                    UNKNOWN_OPERATION_DEFINITION -> HttpStatus.BAD_REQUEST;
             case TRACE_NOT_FOUND, UNKNOWN_DEFINITION, WIDGET_NOT_FOUND, IMPORTANT_RULE_NOT_FOUND ->
                 HttpStatus.NOT_FOUND;
             case SETTINGS_VERSION_CONFLICT -> HttpStatus.CONFLICT;
@@ -52,7 +53,7 @@ class QueryApiExceptionHandler {
         return problem(
                 HttpStatus.SERVICE_UNAVAILABLE,
                 "QUERY_TIMEOUT",
-                exception.getMessage() + "; add another criterion or narrow the time range");
+                exception.getMessage() + "; add another criterion, remove grouping or narrow the time range");
     }
 
     private static ProblemDetail problem(HttpStatus status, String code, String detail) {

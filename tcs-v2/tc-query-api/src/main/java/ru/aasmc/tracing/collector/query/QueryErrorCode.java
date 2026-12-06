@@ -35,6 +35,9 @@ public enum QueryErrorCode {
     /** Определение операции, указанное в виджете, не настроено (HTTP 400). */
     UNKNOWN_WIDGET_DEFINITION,
 
+    /** Определение в фильтре важных операций не настроено (HTTP 400). */
+    UNKNOWN_OPERATION_DEFINITION,
+
     /** Виджет с таким идентификатором не найден (HTTP 404). */
     WIDGET_NOT_FOUND,
 

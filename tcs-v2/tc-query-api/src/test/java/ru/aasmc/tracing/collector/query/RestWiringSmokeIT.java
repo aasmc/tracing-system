@@ -119,6 +119,13 @@ class RestWiringSmokeIT {
                 exchange("/api/v2/traces/" + login.t3().toHex() + "/business-operations", reader);
         assertThat(traceOperations.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(traceOperations.getBody()).contains("idp.login");
+
+        assertThat(exchange("/api/v2/analytics", reader).getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(exchange("/api/v2/analytics/attribute-values?key=" + IdpScenario.SESSION_KEY + "&limit=1", reader)
+                        .getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+        assertThat(exchange("/api/v2/important-operations", reader).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
     }
 
     @Test

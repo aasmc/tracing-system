@@ -2,9 +2,11 @@ package ru.aasmc.tracing.collector.query;
 
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import ru.aasmc.tracing.collector.persistence.JdbcAnalyticsRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcAnalyticsWidgetRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcAttributeKeyRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcAttributeSearchRepository;
+import ru.aasmc.tracing.collector.persistence.JdbcImportantOperationRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcImportantRuleRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcImportantTraceAttributeLinks;
 import ru.aasmc.tracing.collector.persistence.JdbcImportantTraceMetadataRepository;
@@ -38,7 +40,9 @@ import ru.aasmc.tracing.collector.persistence.RoutingTraceSummaryRepository;
     JdbcImportantTraceSearchRepository.class,
     JdbcAttributeSearchRepository.class,
     JdbcAttributeKeyRepository.class,
+    JdbcAnalyticsRepository.class,
     JdbcAnalyticsWidgetRepository.class,
+    JdbcImportantOperationRepository.class,
     JdbcImportantRuleRepository.class,
     JdbcRuntimeSettingsRevisionRepository.class,
     JdbcTraceAttributeLinks.class,

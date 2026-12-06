@@ -114,6 +114,13 @@ class OpenApiConfiguration {
                     paths.get("/api/v2/important-traces/stats").getGet();
             problem(importantStats, "400");
             problem(importantStats, "503");
+
+            for (String path : List.of(
+                    "/api/v2/analytics", "/api/v2/analytics/attribute-values", "/api/v2/important-operations")) {
+                Operation operation = paths.get(path).getGet();
+                problem(operation, "400");
+                problem(operation, "503");
+            }
         };
     }
 

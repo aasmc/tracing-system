@@ -562,6 +562,64 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
+  /api/v2/important-operations:
+    get:
+      tags:
+      - important-operation-controller
+      operationId: search_2
+      parameters:
+      - name: definition
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: errorsOnly
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ImportantOperationPage"
+        "400":
+          description: Invalid parameters; the code property names the violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "503":
+          description: The query exceeded the statement timeout; add a criterion or
+            narrow the time range
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
   /api/v2/business-operations/{definition}:
     get:
       tags:
@@ -651,6 +709,37 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetail"
+  /api/v2/analytics:
+    get:
+      tags:
+      - analytics-controller
+      operationId: aggregate
+      parameters:
+      - name: window
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/AnalyticsResponse"
+        "400":
+          description: Invalid parameters; the code property names the violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "503":
+          description: The query exceeded the statement timeout; add a criterion or
+            narrow the time range
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
   /api/v2/analytics/options:
     get:
       tags:
@@ -663,6 +752,50 @@ paths:
             '*/*':
               schema:
                 $ref: "#/components/schemas/AnalyticsOptionsResponse"
+  /api/v2/analytics/attribute-values:
+    get:
+      tags:
+      - analytics-controller
+      operationId: attributeValues
+      parameters:
+      - name: key
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: prefix
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  type: string
+        "400":
+          description: Invalid parameters; the code property names the violation
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+        "503":
+          description: The query exceeded the statement timeout; add a criterion or
+            narrow the time range
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
 components:
   schemas:
     AttributeCriterion:
@@ -1109,6 +1242,49 @@ components:
         dataAsOf:
           type: string
           format: date-time
+    ImportantOperationPage:
+      type: object
+      properties:
+        operations:
+          type: array
+          items:
+            $ref: "#/components/schemas/ImportantOperationView"
+        nextCursor:
+          type:
+          - string
+          - "null"
+    ImportantOperationView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        definition:
+          type: string
+        primaryValues:
+          type: array
+          items:
+            type: string
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+        hasErrors:
+          type: boolean
+        errorTraceCount:
+          type: integer
+          format: int32
+        availableTraceCount:
+          type: integer
+          format: int32
+        important:
+          type: boolean
+        partial:
+          type: boolean
+        truncated:
+          type: boolean
     BusinessOperationDefinitionView:
       type: object
       properties:
@@ -1126,6 +1302,81 @@ components:
         key:
           type: string
         seenInWindow:
+          type: boolean
+    AnalyticsGroupView:
+      type: object
+      properties:
+        value:
+          type: string
+        count:
+          type: integer
+          format: int64
+        errorCount:
+          type: integer
+          format: int64
+    AnalyticsResponse:
+      type: object
+      properties:
+        window:
+          type: string
+        from:
+          type: string
+          format: date-time
+        to:
+          type: string
+          format: date-time
+        dataAsOf:
+          type: string
+          format: date-time
+        warnings:
+          type: array
+          items:
+            type: string
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnalyticsWidgetResult"
+    AnalyticsWidgetResult:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        metricType:
+          type: string
+          enum:
+          - TRACES
+          - OPERATIONS
+        definitionName:
+          type:
+          - string
+          - "null"
+        groupByKey:
+          type:
+          - string
+          - "null"
+        traceCount:
+          type:
+          - integer
+          - "null"
+          format: int64
+        operationCount:
+          type:
+          - integer
+          - "null"
+          format: int64
+        errorCount:
+          type:
+          - integer
+          - "null"
+          format: int64
+        groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnalyticsGroupView"
+        groupsTruncated:
           type: boolean
     AnalyticsOptionsResponse:
       type: object

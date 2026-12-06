@@ -43,6 +43,10 @@ class SettingsValidation {
         validateKeys(keys);
     }
 
+    void validateKey(String key) {
+        validateKeys(Set.of(key));
+    }
+
     private void validateKeys(Set<String> keys) {
         if (keys.isEmpty()) {
             return;
