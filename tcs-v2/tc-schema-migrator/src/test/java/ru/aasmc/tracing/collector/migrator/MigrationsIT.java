@@ -35,7 +35,8 @@ class MigrationsIT {
                         'analytics_widget', 'analytics_widget_criterion', 'important_rule',
                         'important_rule_criterion', 'important_trace', 'important_trace_rule_match',
                         'important_span', 'important_trace_attribute', 'important_resource', 'operation_instance',
-                        'operation_trace', 'operation_correlation', 'operation_projection_checkpoint')
+                        'operation_trace', 'operation_correlation', 'operation_projection_checkpoint',
+                        'operation_work_request')
                 """, Map.of(), String.class);
         assertThat(tables)
                 .containsExactlyInAnyOrder(
@@ -56,7 +57,8 @@ class MigrationsIT {
                         "operation_instance",
                         "operation_trace",
                         "operation_correlation",
-                        "operation_projection_checkpoint");
+                        "operation_projection_checkpoint",
+                        "operation_work_request");
 
         List<String> functions = jdbc.queryForList("""
                 SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace

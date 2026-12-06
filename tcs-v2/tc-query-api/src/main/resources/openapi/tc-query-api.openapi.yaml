@@ -1031,6 +1031,13 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/OperationTraceView"
+        partial:
+          type: boolean
+        dataAsOf:
+          type:
+          - string
+          - "null"
+          format: date-time
     LinkingValue:
       type: object
       properties:

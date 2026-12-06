@@ -20,6 +20,8 @@ import org.jspecify.annotations.Nullable;
  * @param truncated обход остановился по лимиту (числа трейсов или раундов), поэтому операция может быть больше;
  *     обычно это значит, что одно из значений разделяют слишком многие трейсы и ключ стоит пересмотреть
  * @param traces трейсы операции по времени начала, неизменяемая копия
+ * @param partial часть сохранённых members уже недоступна после ordinary expiry и пропущена в traces
+ * @param dataAsOf момент checkpoint проекции или {@code null}, если определение ещё не обрабатывалось
  */
 public record BusinessOperationView(
         String definition,
@@ -28,7 +30,9 @@ public record BusinessOperationView(
         @Nullable Instant end,
         boolean hasErrors,
         boolean truncated,
-        List<OperationTraceView> traces) {
+        List<OperationTraceView> traces,
+        boolean partial,
+        @Nullable Instant dataAsOf) {
 
     public BusinessOperationView {
         Objects.requireNonNull(definition, "definition");

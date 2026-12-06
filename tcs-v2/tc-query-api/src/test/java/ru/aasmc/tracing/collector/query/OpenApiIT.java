@@ -195,6 +195,7 @@ class OpenApiIT {
         assertNullable(schemas, "TraceSearchPage", "nextCursor");
         assertNullable(schemas, "BusinessOperationView", "start");
         assertNullable(schemas, "BusinessOperationView", "end");
+        assertNullable(schemas, "BusinessOperationView", "dataAsOf");
         assertNullable(schemas, "SpanView", "parentSpanId");
         assertNullable(schemas, "SpanView", "statusMessage");
         assertNullable(schemas, "LinkView", "traceState");
@@ -210,6 +211,7 @@ class OpenApiIT {
         assertNotNullable(schemas, "SpanView", "spanId");
         assertNotNullable(schemas, "SpanView", "resource");
         assertNotNullable(schemas, "BusinessOperationView", "definition");
+        assertNotNullable(schemas, "BusinessOperationView", "partial");
         assertNotNullable(schemas, "BusinessOperationDefinitionView", "description");
         assertNotNullable(schemas, "LinkView", "traceId");
 

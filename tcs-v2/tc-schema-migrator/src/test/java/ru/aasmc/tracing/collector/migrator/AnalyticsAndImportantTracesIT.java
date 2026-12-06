@@ -44,6 +44,7 @@ class AnalyticsAndImportantTracesIT {
         jdbc.update(
                 "DELETE FROM tc.operation_projection_checkpoint WHERE definition_name = :definition",
                 Map.of("definition", CHECKPOINT_DEFINITION));
+        jdbc.update("DELETE FROM tc.operation_work_request WHERE trace_id IN (:ids)", Map.of("ids", ids));
         jdbc.update("DELETE FROM tc.important_trace WHERE trace_id IN (:ids)", Map.of("ids", ids));
         jdbc.update("DELETE FROM tc.important_rule WHERE id IN (:ids)", Map.of("ids", ids));
         jdbc.update("DELETE FROM tc.analytics_widget WHERE id IN (:ids)", Map.of("ids", ids));
@@ -65,7 +66,8 @@ class AnalyticsAndImportantTracesIT {
                                     'analytics_widget_criterion', 'important_rule', 'important_rule_criterion',
                                     'important_trace', 'important_trace_rule_match', 'important_span',
                                     'important_trace_attribute', 'important_resource', 'operation_instance',
-                                    'operation_trace', 'operation_correlation', 'operation_projection_checkpoint')
+                                    'operation_trace', 'operation_correlation', 'operation_projection_checkpoint',
+                                    'operation_work_request')
                 GROUP BY c.relname
                 """, Map.of());
 
@@ -87,7 +89,8 @@ class AnalyticsAndImportantTracesIT {
                         entry("operation_instance", "id"),
                         entry("operation_trace", "operation_id,trace_id"),
                         entry("operation_correlation", "operation_id,key,value"),
-                        entry("operation_projection_checkpoint", "definition_name")));
+                        entry("operation_projection_checkpoint", "definition_name"),
+                        entry("operation_work_request", "trace_id")));
     }
 
     @Test
@@ -107,6 +110,24 @@ class AnalyticsAndImportantTracesIT {
                 .contains("operation_instance_definition_time_idx", "operation_instance_time_idx");
         assertThat(indexes("operation_trace")).contains("operation_trace_trace_idx");
         assertThat(indexes("operation_correlation")).contains("operation_correlation_lookup_idx");
+        assertThat(indexes("operation_work_request")).contains("operation_work_request_cleanup_idx");
+    }
+
+    @Test
+    @DisplayName("work request не допускает нулевую request_version или processed_version выше запроса")
+    void given_workRequest_when_versionsInvalid_then_constraintsRejectThem() {
+        assertThatThrownBy(() -> jdbc.update("""
+                        INSERT INTO tc.operation_work_request
+                            (trace_id, request_version, processed_version, last_requested_at)
+                        VALUES (:traceId, 0, NULL, :now)
+                        """, Map.of("traceId", TRACE_ID, "now", CREATED)))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update("""
+                        INSERT INTO tc.operation_work_request
+                            (trace_id, request_version, processed_version, last_requested_at)
+                        VALUES (:traceId, 1, 2, :now)
+                        """, Map.of("traceId", TRACE_ID, "now", CREATED)))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @Test

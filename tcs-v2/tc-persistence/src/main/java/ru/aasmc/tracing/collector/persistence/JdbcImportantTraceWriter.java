@@ -2,6 +2,7 @@ package ru.aasmc.tracing.collector.persistence;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -162,9 +163,11 @@ public class JdbcImportantTraceWriter implements ImportantTraceWriter {
     private static final UUID FIRST_TRACE_ID = new UUID(0L, 0L);
 
     private final NamedParameterJdbcTemplate jdbc;
+    private final OperationWorkRequestRepository workRequests;
 
-    public JdbcImportantTraceWriter(NamedParameterJdbcTemplate jdbc) {
+    public JdbcImportantTraceWriter(NamedParameterJdbcTemplate jdbc, OperationWorkRequestRepository workRequests) {
         this.jdbc = jdbc;
+        this.workRequests = workRequests;
     }
 
     @Override
@@ -198,6 +201,9 @@ public class JdbcImportantTraceWriter implements ImportantTraceWriter {
         int spansCopied = jdbc.update(SPAN_COPY, parameters);
         jdbc.update(ATTRIBUTE_COPY, parameters);
         jdbc.update(RESOURCE_COPY, parameters);
+        // classification/backfill публикует новую версию после записи registry: projector и cleanup увидят её после
+        // commit
+        workRequests.request(Arrays.asList(traceIds), now);
         return new ImportantCopyResult(traces.size(), spansCopied);
     }
 

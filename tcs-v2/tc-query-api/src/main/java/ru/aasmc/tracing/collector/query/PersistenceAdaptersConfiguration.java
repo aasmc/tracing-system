@@ -6,14 +6,18 @@ import ru.aasmc.tracing.collector.persistence.JdbcAnalyticsWidgetRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcAttributeKeyRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcAttributeSearchRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcImportantRuleRepository;
+import ru.aasmc.tracing.collector.persistence.JdbcImportantTraceAttributeLinks;
 import ru.aasmc.tracing.collector.persistence.JdbcImportantTraceMetadataRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcImportantTraceReader;
 import ru.aasmc.tracing.collector.persistence.JdbcImportantTraceSearchRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcImportantTraceSummaryRepository;
+import ru.aasmc.tracing.collector.persistence.JdbcOperationProjectionRepository;
+import ru.aasmc.tracing.collector.persistence.JdbcOperationWorkRequestRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcRuntimeSettingsRevisionRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcTraceAttributeLinks;
 import ru.aasmc.tracing.collector.persistence.JdbcTraceReader;
 import ru.aasmc.tracing.collector.persistence.JdbcTraceSummaryRepository;
+import ru.aasmc.tracing.collector.persistence.RoutingTraceAttributeLinks;
 import ru.aasmc.tracing.collector.persistence.RoutingTraceReader;
 import ru.aasmc.tracing.collector.persistence.RoutingTraceSummaryRepository;
 
@@ -37,6 +41,10 @@ import ru.aasmc.tracing.collector.persistence.RoutingTraceSummaryRepository;
     JdbcAnalyticsWidgetRepository.class,
     JdbcImportantRuleRepository.class,
     JdbcRuntimeSettingsRevisionRepository.class,
-    JdbcTraceAttributeLinks.class
+    JdbcTraceAttributeLinks.class,
+    JdbcImportantTraceAttributeLinks.class,
+    RoutingTraceAttributeLinks.class,
+    JdbcOperationProjectionRepository.class,
+    JdbcOperationWorkRequestRepository.class
 })
 class PersistenceAdaptersConfiguration {}

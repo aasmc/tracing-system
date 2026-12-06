@@ -5,12 +5,14 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 import org.springframework.context.annotation.Bean;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * Точка входа {@code tc-query-api}: чтение трейсов, поиск, глобальные настройки аналитики и правил важности.
  * JDBC-адаптеры персистентности регистрирует {@link PersistenceAdaptersConfiguration}.
  */
 @SpringBootApplication
+@EnableScheduling
 @ConfigurationPropertiesScan
 public class QueryApiApplication {
 

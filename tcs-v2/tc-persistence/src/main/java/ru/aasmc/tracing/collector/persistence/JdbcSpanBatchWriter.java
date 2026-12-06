@@ -49,9 +49,11 @@ public class JdbcSpanBatchWriter implements SpanBatchWriter {
             """;
 
     private final NamedParameterJdbcTemplate jdbc;
+    private final OperationWorkRequestRepository workRequests;
 
-    public JdbcSpanBatchWriter(NamedParameterJdbcTemplate jdbc) {
+    public JdbcSpanBatchWriter(NamedParameterJdbcTemplate jdbc, OperationWorkRequestRepository workRequests) {
         this.jdbc = jdbc;
+        this.workRequests = workRequests;
     }
 
     @Override
@@ -60,6 +62,11 @@ public class JdbcSpanBatchWriter implements SpanBatchWriter {
         upsertResources(batch.resources());
         insertSpans(batch.spans());
         insertAttributes(batch.attributes());
+        if (!batch.spans().isEmpty()) {
+            workRequests.request(
+                    batch.spans().stream().map(SpanRow::traceId).distinct().toList(),
+                    batch.spans().getFirst().receivedAt());
+        }
     }
 
     private void upsertResources(List<ResourceRow> rows) {

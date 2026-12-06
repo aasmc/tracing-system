@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RestController;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 
 /**
- * Бизнес-операции: описания настроенных видов операций и обход операции от значения одного из её ключей.
+ * Бизнес-операции: описания настроенных видов операций и чтение проекции от значения одного из её ключей.
  * Неизвестное имя определения — {@code UNKNOWN_DEFINITION}, ключ вне определения — {@code KEY_NOT_IN_DEFINITION}.
  */
 @RestController

@@ -3,7 +3,9 @@ package ru.aasmc.tracing.collector.query;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
+import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.resttestclient.TestRestTemplate;
@@ -13,9 +15,11 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import ru.aasmc.tracing.collector.persistence.OperationProjectionRepository;
 import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 import ru.aasmc.tracing.collector.testmodel.domain.IdpScenario;
+import ru.aasmc.tracing.testinfra.JdbcProbe;
 import ru.aasmc.tracing.testinfra.TestJwtIssuer;
 import ru.aasmc.tracing.testinfra.TestRoles;
 import tools.jackson.databind.JsonNode;
@@ -44,17 +48,32 @@ class BusinessOperationControllerIT {
     private final TestJwtIssuer issuer;
     private final ObjectMapper mapper;
     private final IdpLoginFixture fixture;
+    private final OperationProjector projector;
+    private final OperationProjectionRepository projection;
+    private final BusinessOperationProperties definitions;
 
     BusinessOperationControllerIT(
             TestRestTemplate rest,
             TestJwtIssuer issuer,
             ObjectMapper mapper,
             SpanBatchWriter writer,
-            PartitionRepository partitions) {
+            PartitionRepository partitions,
+            OperationProjector projector,
+            OperationProjectionRepository projection,
+            BusinessOperationProperties definitions) {
         this.rest = rest;
         this.issuer = issuer;
         this.mapper = mapper;
         this.fixture = new IdpLoginFixture(writer, partitions);
+        this.projector = projector;
+        this.projection = projection;
+        this.definitions = definitions;
+    }
+
+    @BeforeEach
+    void resetProjection() {
+        TestRoles.asQuery();
+        ProjectionTestSupport.reset(projection, definitions);
     }
 
     @AfterEach
@@ -85,6 +104,7 @@ class BusinessOperationControllerIT {
     @DisplayName("операция от значения возвращает три трейса входа со связывающими значениями")
     void given_seededLogin_when_operationByValue_then_allTracesLinked() {
         IdpLoginFixture.Login login = fixture.seed(DAY);
+        projector.runOnce();
 
         ResponseEntity<String> response = get(
                 "/api/v2/business-operations/idp.login?key=" + IdpScenario.SESSION_KEY + "&value=" + login.session());
@@ -92,6 +112,9 @@ class BusinessOperationControllerIT {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         JsonNode view = mapper.readTree(response.getBody());
         assertThat(view.get("definition").asString()).isEqualTo("idp.login");
+        assertThat(view.get("primaryValues").size())
+                .as("response: %s", response.getBody())
+                .isEqualTo(1);
         assertThat(view.get("primaryValues").get(0).asString()).isEqualTo(login.session());
         assertThat(view.get("truncated").asBoolean()).isFalse();
         assertThat(view.get("hasErrors").asBoolean()).isTrue();
@@ -108,6 +131,12 @@ class BusinessOperationControllerIT {
     @DisplayName("операции трейса перечисляют только определения, в которых он участвует")
     void given_trace_when_operationsOfTrace_then_participatingOnly() {
         IdpLoginFixture.Login login = fixture.seed(DAY);
+        projector.runOnce();
+        assertThat(JdbcProbe.superuser()
+                        .strings(
+                                "SELECT operation_id::text FROM tc.operation_trace WHERE trace_id = :traceId",
+                                Map.of("traceId", login.t3().toUuid())))
+                .hasSize(1);
 
         ResponseEntity<String> response = get("/api/v2/traces/" + login.t3().toHex() + "/business-operations");
 

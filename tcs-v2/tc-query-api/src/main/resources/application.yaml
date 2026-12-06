@@ -26,6 +26,10 @@ tcs:
   retention:
     # общая с ingester'ом настройка: поиск обрезает начало диапазона по началу окна хранения
     window: 1h
+  operation-projection:
+    enabled: true
+    poll-interval: 1s
+    batch-size: 100
   analytics:
     default-window: 1h
     window-presets: 1m,5m,15m,30m,1h

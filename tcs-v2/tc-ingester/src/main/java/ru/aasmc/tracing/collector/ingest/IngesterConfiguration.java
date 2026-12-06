@@ -26,6 +26,7 @@ import ru.aasmc.tracing.collector.persistence.ImportantRuleRepository;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceWriter;
 import ru.aasmc.tracing.collector.persistence.JdbcImportantRuleRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcImportantTraceWriter;
+import ru.aasmc.tracing.collector.persistence.JdbcOperationWorkRequestRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcPartitionRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcRuntimeSettingsRevisionRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcSpanBatchWriter;
@@ -46,7 +47,8 @@ import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
     JdbcPartitionRepository.class,
     JdbcImportantRuleRepository.class,
     JdbcRuntimeSettingsRevisionRepository.class,
-    JdbcImportantTraceWriter.class
+    JdbcImportantTraceWriter.class,
+    JdbcOperationWorkRequestRepository.class
 })
 public class IngesterConfiguration {
 

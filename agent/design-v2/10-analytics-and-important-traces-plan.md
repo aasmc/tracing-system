@@ -127,6 +127,11 @@
   - индекс `(definition_name, key, value)` через join с `operation_instance` либо денормализованный `definition_name` в самой таблице.
 - `tc.operation_projection_checkpoint`
   - `definition_name PRIMARY KEY`, `definition_fingerprint`, `last_received_at`, `last_trace_id`, `projected_at`.
+- `tc.operation_work_request` (миграция 004)
+  - `trace_id PRIMARY KEY`, `request_version`, `processed_version`, `requested_at`;
+  - каждый ingest публикует каждый trace ID в той же транзакции, включая спаны без ключей определения; важное копирование повторно публикует работу;
+  - pending selection использует различие версий, а не high-water `received_at`, поэтому порядок commit не приводит к потерям; CAS при завершении сохраняет concurrent новую работу;
+  - initial/fingerprint rebuild ставит в очередь UNION всех живых ordinary и неистёкших important trace IDs. Checkpoint хранит fingerprint и метаданные проекции, но не исключает pending работу по времени.
 
 Проекция должна уметь объединять ранее раздельные operation instance, если поздний трейс связал их общим корреляционным значением. В одной транзакции выбирается наименьший UUID, membership и correlations переносятся в него, остальные instance удаляются, агрегаты пересчитываются.
 
@@ -295,13 +300,13 @@
 
 **Файлы:** `tc-query-api`, `tc-persistence`, `tc-domain` только при необходимости расширения доменной модели.
 
-- [ ] Добавить projector с checkpoint и fingerprint определения.
-- [ ] Использовать существующий `OperationLinker` над закоммиченными данными; не обходить граф в analytics request.
-- [ ] Реализовать идемпотентную запись и слияние instance при позднем связывании.
-- [ ] Перевести чтение `BusinessOperationService` на проекцию с сохранением текущего API и добавлением `partial/dataAsOf`.
-- [ ] Unit tests checkpoint, fingerprint, merge, ошибок и truncated.
-- [ ] IT: три трейса `idp.login` образуют одну операцию; повтор не увеличивает count; поздний bridge объединяет две операции; важный member сохраняет операцию после часа, но `partial=true`.
-- [ ] Прогнать все существующие BusinessOperationService/Controller IT.
+- [x] Добавить projector с checkpoint и fingerprint определения.
+- [x] Использовать существующий `OperationLinker` над закоммиченными данными; не обходить граф в analytics request.
+- [x] Реализовать идемпотентную запись и слияние instance при позднем связывании.
+- [x] Перевести чтение `BusinessOperationService` на проекцию с сохранением текущего API и добавлением `partial/dataAsOf`.
+- [x] Unit tests checkpoint, fingerprint, merge, ошибок и truncated.
+- [x] IT: три трейса `idp.login` образуют одну операцию; повтор не увеличивает count; поздний bridge объединяет две операции; важный member сохраняет операцию после часа, но `partial=true`.
+- [x] Прогнать все существующие BusinessOperationService/Controller IT.
 
 ### Этап 6. Аналитические запросы и API важного экрана
 

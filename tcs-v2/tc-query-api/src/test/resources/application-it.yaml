@@ -3,3 +3,8 @@ tc:
     postgres:
       # datasource регистрирует QueryApiTestDataSourceConfiguration, чтобы соединения принимали роль TestRoles
       service-connection: false
+
+tcs:
+  operation-projection:
+    # тесты запускают bounded batch вручную после фикстуры, без гонки с фоновым scheduler
+    enabled: false

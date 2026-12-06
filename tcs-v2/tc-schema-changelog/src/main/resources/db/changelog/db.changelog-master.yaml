@@ -3,4 +3,5 @@ databaseChangeLog:
   - include: { file: changes/001-data-tables.sql, relativeToChangelogFile: true }
   - include: { file: changes/002-partition-functions.sql, relativeToChangelogFile: true }
   - include: { file: changes/003-analytics-and-important-traces.sql, relativeToChangelogFile: true }
+  - include: { file: changes/004-operation-work-requests.sql, relativeToChangelogFile: true }
   - include: { file: changes/900-grants.sql, relativeToChangelogFile: true }

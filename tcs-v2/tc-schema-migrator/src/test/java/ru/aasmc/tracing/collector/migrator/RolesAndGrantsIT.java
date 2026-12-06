@@ -30,7 +30,8 @@ class RolesAndGrantsIT {
             "operation_instance",
             "operation_trace",
             "operation_correlation",
-            "operation_projection_checkpoint");
+            "operation_projection_checkpoint",
+            "operation_work_request");
     private static final List<String> IMPORTANT_TABLES = List.of(
             "important_trace",
             "important_trace_rule_match",
@@ -40,7 +41,11 @@ class RolesAndGrantsIT {
     private static final List<String> SETTINGS_TABLES =
             List.of("analytics_widget", "analytics_widget_criterion", "important_rule", "important_rule_criterion");
     private static final List<String> OPERATION_TABLES = List.of(
-            "operation_instance", "operation_trace", "operation_correlation", "operation_projection_checkpoint");
+            "operation_instance",
+            "operation_trace",
+            "operation_correlation",
+            "operation_projection_checkpoint",
+            "operation_work_request");
     private static final List<String> DML = List.of("SELECT", "INSERT", "UPDATE", "DELETE");
     private static final String ENSURE = "tc.ensure_partitions(timestamptz,timestamptz,interval)";
     private static final String DROP = "tc.drop_partitions_ending_before(timestamptz,interval)";
@@ -102,6 +107,14 @@ class RolesAndGrantsIT {
         assertThat(hasTablePrivilege("tc_ingester", "tc.analytics_widget", "SELECT"))
                 .isFalse();
         assertThat(hasTablePrivilege("tc_ingester", "tc.operation_instance", "SELECT"))
+                .isFalse();
+        assertThat(hasTablePrivilege("tc_ingester", "tc.operation_work_request", "INSERT"))
+                .isTrue();
+        assertThat(hasTablePrivilege("tc_ingester", "tc.operation_work_request", "UPDATE"))
+                .isTrue();
+        assertThat(hasTablePrivilege("tc_ingester", "tc.operation_work_request", "SELECT"))
+                .isTrue();
+        assertThat(hasTablePrivilege("tc_ingester", "tc.operation_work_request", "DELETE"))
                 .isFalse();
         assertThat(probe.scalar(Boolean.class, "SELECT pg_has_role('tc_ingester', 'tc_owner', 'MEMBER')"))
                 .isFalse();
@@ -178,10 +191,10 @@ class RolesAndGrantsIT {
                                 'important_rule_criterion', 'important_trace', 'important_trace_rule_match',
                                 'important_span', 'important_trace_attribute', 'important_resource',
                                 'operation_instance', 'operation_trace', 'operation_correlation',
-                                'operation_projection_checkpoint')
+                                'operation_projection_checkpoint', 'operation_work_request')
                         """))
                 .as("the v2 data and projection tables exist")
-                .isEqualTo(18);
+                .isEqualTo(19);
         assertThat(probe.scalar(Long.class, """
                         SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
                         WHERE n.nspname = 'tc' AND p.proname IN ('ensure_partitions',

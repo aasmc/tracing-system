@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.time.Instant;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.resttestclient.TestRestTemplate;
@@ -15,6 +16,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import ru.aasmc.tracing.collector.persistence.OperationProjectionRepository;
 import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 import ru.aasmc.tracing.collector.testmodel.domain.IdpScenario;
@@ -42,12 +44,30 @@ class RestWiringSmokeIT {
     private final TestRestTemplate rest;
     private final TestJwtIssuer issuer;
     private final IdpLoginFixture fixture;
+    private final OperationProjector projector;
+    private final OperationProjectionRepository projection;
+    private final BusinessOperationProperties definitions;
 
     RestWiringSmokeIT(
-            TestRestTemplate rest, TestJwtIssuer issuer, SpanBatchWriter writer, PartitionRepository partitions) {
+            TestRestTemplate rest,
+            TestJwtIssuer issuer,
+            SpanBatchWriter writer,
+            PartitionRepository partitions,
+            OperationProjector projector,
+            OperationProjectionRepository projection,
+            BusinessOperationProperties definitions) {
         this.rest = rest;
         this.issuer = issuer;
         this.fixture = new IdpLoginFixture(writer, partitions);
+        this.projector = projector;
+        this.projection = projection;
+        this.definitions = definitions;
+    }
+
+    @BeforeEach
+    void resetProjection() {
+        TestRoles.asQuery();
+        ProjectionTestSupport.reset(projection, definitions);
     }
 
     @AfterEach
@@ -60,6 +80,7 @@ class RestWiringSmokeIT {
     @DisplayName("каждая конечная точка отвечает с токеном читателя")
     void given_readerToken_when_allEndpointsCalled_then_ok() {
         IdpLoginFixture.Login login = fixture.seed(DAY);
+        projector.runOnce();
         HttpEntity<Void> reader = bearer(issuer.reader());
 
         ResponseEntity<String> trace = exchange("/api/v2/traces/" + login.t1().toHex(), reader);

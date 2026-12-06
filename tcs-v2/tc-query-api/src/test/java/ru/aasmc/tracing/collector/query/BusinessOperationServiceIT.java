@@ -17,9 +17,13 @@ import org.junit.jupiter.api.Test;
 import ru.aasmc.tracing.collector.domain.DomainViolationException;
 import ru.aasmc.tracing.collector.domain.ViolationCode;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
+import ru.aasmc.tracing.collector.domain.operation.OperationLinker;
+import ru.aasmc.tracing.collector.domain.operation.WalkStart;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
+import ru.aasmc.tracing.collector.persistence.OperationProjectionRepository;
 import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
+import ru.aasmc.tracing.collector.persistence.TraceAttributeLinks;
 import ru.aasmc.tracing.collector.testmodel.db.IngestBatchBuilder;
 import ru.aasmc.tracing.collector.testmodel.domain.IdpScenario;
 import ru.aasmc.tracing.testinfra.TestIds;
@@ -28,6 +32,7 @@ import ru.aasmc.tracing.testinfra.TestRoles;
 @QueryApiIT(
         properties = {
             "tcs.business-operations.max-traces=3",
+            "tcs.operation-projection.batch-size=1000",
             "tcs.business-operations.max-rounds=8",
             "tcs.business-operations.definitions[0].name=idp.login",
             "tcs.business-operations.definitions[0].description=One end-user login at the IdP",
@@ -48,18 +53,33 @@ class BusinessOperationServiceIT {
     private final SpanBatchWriter writer;
     private final PartitionRepository partitions;
     private final IdpLoginFixture fixture;
+    private final OperationProjector projector;
+    private final OperationProjectionRepository projection;
+    private final BusinessOperationProperties definitions;
+    private final TraceAttributeLinks links;
 
     BusinessOperationServiceIT(
-            BusinessOperationService service, SpanBatchWriter writer, PartitionRepository partitions) {
+            BusinessOperationService service,
+            SpanBatchWriter writer,
+            PartitionRepository partitions,
+            OperationProjector projector,
+            OperationProjectionRepository projection,
+            BusinessOperationProperties definitions,
+            TraceAttributeLinks links) {
         this.service = service;
         this.writer = writer;
         this.partitions = partitions;
         this.fixture = new IdpLoginFixture(writer, partitions);
+        this.projector = projector;
+        this.projection = projection;
+        this.definitions = definitions;
+        this.links = links;
     }
 
     @BeforeEach
     void queryRole() {
         TestRoles.asQuery();
+        ProjectionTestSupport.reset(projection, definitions);
     }
 
     @AfterEach
@@ -71,6 +91,7 @@ class BusinessOperationServiceIT {
     @DisplayName("операция от значения связывает все три трейса входа с их связывающими значениями")
     void given_loginTraces_when_operationFromValue_then_allLinked() {
         IdpLoginFixture.Login login = fixture.seed(DAY);
+        projector.runOnce();
 
         BusinessOperationView view =
                 service.operation("idp.login", new KeyValue(IdpScenario.SESSION_KEY, login.session()));
@@ -105,6 +126,7 @@ class BusinessOperationServiceIT {
     @DisplayName("операции трейса покрывают каждое определение, в котором он участвует, по имени")
     void given_traceInTwoOperations_when_operationsOfTrace_then_bothByName() {
         IdpLoginFixture.Login login = fixture.seed(DAY);
+        projector.runOnce();
 
         List<BusinessOperationView> ofT3 = service.operationsOf(login.t3());
 
@@ -133,6 +155,7 @@ class BusinessOperationServiceIT {
             "значение-хаб останавливается на лимите трейсов, оставляет наименьшие идентификаторы и помечается обрезанным")
     void given_hubValue_when_operationFromValue_then_truncatedToSmallestIds() {
         IdpLoginFixture.Login login = fixture.seed(DAY);
+        projector.runOnce();
         List<TraceId> all = new ArrayList<>(List.of(login.t1(), login.t2(), login.t3()));
         for (int i = 0; i < 4; i++) {
             all.add(seedSpanWithUser(login.user(), DAY.plusSeconds(50 + i)));
@@ -142,6 +165,16 @@ class BusinessOperationServiceIT {
                 .limit(3)
                 .map(TraceId::toHex)
                 .toList();
+        assertThat(new OperationLinker(links, definitions.walkLimits())
+                        .link(
+                                definitions.definition("user.journey").orElseThrow(),
+                                new WalkStart.FromValue(new KeyValue("user_id", login.user())))
+                        .truncated())
+                .isTrue();
+        assertThat(projector.runOnce()).isGreaterThan(0);
+        assertThat(projection.findByCorrelation("user.journey", new KeyValue("user_id", login.user())))
+                .hasValueSatisfying(
+                        operation -> assertThat(operation.truncated()).isTrue());
 
         BusinessOperationView view = service.operation("user.journey", new KeyValue("user_id", login.user()));
 
@@ -211,10 +244,11 @@ class BusinessOperationServiceIT {
     }
 
     private TraceId seedSpanWithUser(String user, Instant start) {
-        TestRoles.asIngester();
         TraceId traceId = TestTraces.traceId();
+        Instant receivedAt = start.plus(Duration.ofMinutes(5));
+        TestRoles.asIngester();
         writer.write(IngestBatchBuilder.aBatch()
-                .receivedAt(start.plus(Duration.ofMinutes(5)))
+                .receivedAt(receivedAt)
                 .searchableKeys("user_id")
                 .span(
                         aSpan().traceId(traceId)
