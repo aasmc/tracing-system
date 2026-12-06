@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: '.',
-  testMatch: 'journey.spec.ts',
+  testMatch: '*.spec.ts',
   fullyParallel: false,
   workers: 1,
   retries: 0,
@@ -14,7 +14,7 @@ export default defineConfig({
   ],
   outputDir: process.env.PLAYWRIGHT_OUTPUT_DIR ?? 'test-results',
   use: {
-    baseURL: 'http://localhost:8080',
+    baseURL: process.env.UI_BASE_URL ?? 'http://localhost:8080',
     browserName: 'chromium',
     headless: true,
     viewport: { width: 1440, height: 1000 },

@@ -145,7 +145,7 @@ services:
       TCS_INGEST_TOPIC: otlp-traces
       TCS_INGEST_DEAD_LETTER_TOPIC: otlp-traces.dlq
       MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,prometheus
-      TCS_INDEXING_ADDITIONAL_KEYS: user_id,client_id,auth.factor,idp.auth_session_id,oauth.authorization_code
+      TCS_INDEXING_ADDITIONAL_KEYS: user_id,client_id,auth.factor,idp.auth_session_id,oauth.authorization_code,exception
       TCS_RETENTION_WINDOW: 1h
       TCS_RETENTION_PARTITION_WIDTH: 10m
       TCS_RETENTION_PARTITIONS_AHEAD: 30m
@@ -267,6 +267,7 @@ services:
       DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:?set DEMO_USER_PASSWORD}
       NOACCESS_USER_PASSWORD: ${NOACCESS_USER_PASSWORD:?set NOACCESS_USER_PASSWORD}
       ADMIN_USER_PASSWORD: ${ADMIN_USER_PASSWORD:?set ADMIN_USER_PASSWORD}
+      UI_BASE_URL: ${UI_BASE_URL:-http://localhost:8080}
     volumes:
       - ./deploy/keycloak/init-users.sh:/opt/tcs/init-users.sh:ro
     depends_on:
@@ -426,6 +427,36 @@ services:
     networks: [edge]
     restart: unless-stopped
 
+  demo-settings-init:
+    <<: *security
+    image: tcs-demo-settings-init:local
+    build:
+      context: .
+      dockerfile: deploy/docker/settings-init.Dockerfile
+    environment:
+      TZ: UTC
+      KEYCLOAK_URL: http://keycloak:8080
+      QUERY_BASE_URL: http://query-api:8080
+      ADMIN_USER_PASSWORD: ${ADMIN_USER_PASSWORD:?set ADMIN_USER_PASSWORD}
+      SETTINGS_INIT_TIMEOUT: "180"
+      A9_KEYCLOAK_PORT: ${A9_KEYCLOAK_PORT:-9080}
+    depends_on:
+      keycloak-init:
+        condition: service_completed_successfully
+      query-api:
+        condition: service_healthy
+      idp-service:
+        condition: service_healthy
+      load-generator:
+        condition: service_started
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
+    networks: [backend]
+    restart: "no"
+
   load-generator:
     <<: *security
     image: tcs-load-generator:local
@@ -473,6 +504,8 @@ services:
       KEYCLOAK_URL: http://keycloak:8080
       DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:?set DEMO_USER_PASSWORD}
       NOACCESS_USER_PASSWORD: ${NOACCESS_USER_PASSWORD:?set NOACCESS_USER_PASSWORD}
+      ADMIN_USER_PASSWORD: ${ADMIN_USER_PASSWORD:?set ADMIN_USER_PASSWORD}
+      A9_KEYCLOAK_PORT: ${A9_KEYCLOAK_PORT:-9080}
     depends_on:
       idp-service:
         condition: service_healthy

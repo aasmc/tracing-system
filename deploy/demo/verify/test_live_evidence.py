@@ -8,6 +8,22 @@ import tempfile
 import unittest
 
 import live_smoke
+import verifier
+
+
+class TimestampPersistenceTests(unittest.TestCase):
+    def test_database_microseconds_match_nanosecond_api_timestamp(self):
+        for created_value, persisted_value in (
+            ("2026-12-06T11:09:10.033950296Z", "2026-12-06T11:09:10.033950Z"),
+            ("2026-12-06T11:24:02.291481501Z", "2026-12-06T11:24:02.291482Z"),
+        ):
+            with self.subTest(created=created_value):
+                self.assertEqual(verifier.timestamp_micros(created_value), verifier.timestamp_micros(persisted_value))
+
+    def test_real_microsecond_difference_is_not_ignored(self):
+        created = verifier.timestamp_micros("2026-12-06T11:09:10.033950296Z")
+        persisted = verifier.timestamp_micros("2026-12-06T11:09:10.033951Z")
+        self.assertEqual(1, persisted - created)
 
 
 class SecretEvidenceTests(unittest.TestCase):

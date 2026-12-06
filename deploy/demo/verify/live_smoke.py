@@ -15,11 +15,11 @@ LONG_RUNNING = (
     "postgres", "kafka", "ingester", "query-api", "keycloak", "idp-service",
     "account-service", "audit-service", "tc-ui", "load-generator",
 )
-JOBS = ("kafka-init", "migrator", "keycloak-init")
+JOBS = ("kafka-init", "migrator", "keycloak-init", "demo-settings-init")
 IMAGES = (
     "tcs-schema-migrator:local", "tcs-ingester:local", "tcs-query-api:local",
     "tcs-account-service:local", "tcs-audit-service:local", "tcs-idp-service:local",
-    "tcs-ui:local", "tcs-load-generator:local", "tcs-demo-verifier:local",
+    "tcs-ui:local", "tcs-load-generator:local", "tcs-demo-verifier:local", "tcs-demo-settings-init:local",
 )
 
 
@@ -356,7 +356,7 @@ class LiveSmoke:
         })
         self.execute("11-npm-ci", ["npm", "ci"], cwd=UI_E2E, timeout=300)
         self.execute("11-browser-install", ["npx", "playwright", "install", "chromium"], cwd=UI_E2E, timeout=300)
-        self.execute("11-l09-playwright", ["npm", "test"], cwd=UI_E2E, env=browser_env, timeout=180)
+        self.execute("11-l09-playwright", ["npm", "test", "--", "journey.spec.ts"], cwd=UI_E2E, env=browser_env, timeout=180)
         self.result["checks"]["L-09"] = {
             "status": "PASS", "real_browser": "Chromium 140 / Playwright 1.55.0",
             "trace_ids_opened": l08["trace_ids"], "otp_span": l08["otp_span_id"],

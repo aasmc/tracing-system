@@ -12,7 +12,9 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from datetime import datetime, timezone
+from decimal import Decimal, ROUND_HALF_UP
 
 CALLBACK = "http://localhost:8080/auth/callback"
 EXPECTED_SERVICES = (
@@ -55,6 +57,15 @@ class LoginForm(html.parser.HTMLParser):
             self.action = attributes.get("action")
 
 
+def timestamp_micros(value):
+    match = re.fullmatch(r"(.+T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})", value)
+    if match is None:
+        raise VerificationError(f"invalid ISO timestamp: {value}")
+    whole_seconds = int(datetime.fromisoformat(match.group(1) + match.group(3)).timestamp())
+    fraction = Decimal(match.group(2) or "0") / Decimal(10) ** len(match.group(2) or "0")
+    return int(((Decimal(whole_seconds) + fraction) * 1_000_000).to_integral_value(rounding=ROUND_HALF_UP))
+
+
 def bounded_body(response):
     body = response.read(2_000_001)
     if len(body) > 2_000_000:
@@ -71,7 +82,12 @@ def open_url(request, timeout=15, opener=None):
         with error:
             return error.code, error.headers, bounded_body(error)
     except (urllib.error.URLError, TimeoutError, OSError) as error:
-        raise VerificationError(f"HTTP request failed: {type(error).__name__}") from error
+        parsed = urllib.parse.urlsplit(request.full_url)
+        reason = getattr(error, "reason", None)
+        raise VerificationError(
+            f"HTTP request failed: {type(error).__name__}, host={parsed.hostname}, port={parsed.port}, "
+            f"reason={type(reason).__name__ if reason is not None else type(error).__name__}"
+        ) from error
 
 
 def json_request(method, url, token=None, payload=None, origin=None):
@@ -96,8 +112,9 @@ def json_request(method, url, token=None, payload=None, origin=None):
     return status, response_headers, decoded
 
 
-def keycloak_token(username, password):
+def keycloak_token(username, password, scope="openid profile tcs.read"):
     base = os.environ.get("KEYCLOAK_URL", "http://keycloak:8080").rstrip("/")
+    public_base = f"http://localhost:{os.environ['A9_KEYCLOAK_PORT']}" if os.environ.get("A9_KEYCLOAK_PORT") else "http://localhost:9080"
     verifier = base64.urlsafe_b64encode(secrets.token_bytes(48)).rstrip(b"=").decode()
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     state = secrets.token_urlsafe(24)
@@ -105,7 +122,7 @@ def keycloak_token(username, password):
         "client_id": "tcs-ui",
         "redirect_uri": CALLBACK,
         "response_type": "code",
-        "scope": "openid profile tcs.read",
+        "scope": scope,
         "state": state,
         "code_challenge": challenge,
         "code_challenge_method": "S256",
@@ -121,7 +138,7 @@ def keycloak_token(username, password):
             parser.feed(body.decode())
             if not parser.action:
                 raise VerificationError("Keycloak login form was not found")
-            action = parser.action.replace("http://localhost:9080", base, 1)
+            action = parser.action.replace(public_base, base, 1)
             form = urllib.parse.urlencode({"username": username, "password": password}).encode()
             url = action
             status, headers, body = open_url(
@@ -144,7 +161,7 @@ def keycloak_token(username, password):
                     raise VerificationError("Keycloak callback state mismatch")
                 code = query.get("code", [None])[0]
                 break
-            url = urllib.parse.urljoin(url, location).replace("http://localhost:9080", base, 1)
+            url = urllib.parse.urljoin(url, location).replace(public_base, base, 1)
             continue
         if status != 200:
             raise VerificationError(f"Keycloak authorization returned HTTP {status}")
@@ -198,10 +215,10 @@ def operation(session_id, token):
     )
 
 
-def business_login():
+def business_login(username="u-42", client_id="bookstore-web", scenario="success"):
     base = os.environ.get("IDP_BASE_URL", "http://idp-service:8082").rstrip("/")
     status, _, first = json_request("POST", base + "/demo/login/first-factor", payload={
-        "clientId": "bookstore-web", "username": "u-42", "password": "secret",
+        "clientId": client_id, "username": username, "password": "secret" if username == "u-42" else f"demo-password-{int(username.rsplit('-', 1)[1]):03d}",
     })
     if status != 200 or first.get("status") != "SESSION_ISSUED":
         raise VerificationError(f"first factor returned HTTP {status}")
@@ -209,7 +226,7 @@ def business_login():
     if not isinstance(session_id, str) or not session_id.startswith("as-"):
         raise VerificationError("first factor returned no session id")
     status, _, second = json_request("POST", base + "/demo/login/second-factor", payload={
-        "sessionId": session_id, "otp": "123456", "attempt": 1,
+        "sessionId": session_id, "otp": "123456" if username == "u-42" else f"{int(username.rsplit('-', 1)[1]):06d}", "attempt": 1,
     })
     if status != 200 or second.get("status") != "CODE_ISSUED":
         raise VerificationError(f"second factor returned HTTP {status}")
@@ -217,13 +234,19 @@ def business_login():
     if not isinstance(code, str) or not code:
         raise VerificationError("second factor returned no authorization code")
     status, _, token = json_request("POST", base + "/demo/login/token", payload={
-        "clientId": "bookstore-web", "code": code,
+        "clientId": client_id, "code": code,
     })
     if status != 200 or token.get("status") != "TOKEN_ISSUED":
         raise VerificationError(f"token exchange returned HTTP {status}")
     business_token = token.get("accessToken")
     if not isinstance(business_token, str) or not business_token:
         raise VerificationError("token exchange returned no access token")
+    if scenario == "invalid_token":
+        replay_status, _, _ = json_request("POST", base + "/demo/login/token", payload={"clientId": client_id, "code": code})
+        if replay_status != 400:
+            raise VerificationError(f"replayed token returned HTTP {replay_status}")
+    elif scenario != "success":
+        raise VerificationError(f"unknown business scenario {scenario}")
     return session_id, code, business_token
 
 
@@ -234,14 +257,14 @@ def business_secret_fingerprints(code, business_token):
     })
 
 
-def wait_operation(session_id, timeout=120):
+def wait_operation(session_id, timeout=120, expected_traces=3):
     token = keycloak_token("demo", os.environ["DEMO_USER_PASSWORD"])
     deadline = time.monotonic() + timeout
     last_status = None
     while time.monotonic() < deadline:
         status, _, view = operation(session_id, token)
         last_status = status
-        if status == 200 and len(view.get("traces", [])) == 3:
+        if status == 200 and len(view.get("traces", [])) == expected_traces:
             traces = sorted(view["traces"], key=lambda item: item["summary"]["start"])
             if all(
                 set(item["summary"].get("serviceNames", [])) == EXPECTED_SERVICES[index]
@@ -250,7 +273,7 @@ def wait_operation(session_id, timeout=120):
             ):
                 return token, view
         time.sleep(1)
-    raise VerificationError(f"operation did not reach three complete traces; last HTTP status {last_status}")
+    raise VerificationError(f"operation did not reach {expected_traces} complete traces; last HTTP status {last_status}")
 
 
 def verify_operation(session_id, view, token, code, business_token):
@@ -385,9 +408,228 @@ def dead_letter_metric():
     return float(match.group(1))
 
 
+def _analytics(token, window=None):
+    query = {"window": window} if window else None
+    status, _, view = json_request("GET", api_url("/api/v2/analytics", query), token)
+    if status != 200:
+        raise VerificationError(f"analytics returned HTTP {status}")
+    return view
+
+
+def _analytics_widget(view, name):
+    return next((item for item in view.get("results", []) if item.get("name") == name), None)
+
+
+def demo_readiness():
+    token = keycloak_token("demo", os.environ["DEMO_USER_PASSWORD"])
+    analytics = _analytics(token)
+    required = {
+        "Demo: all traces",
+        "Demo: bookstore traces",
+        "Demo: all operations",
+        "Demo: idp.login operations",
+        "Demo: traces by client",
+    }
+    if not required.issubset({item.get("name") for item in analytics.get("results", [])}):
+        raise VerificationError("seeded analytics widgets are missing")
+    for name in ("Demo: all traces", "Demo: bookstore traces"):
+        widget = _analytics_widget(analytics, name)
+        if widget is None or widget.get("traceCount", 0) <= 0:
+            raise VerificationError(f"analytics widget {name} is still zero")
+    for name in ("Demo: all operations", "Demo: idp.login operations"):
+        widget = _analytics_widget(analytics, name)
+        if widget is None or widget.get("operationCount", 0) <= 0:
+            raise VerificationError(f"operation widget {name} is not projected")
+    if not analytics.get("dataAsOf"):
+        raise VerificationError("analytics projection has no dataAsOf")
+    status, _, important = json_request("GET", api_url("/api/v2/important-traces/stats"), token)
+    if status != 200 or important.get("total", 0) <= 0 or important.get("errors", 0) <= 0:
+        raise VerificationError("important success/error data is not ready")
+    return {
+        "status": "PASS",
+        "trace_count": _analytics_widget(analytics, "Demo: all traces")["traceCount"],
+        "bookstore_trace_count": _analytics_widget(analytics, "Demo: bookstore traces")["traceCount"],
+        "all_operation_count": _analytics_widget(analytics, "Demo: all operations")["operationCount"],
+        "idp_operation_count": _analytics_widget(analytics, "Demo: idp.login operations")["operationCount"],
+        "important_total": important["total"],
+        "important_errors": important["errors"],
+        "dataAsOf": analytics["dataAsOf"],
+    }
+
+
+def demo_analytics():
+    admin_token = keycloak_token("admin", os.environ["ADMIN_USER_PASSWORD"], scope="openid profile tcs.read tcs.admin")
+    demo_token = keycloak_token("demo", os.environ["DEMO_USER_PASSWORD"])
+    status, _, options = json_request("GET", api_url("/api/v2/analytics/options"), admin_token)
+    if status != 200 or options.get("defaultWindow") != "PT1H":
+        raise VerificationError("analytics options have an unexpected default")
+    for preset in ("PT1M", "PT5M", "PT1H"):
+        if preset not in options.get("windowPresets", []):
+            raise VerificationError(f"analytics preset {preset} is missing")
+    windows = []
+    for window in ("PT1M", "PT5M", "PT1H"):
+        view = _analytics(admin_token, window)
+        if view.get("window") != window or not view.get("from") or not view.get("to"):
+            raise VerificationError(f"analytics did not apply {window}")
+        windows.append({"window": window, "from": view["from"], "to": view["to"]})
+    status, _, too_large = json_request("GET", api_url("/api/v2/analytics", {"window": "PT2H"}), admin_token)
+    if status != 400 or too_large.get("code") != "ANALYTICS_WINDOW_TOO_LARGE":
+        raise VerificationError("analytics window above max did not return the expected 400")
+
+    name = f"Live generic widget {uuid.uuid4()}"
+    widget_body = {
+        "name": name,
+        "metricType": "TRACES",
+        "definitionName": None,
+        "groupByKey": None,
+        "position": 10,
+        "enabled": True,
+        "criteria": [{"key": "client_id", "value": "bookstore-web"}],
+    }
+    status, _, widget = json_request("POST", api_url("/api/v2/analytics/widgets"), admin_token, widget_body)
+    if status != 201:
+        raise VerificationError(f"admin widget create returned HTTP {status}")
+    status, _, forbidden = json_request("POST", api_url("/api/v2/analytics/widgets"), demo_token, widget_body)
+    demo_mutation_status = status
+    if status != 403:
+        raise VerificationError(f"demo widget mutation returned HTTP {status}")
+    analytics = _analytics(admin_token)
+    live_widget = _analytics_widget(analytics, name)
+    if live_widget is None or live_widget.get("traceCount", 0) <= 0:
+        raise VerificationError("generic runtime widget did not produce a nonzero count")
+    status, _, widgets = json_request("GET", api_url("/api/v2/analytics/widgets"), admin_token)
+    persisted = next((item for item in widgets if item.get("id") == widget["id"]), None)
+    if status != 200 or persisted is None:
+        raise VerificationError("runtime widget is absent from the settings API")
+    for field in ("id", "name", "metricType", "definitionName", "groupByKey", "position", "enabled", "version", "criteria"):
+        if persisted.get(field) != widget.get(field):
+            raise VerificationError(f"runtime widget field {field} does not match the settings API")
+    for field in ("createdAt", "updatedAt"):
+        created_at = timestamp_micros(widget[field])
+        persisted_at = timestamp_micros(persisted[field])
+        if created_at != persisted_at:
+            raise VerificationError(
+                f"runtime widget timestamp {field} changed unexpectedly: "
+                f"create={widget[field]}, persisted={persisted[field]}, microsecond_diff={persisted_at - created_at}"
+            )
+    status, _, rules = json_request("GET", api_url("/api/v2/important-rules"), admin_token)
+    if status != 200 or not {"Demo: successful user-000", "Demo: downstream BadGateway errors"}.issubset(
+        {item.get("name") for item in rules}
+    ):
+        raise VerificationError("seeded important rules do not match the API")
+    success_rule = next(item for item in rules if item.get("name") == "Demo: successful user-000")
+    status, _, important_stats = json_request("GET", api_url("/api/v2/important-traces/stats"), admin_token)
+    status, _, important_traces = json_request("GET", api_url("/api/v2/important-traces"), admin_token)
+    status, _, successful = json_request(
+        "GET", api_url("/api/v2/important-traces", {"ruleId": success_rule["id"]}), admin_token
+    )
+    status, _, errors_only = json_request("GET", api_url("/api/v2/important-traces", {"errorsOnly": "true"}), admin_token)
+    status, _, error_operations = json_request("GET", api_url("/api/v2/important-operations", {"errorsOnly": "true"}), admin_token)
+    if important_stats.get("total", 0) <= 0 or important_stats.get("errors", 0) <= 0:
+        raise VerificationError("important statistics have no success/error data")
+    if not important_traces.get("traces") or not successful.get("traces") or not errors_only.get("traces"):
+        raise VerificationError("important traces, successful rule data or errorsOnly data is empty")
+    return {
+        "status": "PASS",
+        "windows": windows,
+        "above_max": {"status": 400, "code": "ANALYTICS_WINDOW_TOO_LARGE"},
+        "widget": widget,
+        "widget_result": live_widget,
+        "analytics": analytics,
+        "rules": rules,
+        "important_stats": important_stats,
+        "important_traces": important_traces,
+        "successful": successful,
+        "errors_only": errors_only,
+        "error_operations": error_operations,
+        "demo_mutation_status": demo_mutation_status,
+    }
+
+
+def custom_workflow(username, client_id, scenario):
+    session_id, code, business_token = business_login(username, client_id, scenario)
+    expected = 4 if scenario == "invalid_token" else 3
+    token, view = wait_operation(session_id, expected_traces=expected)
+    if scenario == "invalid_token":
+        traces = sorted(view["traces"], key=lambda item: item["summary"]["start"])
+        trace_ids = [item["summary"]["traceId"] for item in traces]
+        if len(set(trace_ids)) != 4 or not view.get("hasErrors") or view.get("truncated"):
+            raise VerificationError("invalid-token operation does not contain four traces and an error")
+        if not any(item["summary"].get("errorCount", 0) > 0 for item in traces):
+            raise VerificationError("invalid-token operation has no error trace")
+        result = {
+            "session_id": session_id,
+            "authorization_code_sha256": hashlib.sha256(code.encode()).hexdigest(),
+            "trace_ids": trace_ids,
+            "has_errors": True,
+        }
+    else:
+        result = verify_operation(session_id, view, token, code, business_token)
+    result["client_id"] = client_id
+    result["username"] = username
+    result["scenario"] = scenario
+    result["generated_secret_fingerprints"] = business_secret_fingerprints(code, business_token)
+    return result
+
+
+def error_probe():
+    base = os.environ.get("IDP_BASE_URL", "http://idp-service:8082").rstrip("/")
+    status, _, response = json_request("POST", base + "/demo/login/first-factor", payload={
+        "clientId": "bookstore-web", "username": "u-42", "password": "secret",
+    })
+    if status not in (502, 504):
+        raise VerificationError(f"outage error probe returned HTTP {status}")
+    return {"status": "PASS", "http_status": status, "expected_indexed_value": str(status)}
+
+
+def create_important_rule(name, retention, client_id):
+    token = keycloak_token("admin", os.environ["ADMIN_USER_PASSWORD"], scope="openid profile tcs.read tcs.admin")
+    body = {
+        "name": name,
+        "retention": retention,
+        "enabled": True,
+        "criteria": [
+            {"key": "auth.factor", "value": "SMS"},
+            {"key": "client_id", "value": client_id},
+        ],
+    }
+    status, _, rule = json_request("POST", api_url("/api/v2/important-rules"), token, body)
+    if status != 201:
+        raise VerificationError(f"important rule create returned HTTP {status}")
+    return rule
+
+
+def trace_detail(trace_id):
+    token = keycloak_token("demo", os.environ["DEMO_USER_PASSWORD"])
+    status, _, detail = json_request("GET", api_url(f"/api/v2/traces/{trace_id}"), token)
+    return {"http_status": status, "detail": detail}
+
+
 def main():
     command = sys.argv[1] if len(sys.argv) > 1 else "workflow"
-    if command == "login":
+    if command == "error-probe":
+        result = error_probe()
+    elif command == "create-important-rule":
+        result = create_important_rule(sys.argv[2], sys.argv[3], sys.argv[4])
+    elif command == "trace-detail":
+        result = trace_detail(sys.argv[2])
+    elif command == "operation-view":
+        token = keycloak_token("demo", os.environ["DEMO_USER_PASSWORD"])
+        status, _, view = operation(sys.argv[2], token)
+        result = {"http_status": status, "operation": view}
+    elif command == "important-search":
+        token = keycloak_token("demo", os.environ["DEMO_USER_PASSWORD"])
+        status, _, page = json_request(
+            "GET", api_url("/api/v2/important-traces", [(f"attr.{sys.argv[2]}", sys.argv[3])]), token
+        )
+        result = {"http_status": status, "page": page}
+    elif command == "demo-readiness":
+        result = demo_readiness()
+    elif command == "demo-analytics":
+        result = demo_analytics()
+    elif command == "custom-workflow":
+        result = custom_workflow(sys.argv[2], sys.argv[3], sys.argv[4])
+    elif command == "login":
         session_id, code, business_token = business_login()
         result = {
             "check": "L-11 login while PostgreSQL paused",

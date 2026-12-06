@@ -9,11 +9,21 @@ set -euo pipefail
 
 KCADM=(/opt/keycloak/bin/kcadm.sh)
 KEYCLOAK_URL=${KEYCLOAK_URL:-http://keycloak:8080}
+UI_BASE_URL=${UI_BASE_URL:-http://localhost:8080}
 
 until "${KCADM[@]}" config credentials --server "$KEYCLOAK_URL" --realm master \
     --user "$KEYCLOAK_ADMIN" --password "$KEYCLOAK_ADMIN_PASSWORD" >/dev/null; do
     sleep 2
 done
+
+ensure_realm_role() {
+    local name=$1
+    if ! "${KCADM[@]}" get "roles/$name" -r tcs >/dev/null 2>&1; then
+        "${KCADM[@]}" create roles -r tcs -s "name=$name" >/dev/null
+    fi
+}
+ensure_realm_role tcs-reader
+ensure_realm_role tcs-admin
 
 if ! "${KCADM[@]}" get client-scopes/tcs-read-scope -r tcs >/dev/null 2>&1; then
     "${KCADM[@]}" create client-scopes -r tcs \
@@ -78,6 +88,10 @@ client_scope_id() {
     done < <("${KCADM[@]}" get client-scopes -r tcs --fields id,name)
     return 1
 }
+
+"${KCADM[@]}" update clients/tcs-ui-client -r tcs \
+    -s "redirectUris=[\"$UI_BASE_URL/auth/callback\",\"$UI_BASE_URL/auth/silent-renew\",\"http://localhost:8080/auth/callback\",\"http://localhost:8080/auth/silent-renew\"]" \
+    -s "webOrigins=[\"$UI_BASE_URL\",\"http://localhost:8080\"]" >/dev/null
 
 if ! "${KCADM[@]}" get clients/tcs-ui-client/default-client-scopes -r tcs \
     | grep -Eq '"name"[[:space:]]*:[[:space:]]*"profile"'; then

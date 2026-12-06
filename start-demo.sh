@@ -37,7 +37,8 @@ else
 fi
 
 printf '\nСобираю образы и запускаю весь стек. Нагрузка стартует автоматически.\n'
-compose up --build -d
+compose --profile verify build verifier
+compose up --build -d "${SERVICES[@]}"
 
 printf '\nОжидаю успешные одноразовые задания и healthy-статус всех сервисов…\n'
 deadline=$((SECONDS + 900))
@@ -107,10 +108,72 @@ if [[ "$load_logs" != *'"event": "operation_finished"'* ]]; then
     fail "Генератор не завершил ни одной бизнес-операции за 2 минуты"
 fi
 
+printf 'Создаю одну реальную ошибку downstream и восстанавливаю audit…\n'
+compose stop audit-service
+probe_ok=0
+if probe=$(compose --profile verify run --rm --no-deps verifier error-probe); then
+    probe_ok=1
+    printf '%s\n' "$probe"
+fi
+compose start audit-service
+if ((probe_ok == 0)); then
+    fail "Не удалось получить ожидаемую ошибку 502/504 от IdP"
+fi
+audit_deadline=$((SECONDS + 90))
+while ((SECONDS < audit_deadline)); do
+    audit_container=$(compose ps -q audit-service)
+    audit_status=$(docker inspect --format '{{.State.Health.Status}}' "$audit_container")
+    if [[ "$audit_status" == healthy ]]; then
+        break
+    fi
+    sleep 2
+done
+if [[ "$audit_status" != healthy ]]; then
+    fail "audit-service не восстановился после ошибки"
+fi
+
+printf 'Инициализирую настройки демо…\n'
+compose up --build -d demo-settings-init
+settings_deadline=$((SECONDS + 240))
+while ((SECONDS < settings_deadline)); do
+    settings_container=$(compose ps -aq demo-settings-init)
+    settings_state=$(docker inspect --format '{{.State.Status}}' "$settings_container")
+    settings_exit=$(docker inspect --format '{{.State.ExitCode}}' "$settings_container")
+    if [[ "$settings_state" == exited && "$settings_exit" == 0 ]]; then
+        break
+    fi
+    if [[ "$settings_state" == exited && "$settings_exit" != 0 ]]; then
+        compose logs --no-color demo-settings-init >&2 || true
+        fail "Задание demo-settings-init завершилось с кодом $settings_exit"
+    fi
+    sleep 3
+done
+if ((SECONDS >= settings_deadline)); then
+    fail "demo-settings-init не завершился за 4 минуты"
+fi
+
+printf 'Жду проекцию операций и ненулевую аналитику/важные данные…\n'
+readiness_deadline=$((SECONDS + 180))
+while ((SECONDS < readiness_deadline)); do
+    if readiness=$(compose --profile verify run --rm --no-deps verifier demo-readiness 2>/dev/null); then
+        printf '%s\n' "$readiness"
+        break
+    fi
+    sleep 5
+done
+if ((SECONDS >= readiness_deadline)); then
+    fail "Аналитика и важные данные не стали готовы за 3 минуты"
+fi
+
 printf '\nДемо запущено и продолжает работу.\n\n'
 printf 'UI:                 http://localhost:8080\n'
-printf 'Пользователь:       demo\n'
-printf 'Пароль:             demo (или DEMO_USER_PASSWORD из .env.local)\n'
+printf 'Дашборд:            http://localhost:8080/\n'
+printf 'Важное:             http://localhost:8080/important\n'
+printf 'Настройки (admin):  http://localhost:8080/settings\n'
+printf 'Пользователь:       demo/demo (или DEMO_USER_PASSWORD из .env.local)\n'
+printf 'Администратор:      admin/admin (или ADMIN_USER_PASSWORD из .env.local)\n'
+printf 'Прямой трейс:       http://localhost:8080/traces/<traceId>\n'
+printf 'Прямая операция:    /operations/idp.login?key=idp.auth_session_id&value=<sessionId>\n'
 printf 'Бизнес-API IdP:     http://localhost:8082\n'
 printf 'Query API:          http://localhost:8081\n'
 printf 'Keycloak:           http://localhost:9080\n\n'

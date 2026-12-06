@@ -1,0 +1,24 @@
+services:
+  query-api:
+    environment:
+      OIDC_ISSUER: http://localhost:${A9_KEYCLOAK_PORT}/realms/tcs
+      TCS_SECURITY_CORS_ALLOWED_ORIGINS: "http://localhost:${A9_UI_PORT},http://localhost:8080"
+    ports: !override
+      - "127.0.0.1:${A9_QUERY_PORT}:8080"
+
+  keycloak:
+    environment:
+      KC_HOSTNAME: http://localhost:${A9_KEYCLOAK_PORT}
+    ports: !override
+      - "127.0.0.1:${A9_KEYCLOAK_PORT}:8080"
+
+  keycloak-init:
+    environment:
+      UI_BASE_URL: http://localhost:${A9_UI_PORT}
+
+  tc-ui:
+    environment:
+      API_BASE_URL: http://localhost:${A9_QUERY_PORT}
+      OIDC_ISSUER: http://localhost:${A9_KEYCLOAK_PORT}/realms/tcs
+    ports: !override
+      - "127.0.0.1:${A9_UI_PORT}:8080"

@@ -40,6 +40,7 @@ EXPECTED_SERVICES = {
     "query-api",
     "keycloak",
     "keycloak-init",
+    "demo-settings-init",
     "idp-service",
     "account-service",
     "audit-service",
@@ -106,6 +107,7 @@ class ComposeContract(unittest.TestCase):
             self.assertTrue(self.services[name]["image"].startswith("tcs-"))
         self.assertEqual("tcs-load-generator:local", self.services["load-generator"]["image"])
         self.assertEqual("tcs-demo-verifier:local", self.services["verifier"]["image"])
+        self.assertEqual("tcs-demo-settings-init:local", self.services["demo-settings-init"]["image"])
         self.assertEqual(["verify"], self.services["verifier"]["profiles"])
 
     def test_only_four_loopback_publications(self):
@@ -174,6 +176,12 @@ class ComposeContract(unittest.TestCase):
         self.assertEqual("service_healthy", self.services["idp-service"]["depends_on"]["audit-service"]["condition"])
         self.assertEqual("service_healthy", self.services["tc-ui"]["depends_on"]["query-api"]["condition"])
         self.assertEqual("service_healthy", self.services["load-generator"]["depends_on"]["idp-service"]["condition"])
+        settings = self.services["demo-settings-init"]
+        self.assertEqual("service_healthy", settings["depends_on"]["query-api"]["condition"])
+        self.assertEqual("service_healthy", settings["depends_on"]["idp-service"]["condition"])
+        self.assertEqual("service_completed_successfully", settings["depends_on"]["keycloak-init"]["condition"])
+        self.assertEqual("service_started", settings["depends_on"]["load-generator"]["condition"])
+        self.assertIn("ADMIN_USER_PASSWORD", settings["environment"])
 
     def test_least_privilege_networks_and_no_docker_socket(self):
         self.assertEqual({"backend"}, set(self.services["postgres"]["networks"]))
@@ -240,6 +248,7 @@ class ComposeContract(unittest.TestCase):
             "DEMO_USER_PASSWORD",
             "NOACCESS_USER_PASSWORD",
             "ADMIN_USER_PASSWORD",
+            "UI_BASE_URL",
             "scope-mappings/realm",
         ):
             self.assertIn(token, init)
@@ -297,6 +306,27 @@ class ComposeContract(unittest.TestCase):
         dockerignore = (ROOT / ".dockerignore").read_text(encoding="utf-8")
         for excluded in (".git", ".env", "target", "node_modules"):
             self.assertIn(excluded, dockerignore)
+
+    def test_demo_settings_init_is_admin_idempotent_and_bounded(self):
+        script = (ROOT / "deploy/demo/settings-init/settings_init.py").read_text(encoding="utf-8")
+        for token in (
+            "keycloak_token",
+            "ADMIN_USER_PASSWORD",
+            "tcs.admin",
+            "wait_prerequisites",
+            "ensure_settings",
+            "Demo: all traces",
+            "Demo: all operations",
+            "Demo: idp.login operations",
+            "Demo: traces by client",
+            "PT24H",
+        ):
+            self.assertIn(token, script)
+        start = (ROOT / "start-demo.sh").read_text(encoding="utf-8")
+        self.assertIn("demo-settings-init", start)
+        self.assertIn("demo-readiness", start)
+        self.assertIn("/important", start)
+        self.assertIn("/settings", start)
 
 
 def _nanoseconds(value):

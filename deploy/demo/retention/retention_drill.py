@@ -73,11 +73,12 @@ class RetentionDrill:
             *args,
         ]
 
-    def execute(self, name, command, timeout=120, input_bytes=None):
+    def execute(self, name, command, timeout=120, input_bytes=None, cwd=ROOT, env=None):
         self.sequence += 1
         completed = subprocess.run(
             command,
-            cwd=ROOT,
+            cwd=cwd,
+            env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             input=input_bytes,
