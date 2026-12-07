@@ -1,16 +1,16 @@
 # Состояние оркестрации
 
-Последнее обновление: 2026-12-05 (analytics development)
+Последнее обновление: 2026-12-07 (analytics and important traces accepted)
 
 ## Текущее положение
 
 - **Автономность:** постоянное указание пользователя — выполнять весь план без ревью человека на phase gates. Независимые ревью, acceptance, тесты и коммиты остаются обязательными автоматическими проверками. Остановка возможна только при подлинном внешнем блокере или завершении плана.
-- **Текущая работа:** A1–A8 приняты; A9 demo реализован и получил infrastructure/browser APPROVE. Полный backend verify, 40 Python, 71 UI unit, реальные start-demo/Chromium/API/SQL и shortened retention PASS; isolated resources очищены, default стенд healthy. Выполняются русские README и динамическая база знаний, затем финальная приёмка A9.
+- **Текущая работа:** план аналитики и важных трейсов полностью завершён. A1–A9 приняты; финальный A9 ACCEPT — `reports/A9-acceptance.md`. Полный backend verify, 40 Python, 71 UI unit, реальные start-demo/Chromium/API/SQL и shortened retention PASS. Русские README и динамическая база знаний обновлены и проверены; isolated resources очищены. Следующий функциональный пакет не назначен.
 - **Завершённый базовый объём:** функциональный план 09 принят. Phase 7-1…7-3 реализованы, независимо проверены и приняты. Полный backend — 366 тестов, демо — 28/28. Frozen-tree live `/tmp/tcs-live-functional-final-clean/` — **PASS**, L-08…L-12 и provenance зелёные. Финальная независимая приёмка — **ACCEPT** (`reports/7-functional-final.md`).
 - **Завершённые этапы:** 0, S, 1, 2, 3 — через `e311d97` с ревью `53ea330`/`677be5d`; Phase 4 — `e5fa722`/`14e18c4`; Phase 5 — `268ed6a`/`57301d0`; Phase 6 — `21fef33`/`e7bb4c0`; Phase 7-0 — `8111b93`/`b3400a2`; Phase 7-1 — `257dafd`, nested `a556f9b`; Phase 7-2 — `c251de5`/`d55fa86`; Phase 7-3 — `f0032fa`/`73a4942`.
 - **Исключено из текущего объёма по указанию пользователя:** Phase 7-4 failover, Phase 7-5 profile-M benchmarks и Phase 7-6 production deployment (Helm/Grafana/runbook). Их незавершённые артефакты удалены; возобновление возможно только по отдельному указанию.
-- **Следующие пакеты:** A1 схема/домен → A2 настройки/security → A3/A4 important storage/read → A5/A6 operation projection/analytics → A7/A8 UI → A9 demo/acceptance.
-- **База знаний:** обновить в A9 новыми потоками аналитики и важных трейсов; до этого не менять параллельно с живой проверкой.
+- **Завершённый пакет аналитики:** A1 схема/домен → A2 настройки/security → A3/A4 important storage/read → A5/A6 operation projection/analytics → A7/A8 UI → A9 demo/docs/acceptance. Основные коммиты — от `a3f7932` до финальной приёмки A9.
+- **База знаний:** содержит новые потоки аналитики, important ingest/backfill/expiry, версионной проекции и UI; 20 диаграмм проверены в desktop/mobile Chromium и reduced-motion.
 - **Документация:** пользовательская документация, comments/Javadoc/DisplayName на русском; внутренние briefs/reports/STATE могут быть на английском.
 
 ## Проверка Phase 7-1…7-3
