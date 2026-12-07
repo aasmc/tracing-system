@@ -167,23 +167,29 @@
     <a href="#ingester">tc-ingester</a>
     <a href="#ingester-flow" class="lvl2">Потоки данных</a>
     <a href="#ingester-db" class="lvl2">Работа с БД</a>
+    <a href="#ingester-important" class="lvl2">Важные трейсы и retention</a>
     <a href="#ingester-metrics" class="lvl2">Метрики</a>
     <a href="#query">tc-query-api</a>
     <a href="#query-http" class="lvl2">HTTP API</a>
     <a href="#query-security" class="lvl2">Безопасность</a>
     <a href="#query-flow" class="lvl2">Потоки данных</a>
+    <a href="#query-projection" class="lvl2">Проекция операций</a>
+    <a href="#query-analytics" class="lvl2">Аналитика и настройки</a>
     <a href="#query-db" class="lvl2">Работа с БД</a>
     <a href="#ui">tc-ui</a>
     <a href="#ui-flow" class="lvl2">Потоки данных</a>
+    <a href="#ui-analytics" class="lvl2">Аналитика и важное</a>
     <a href="#ui-gates" class="lvl2">Гейты качества</a>
     <a href="#schema">Схема БД и мигратор</a>
     <a href="#schema-flow" class="lvl2">Потоки данных</a>
+    <a href="#schema-analytics" class="lvl2">Настройки и проекции</a>
     <a href="#testinfra">tc-test-infra</a>
     <a href="#demo">Демо-стенд</a>
     <a href="#demo-run" class="lvl2">Интерактивный запуск</a>
     <a href="#demo-flow" class="lvl2">Потоки T1–T3</a>
     <a href="#demo-compose" class="lvl2">Топология Compose</a>
     <a href="#demo-retention" class="lvl2">Retention drill</a>
+    <a href="#demo-analytics" class="lvl2">Аналитика и важное</a>
     <a href="#demo-evidence" class="lvl2">Нагрузка и доказательства</a>
   </div>
 </nav>
@@ -192,27 +198,27 @@
 <section id="overview">
   <h2>Обзор системы</h2>
   <p>TCS (tracing collection system) собирает трейсы OpenTelemetry от инструментированных сервисов и отдаёт их
-  на чтение через прикладной API. Продюсерская сторона — стартер, который приложение подключает как зависимость:
+  через прикладной API. Продюсерская сторона — стартер, который приложение подключает как зависимость:
   он заменяет штатный OTLP-экспорт OpenTelemetry отправкой трейсов в топик Kafka <code>otlp-traces</code>.
-  Консьюмерская сторона — приложение <code>tc-ingester</code>, чей прикладной слой разбирает protobuf-записи и
-  пишет спаны в PostgreSQL (схема <code>tc</code>). Чтение — <code>tc-query-api</code>: поиск трейсов по
-  значениям атрибутов, чтение трейса целиком, сборка бизнес-операций из связанных трейсов.</p>
+  Консьюмерская сторона — приложение <code>tc-ingester</code>: оно разбирает protobuf-записи, пишет обычные
+  спаны в часовые партиции PostgreSQL и по настраиваемым правилам копирует важные трейсы в отдельное долговременное
+  хранилище. <code>tc-query-api</code> ищет и читает трейсы, строит сохраняемую проекцию бизнес-операций,
+  вычисляет аналитические виджеты и управляет глобальными настройками.</p>
   <div class="note"><strong>Сквозной путь одного трейса:</strong>
     приложение со стартером → топик <code>otlp-traces</code> → прикладной слой <code>tc-ingester</code>
-    (разбор, валидация, индексирование) → партиционированные таблицы <code>tc.span</code> /
-    <code>tc.trace_attribute</code> → сервисы <code>tc-query-api</code> (поиск, сводки, представления).
-    Отклонённые записи предназначены для мёртвой очереди <code>otlp-traces.dlq</code>; партиции создаются
-    заранее и удаляются по окну хранения функциями схемы.</div>
-  <p><strong>Что уже работает, а что впереди.</strong> Путь трейса работает целиком, в обе стороны: запись —
-  пакетный Kafka-консьюмер с фиксацией смещений после коммита, реальная мёртвая очередь, обслуживание партиций
-  при старте и по расписанию, метрики приёма; чтение — REST API <code>/api/v2</code> с JWT-безопасностью,
-  RFC 9457-ошибками и генерируемым документом OpenAPI, а поверх него — веб-интерфейс <code>tc-ui</code>
-  (поиск, водопад спанов, бизнес-операции, вход через OIDC). Полный живой демо-стенд (раздел «Демо-стенд»)
-  поднимает систему целиком в Docker Compose — три бизнес-сервиса, настоящий Keycloak и браузерный сценарий
-  без единой заглушки. Совместимость проводного контракта стартера подтверждена настоящим OpenTelemetry
-  Collector, а удержание данных — изолированным retention-прогоном на реальном времени. Впереди —
-  отказоустойчивость, эталонный бенчмарк и кластерное развёртывание
-  (<span class="badge-planned">запланировано</span>).</p>
+    (разбор, валидация, индексирование) → <code>tc.span</code> / <code>tc.trace_attribute</code> → версия работы
+    для фонового projector → сохранённая бизнес-операция и аналитика в <code>tc-query-api</code>. Если атрибуты
+    совпали с правилом важности, в той же транзакции создаются долговременные копии спанов, атрибутов и ресурсов.
+    Отклонённые записи попадают в <code>otlp-traces.dlq</code>; обычные партиции удаляются через час, важные
+    данные — только после собственного <code>expires_at</code>.</div>
+  <p><strong>Что работает.</strong> Запись и чтение проверены целиком: Kafka с фиксацией смещений после коммита,
+  реальная DLQ, обслуживание партиций и важного хранилища, версионная очередь проекции без потерь при поздних
+  коммитах, REST API <code>/api/v2</code> с JWT и RFC 9457-ошибками. Поверх API работают поиск, водопад,
+  бизнес-операции, аналитический дашборд, экран важных данных и административные настройки. Полный демо-стенд
+  поднимается в Docker Compose с тремя бизнес-сервисами и настоящим Keycloak. Изолированные живые прогоны
+  подтвердили совпадение счётчиков API/SQL, runtime-настройки без пересборки, сохранение важного трейса после
+  обычного expiry и его удаление после назначенного срока. Failover, эталонный бенчмарк и production-развёртывание
+  в текущий объём не входят и этими проверками не подтверждены.</p>
   <p>Реактор <code>tcs-v2</code> состоит из модулей: стартер (<code>otlp-kafka-export-tracing-starter</code>),
   домен (<code>tc-domain</code>), доступ к данным (<code>tc-persistence</code>), приём
   (<code>tc-ingester</code>), чтение (<code>tc-query-api</code>), схема БД (<code>tc-schema-changelog</code> +
@@ -378,7 +384,20 @@
       диаграмму ниже). <code>WalkLimits</code> — границы обхода (максимум трейсов и раундов), защита от
       значения-«хаба», случайно настроенного как ключ корреляции. <code>BusinessOperation</code> — отсортированный
       результат: трейсы по идентификатору, корреляции по трейсу, началу спана, спану, ключу и значению, поэтому
-      операции с одинаковым содержимым равны независимо от порядка сборки.</li>
+      операции с одинаковым содержимым равны независимо от порядка сборки. <code>DefinitionFingerprint</code>
+      (<span class="path">.../operation/DefinitionFingerprint.java:10</span>) считает SHA-256 полного определения:
+      имени, описания и упорядоченных ключей с длинами значений. Projector сравнивает отпечаток с checkpoint и
+      при изменении перестраивает только этот вид операции.</li>
+    <li><strong>Аналитика и важность.</strong> <code>AttributeCriteria</code>
+      (<span class="path">.../criteria/AttributeCriteria.java:12</span>) разрешает до 20 непустых уникальных пар
+      и сохраняет их порядок; один ключ с разными значениями допустим. <code>AnalyticsWidget</code>
+      (<span class="path">.../analytics/AnalyticsWidget.java:34</span>) выбирает <code>TRACES</code> или
+      <code>OPERATIONS</code>, необязательные definition/group, позицию, enabled и положительную version; для
+      трейсов definition запрещён, пустые критерии означают все сущности. <code>ImportantTraceRule</code>
+      (<span class="path">.../important/ImportantTraceRule.java:26</span>) требует хотя бы один критерий: его пары
+      связаны через AND, а разные включённые правила — через OR. <code>ImportantTraceRetention</code>
+      (<span class="path">.../important/ImportantTraceRetention.java:18</span>) принимает только положительное
+      целое число секунд до 365 суток и вычисляет <code>expiresAt</code> от первого <code>received_at</code>.</li>
     <li><strong>Пакет <code>retention</code></strong> — <code>RetentionWindow</code>: окно хранения и сетка
       партиций. Границы партиций — кратные ширине моменты от <code>GRID_ORIGIN</code> (2000-01-01 UTC) — та же
       сетка, по которой <code>date_bin</code> выравнивает партиции в базе. Инварианты:
@@ -390,8 +409,9 @@
 
   <h3 id="domain-flow">Потоки данных: обход бизнес-операции (<code>OperationLinker</code>)</h3>
   <p>Бизнес-операция собирается обходом в ширину: значения корреляции → трейсы с этими значениями → новые значения
-  на этих трейсах → и так до неподвижной точки. Реализация порта в базе — <code>JdbcTraceAttributeLinks</code>
-  (см. раздел tc-persistence).</p>
+  на этих трейсах → и так до неподвижной точки. Обход выполняет фоновый <code>OperationProjector</code>, а не
+  HTTP-запрос дашборда. Порт реализует <code>RoutingTraceAttributeLinks</code>: поиск новых трейсов идёт по обычному
+  индексу, а значения уже найденных members дочитываются из обычного или живого important-хранилища.</p>
   <figure class="flow" data-flow="domainWalk">
     <svg viewBox="0 0 960 310" role="img" aria-label="Обход в ширину по значениям корреляции и трейсам">
       <g class="node" id="dw-start"><rect x="16" y="30" width="180" height="58" rx="8"/><text x="106" y="54" text-anchor="middle">WalkStart:</text><text class="small" x="106" y="72" text-anchor="middle">FromValue / FromTrace</text></g>
@@ -475,6 +495,33 @@
       <code>valuesOf</code> (значения ключей на трейсах, индекс <code>(trace_id, key)</code>). Оба запроса без
       границы по времени приёма — значение корреляции могло быть записано в любой момент окна — но с префиксом
       <code>(key, value)</code> индекса это дёшево.</li>
+    <li><code>JdbcImportantTraceWriter</code> (<span class="path">.../persistence/JdbcImportantTraceWriter.java:23</span>) —
+      реестр важного трейса, исторические совпадения правил и полные копии спанов/атрибутов/ресурсов. Копия читается
+      из обычных таблиц после записи текущего пакета, поэтому ранние и поздние спаны собираются вместе. Статистика
+      использует <code>MIN/MAX(received_at)</code> и <code>BOOL_OR(status_code=2)</code> по полному трейсу; срок
+      продлевается только новым совпадением правила, а <code>has_errors</code> не сбрасывается. Естественные PK и
+      <code>ON CONFLICT</code> делают повтор идемпотентным.</li>
+    <li><strong>Маршрутизация обычного и важного чтения.</strong> <code>RoutingTraceReader</code>
+      (<span class="path">.../persistence/RoutingTraceReader.java:23</span>) выбирает ровно одно хранилище по
+      живому <code>important_trace</code>, поэтому в первый час копии не складываются. Ресурсы и совпадения span ID
+      объединяются с приоритетом important. <code>RoutingTraceSummaryRepository</code> разделяет пакет trace ID по
+      тому же реестру, а <code>RoutingTraceAttributeLinks</code> читает корреляции members из нужного хранилища.</li>
+    <li><code>JdbcOperationWorkRequestRepository</code> (<span class="path">.../persistence/JdbcOperationWorkRequestRepository.java:14</span>) —
+      постоянная очередь pending: каждый обычный upsert и важное копирование увеличивают <code>request_version</code>
+      в той же транзакции, не трогая <code>processed_version</code>. Выборка идёт по различию версий, а не по
+      <code>received_at</code>. <code>markProcessed</code> — CAS на захваченную версию: конкурентный новый спан её
+      меняет, поэтому работа остаётся pending. Полная перестройка ставит UNION живых ordinary и неистёкших
+      important trace ID.</li>
+    <li><code>JdbcOperationProjectionRepository</code> (<span class="path">.../persistence/JdbcOperationProjectionRepository.java:32</span>) —
+      сохраняет операции и сливает ранее раздельные экземпляры. Affected instances блокируются по возрастанию UUID;
+      наименьший становится winner, membership/correlations переносятся с <code>ON CONFLICT</code>, losers
+      удаляются, primary values и агрегаты пересчитываются. Отдельные методы обновляют important-флаги и удаляют
+      обычные/полностью истёкшие операции.</li>
+    <li><code>JdbcAnalyticsRepository</code> (<span class="path">.../persistence/JdbcAnalyticsRepository.java:24</span>) —
+      статические CTE для скалярных и группированных счётчиков. AND-критерии собираются по разным спанам через
+      <code>HAVING count(DISTINCT (key,value))</code>; трейсы и операции дедуплицируются по ID, ошибки — через
+      <code>bool_or(status_code=2)</code> или флаг проекции. Группы сортируются по count/value и читаются с
+      <code>LIMIT 21</code>: 20 возвращаются, 21-я доказывает <code>groupsTruncated</code>.</li>
     <li><code>JdbcPartitionRepository</code> (<span class="path">.../persistence/JdbcPartitionRepository.java:17</span>) —
       тонкие вызовы <code>SECURITY DEFINER</code>-функций схемы <code>tc</code> (см. раздел «Схема БД и
       мигратор») плюс advisory-блокировка обслуживания: <code>pg_try_advisory_xact_lock</code> с фиксированным
@@ -543,6 +590,19 @@
       поиска; второй индекс <code>(trace_id, key) INCLUDE (value, span_id, start_time)</code> — для корреляций.</td></tr>
     <tr><td><code>tc.data_partition</code></td><td>Учёт созданных партиций (родитель, имя, границы), чтобы
       обслуживание не разбирало <code>pg_class.relpartbound</code>.</td></tr>
+    <tr><td><code>runtime_settings_revision</code>, <code>analytics_widget*</code>, <code>important_rule*</code></td>
+      <td>Глобальные настройки и единая ревизия. Критерии каскадно принадлежат виджету/правилу; position задаёт
+      порядок и ограничение 0…19, уникальность запрещает повтор пары. Версии нужны optimistic locking.</td></tr>
+    <tr><td><code>important_trace</code>, <code>important_trace_rule_match</code>, <code>important_span</code>,
+      <code>important_trace_attribute</code>, <code>important_resource</code></td><td>Несекционированное долговременное
+      хранилище. Реестр задаёт единый срок трейса; matches, спаны и атрибуты удаляются каскадом. Match хранит снимок
+      имени правила без FK на настройку, поэтому удаление правила не стирает историю. У спана настоящий PK
+      <code>(trace_id, span_id)</code>, а ресурсы разделяются и очищаются отдельно.</td></tr>
+    <tr><td><code>operation_instance</code>, <code>operation_trace</code>, <code>operation_correlation</code>,
+      <code>operation_projection_checkpoint</code>, <code>operation_work_request</code></td>
+      <td>Сохранённая проекция и её pending-очередь. Membership намеренно не имеет FK на трейс: после ordinary
+      expiry сохраняются метаданные частичной операции. Correlation денормализует definition для прямого поиска;
+      checkpoint хранит fingerprint; версии работы защищают от потери конкурентных спанов.</td></tr>
   </table>
   <div class="note">Первичных ключей у <code>span</code> и <code>trace_attribute</code> нет намеренно: PK
   секционированной таблицы обязан включать ключ секционирования, то есть мог бы быть только
@@ -581,6 +641,14 @@
     <li><strong>Корреляции</strong> (<code>JdbcTraceAttributeLinks</code>): тот же приём «таблицы из параметров»
       через <code>JOIN unnest(:keys, :values)</code>; <code>ORDER BY trace_id LIMIT</code> при переполнении
       возвращает наименьшие идентификаторы — обход детерминирован.</li>
+    <li><strong>Аналитика.</strong> CTE <code>matched</code> доказывает AND по разным спанам, а следующий CTE
+      сворачивает сущность один раз: несколько совпавших спанов не завышают count. Для операции без критериев окно
+      применяется к <code>started_at</code>; с критериями достаточно совпадения одного member. Группировка сначала
+      делает <code>DISTINCT (entity ID, value)</code>, поэтому multi-value сущность даёт по одному голосу в каждой
+      своей группе.</li>
+    <li><strong>Слияние операций.</strong> Поиск affected IDs объединяет совпавшие correlations и trigger trace;
+      <code>FOR UPDATE ORDER BY id</code> фиксирует порядок блокировок. Winner — наименьший UUID. Membership,
+      correlations и первичные значения затем отражают объединённый граф, а ошибка и truncated только прилипают.</li>
   </ul>
 </section>
 
@@ -589,18 +657,18 @@
 
   <h3>Назначение</h3>
   <p>Сервис приёма: пакетный Kafka-консьюмер читает топик <code>otlp-traces</code>, слушатель делегирует пакет
-  <code>IngestService</code>, который пишет трейсы в PostgreSQL одной транзакцией. Контейнер фиксирует смещения
-  (<code>AckMode.BATCH</code>) только после возврата слушателя, то есть после коммита транзакции базы: строки
-  всегда записаны раньше смещений, а сбой между ними даёт идемпотентный повтор, а не потерю. Отклонённые записи
-  синхронно публикуются в мёртвую очередь <code>otlp-traces.dlq</code> с причиной. Партиции и ресурсы
-  обслуживаются один раз при старте (до первого опроса Kafka) и дальше по расписанию. Повторная обработка
-  безопасна: запись идемпотентна (<code>ON CONFLICT DO NOTHING</code>).</p>
+  <code>IngestService</code>, который пишет трейсы в PostgreSQL одной транзакцией. После обычной записи он по
+  снимку правил классифицирует важные трейсы и копирует их в долговременное хранилище; оба действия атомарны.
+  Контейнер фиксирует смещения (<code>AckMode.BATCH</code>) только после коммита: сбой даёт идемпотентный повтор,
+  а не потерю. Отклонённые записи синхронно публикуются в DLQ. Партиции обслуживаются при старте и по расписанию;
+  независимый maintenance выполняет backfill новых правил и expiry важных трейсов.</p>
 
   <h3>Как устроен</h3>
   <ul>
     <li><code>IngestService</code> (<span class="path">tc-ingester/src/main/java/ru/aasmc/tracing/collector/ingest/IngestService.java:47</span>) —
-      оркестратор пакета: метка записи → разбор → построение пакета → фильтр кеша ресурсов → запись → запоминание
-      в кеш после коммита. Записи без метки времени (<code>NO_TIMESTAMP</code>) явно считаются просроченными:
+      оркестратор пакета: метка записи → разбор → построение пакета → фильтр кеша ресурсов → обычная запись →
+      классификация/копия важных трейсов → запоминание ресурсов после коммита. Обычный writer и important writer
+      публикуют trace ID в <code>operation_work_request</code> той же транзакцией. Записи без метки времени (<code>NO_TIMESTAMP</code>) явно считаются просроченными:
       возраст не проверить, а хранить без времени приёма некуда. Заголовки поисковых ключей с пустым значением
       пропускаются. Ключу записи не доверяют: идентификаторы берутся из полезной нагрузки, а расхождение ключа
       лишь считается (<code>keyMismatches</code>). Метод не касается метрик: итог
@@ -747,6 +815,45 @@
       <code>23514</code>/<code>55P03</code> — см. диаграмму в разделе «Демо-стенд».</li>
   </ul>
 
+  <h3 id="ingester-important">Важные трейсы: снимок правил, копирование и expiry</h3>
+  <p><code>ImportantRulesCache</code> читает одну ревизию на каждый пакет. При её смене он загружает включённые
+  правила и повторно читает ревизию: равенство before/after доказывает согласованность снимка при READ COMMITTED.
+  Иммутабельный <code>ImportantRulesSnapshot</code> публикуется через <code>volatile</code>; три нестабильные
+  попытки приводят к повтору пакета, а не к классификации по смешанной версии.</p>
+  <figure class="flow" data-flow="importantIngest">
+    <svg viewBox="0 0 1000 300" role="img" aria-label="Снимок правил, AND/OR классификация и атомарная копия полного важного трейса">
+      <g class="node" id="ii-batch"><rect x="14" y="30" width="140" height="58" rx="8"/><text x="84" y="54" text-anchor="middle">Обычный пакет</text><text class="small" x="84" y="72" text-anchor="middle">spans + attributes</text></g>
+      <g class="node" id="ii-cache"><rect x="184" y="30" width="150" height="58" rx="8"/><text x="259" y="54" text-anchor="middle">RulesCache</text><text class="small" x="259" y="72" text-anchor="middle">revision → snapshot</text></g>
+      <g class="node" id="ii-class"><rect x="364" y="30" width="150" height="58" rx="8"/><text x="439" y="54" text-anchor="middle">Classifier</text><text class="small" x="439" y="72" text-anchor="middle">AND в правиле · OR правил</text></g>
+      <g class="node" id="ii-stats"><rect x="544" y="30" width="150" height="58" rx="8"/><text x="619" y="54" text-anchor="middle">Полный трейс</text><text class="small" x="619" y="72" text-anchor="middle">MIN/MAX · BOOL_OR</text></g>
+      <g class="node store" id="ii-copy"><rect x="724" y="30" width="250" height="58" rx="8"/><text x="849" y="54" text-anchor="middle">JdbcImportantTraceWriter</text><text class="small" x="849" y="72" text-anchor="middle">registry + matches + полные копии</text></g>
+      <g class="node store" id="ii-tables"><rect x="364" y="190" width="330" height="62" rx="8"/><text x="529" y="214" text-anchor="middle">important_* + operation_work_request</text><text class="small" x="529" y="234" text-anchor="middle">та же транзакция · ON CONFLICT</text></g>
+      <path class="edge" d="M154 59 H184"/><path class="edge" d="M334 59 H364"/><path class="edge" d="M514 59 H544"/><path class="edge" d="M694 59 H724"/>
+      <path class="edge" d="M619 88 V190"/>
+      <g class="token hidden" id="ii-t1"><circle r="8" fill="#177245"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">T</text></g>
+    </svg>
+    <div class="flow-bar"><button type="button" class="flow-toggle" aria-pressed="false">Пауза</button><span class="flow-progress" aria-hidden="true"></span></div>
+    <figcaption class="flow-caption"></figcaption><details class="flow-steps"><summary>Шаги потока текстом</summary><ol></ol></details>
+  </figure>
+  <p>Backfill и очистка выполняются отдельным <code>ImportantTraceMaintenanceScheduler</code>. Пул планировщика
+  содержит два потока, а advisory-ключ <code>tcimport</code> отличается от ключа партиций: догоняющее копирование
+  не блокирует создание/удаление обычных партиций, но два экземпляра important-maintenance сериализуются.</p>
+  <figure class="flow" data-flow="importantMaintenance">
+    <svg viewBox="0 0 1000 290" role="img" aria-label="Backfill по версии правила с afterCommit и пакетная очистка важных данных">
+      <g class="node" id="im-sched"><rect x="14" y="30" width="150" height="58" rx="8"/><text x="89" y="54" text-anchor="middle">Scheduler</text><text class="small" x="89" y="72" text-anchor="middle">pool 2 · fixedDelay</text></g>
+      <g class="node" id="im-lock"><rect x="194" y="30" width="160" height="58" rx="8"/><text x="274" y="54" text-anchor="middle">Advisory lock</text><text class="small" x="274" y="72" text-anchor="middle">tcimport · отдельный ключ</text></g>
+      <g class="node" id="im-fill"><rect x="384" y="30" width="170" height="58" rx="8"/><text x="469" y="54" text-anchor="middle">ImportantBackfill</text><text class="small" x="469" y="72" text-anchor="middle">page + keyset по версии</text></g>
+      <g class="node" id="im-commit"><rect x="584" y="30" width="170" height="58" rx="8"/><text x="669" y="54" text-anchor="middle">afterCommit</text><text class="small" x="669" y="72" text-anchor="middle">cursor + completedVersion</text></g>
+      <g class="node danger" id="im-expire"><rect x="784" y="30" width="190" height="58" rx="8"/><text x="879" y="54" text-anchor="middle">expires_at ≤ now</text><text class="small" x="879" y="72" text-anchor="middle">batch delete + orphan resources</text></g>
+      <g class="node store" id="im-gauge"><rect x="384" y="180" width="370" height="58" rx="8"/><text x="569" y="204" text-anchor="middle">tcs.important.backfill.pending</text><text class="small" x="569" y="222" text-anchor="middle">состояние меняется только после коммита</text></g>
+      <path class="edge" d="M164 59 H194"/><path class="edge" d="M354 59 H384"/><path class="edge" d="M554 59 H584"/><path class="edge" d="M754 59 H784"/>
+      <path class="edge" d="M669 88 C 650 130, 610 150, 590 180"/>
+      <g class="token hidden" id="im-t1"><circle r="8" fill="#1d4ed8"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">m</text></g>
+    </svg>
+    <div class="flow-bar"><button type="button" class="flow-toggle" aria-pressed="false">Пауза</button><span class="flow-progress" aria-hidden="true"></span></div>
+    <figcaption class="flow-caption"></figcaption><details class="flow-steps"><summary>Шаги потока текстом</summary><ol></ol></details>
+  </figure>
+
   <h3 id="ingester-metrics">Метрики</h3>
   <p>Метрики приёма записывает слушатель и только после возврата транзакционного
   <code>IngestService.ingest</code> — к этому моменту коммит базы состоялся. Семантика счётчиков —
@@ -763,6 +870,10 @@
       <code>tcs.ingest.attributes.too.long</code> — поисковые формы, отброшенные по пределу длины;</li>
     <li><code>tcs.ingest.batch.duration</code> и <code>tcs.ingest.batch.size</code> — только для закоммиченных
       пакетов: таймер измеряет полезную работу приёма, а не ожидание базы во время сбоев с повторами;</li>
+    <li><code>tcs.important.traces</code> и <code>tcs.important.spans</code> — трейсы и спаны, скопированные
+      закоммиченными пакетами; <code>tcs.important.backfill.traces</code> и <code>tcs.important.expired</code> —
+      догнанные и истёкшие трейсы, инкремент после соответствующего коммита;
+      <code>tcs.important.backfill.pending</code> — включённые правила, ещё не догнанные на текущей версии;</li>
     <li><code>tcs.partitions.ahead</code> — gauge запаса покрытия в секундах от текущего времени до
       <code>coveredUntil()</code>; читается живьём при каждом опросе метрик, поэтому остановившееся обслуживание
       видно как тающий запас. Исчерпанное покрытие и недоступная база прижимают его к нулю — отрицательный запас
@@ -778,11 +889,11 @@
   <h2>tc-query-api</h2>
 
   <h3>Назначение</h3>
-  <p>Прикладной API чтения (только чтение): REST <code>/api/v2</code> поверх сервисного слоя — поиск трейсов по
-  значениям атрибутов страницами, чтение трейса и поиск трейсов по спану, бизнес-операции и автодополнение
-  ключей атрибутов. Каждый эндпоинт требует JWT со scope <code>tcs.read</code>, ошибки возвращаются как
-  RFC 9457 <code>ProblemDetail</code> со стабильным кодом, а документ OpenAPI генерируется springdoc и сверяется
-  с канонической копией в ресурсах модуля. Веб-интерфейс (<code>tc-ui</code>) работает поверх этого API.</p>
+  <p>Прикладной API: чтение обычных и важных трейсов, сохранённых бизнес-операций и аналитики, а также CRUD
+  глобальных виджетов и правил важности. GET требует JWT со scope <code>tcs.read</code>; POST/PUT/DELETE настроек —
+  <code>tcs.admin</code>. Фоновый projector материализует операции из pending-очереди, а HTTP-запросы читают уже
+  готовую проекцию без обхода графа. Ошибки возвращаются как RFC 9457 <code>ProblemDetail</code>, канонический
+  OpenAPI генерируется springdoc, а веб-интерфейс использует сгенерированный из него клиент.</p>
 
   <h3>Как устроен</h3>
   <ul>
@@ -804,14 +915,25 @@
       <code>{"$kvlist": {…}}</code> — вложенная карта; оба тега разбираются рекурсивно внутри массивов и карт,
       поэтому пользовательская kvlist с единственным ключом <code>$bytes</code> или <code>$kvlist</code>
       round-trip'ится как kvlist, а не превращается в байты). Неизвестный трейс — <code>TRACE_NOT_FOUND</code>.</li>
-    <li><code>BusinessOperationService</code> / <code>BusinessOperationServiceImpl</code> (<span class="path">.../query/BusinessOperationServiceImpl.java:28</span>) —
-      обход выполняет доменный <code>OperationLinker</code> над портом <code>TraceAttributeLinks</code>; старт —
-      от значения (<code>FromValue</code>) или от трейса (<code>FromTrace</code>). Сводки трейсов операции —
-      одним запросом; сортировка по началу и идентификатору. Определения операций и границы обхода —
-      настройки <code>tcs.business-operations</code> (<code>BusinessOperationProperties</code>); недопустимая
-      конфигурация роняет старт контекста, проверяясь теми же доменными типами, что использует обход.</li>
+    <li><code>BusinessOperationServiceImpl</code> (<span class="path">.../query/BusinessOperationServiceImpl.java:28</span>) —
+      читает сохранённую проекцию без <code>OperationLinker</code>. Сводки доступных members маршрутизируются между
+      ordinary/important, истёкшие members пропускаются и отражаются в <code>partial</code>, а <code>dataAsOf</code>
+      показывает время проекции. Для отображения связей выполняется только плоский <code>valuesOf</code> уже
+      найденных members. Определения и лимиты задаёт <code>BusinessOperationProperties</code>; фоновый projector
+      использует их вместе с доменным обходом.</li>
+    <li><strong>Настройки и аналитика.</strong> <code>AnalyticsSettingsService</code> и
+      <code>ImportantRuleSettingsService</code> выполняют CRUD с optimistic locking по <code>version</code>.
+      Каждая mutation правила увеличивает общую <code>runtime_settings_revision</code> в той же транзакции; виджеты
+      её не меняют, потому что ingester кеширует только правила. <code>SettingsValidation</code> разрешает лишь
+      существующие definitions и ключи, реально виденные в поисковом индексе. <code>AnalyticsService</code>
+      вычисляет включённые виджеты в одном REPEATABLE READ snapshot, проверяет ISO-8601 window и его максимум,
+      а группы ограничивает 20 элементами.</li>
+    <li><strong>Важные данные.</strong> <code>ImportantTraceService</code> выполняет поиск без обычного часового
+      clamp, учитывая только неистёкший реестр, а статистику ограничивает отдельными important-окнами.
+      <code>ImportantOperationService</code> читает проекцию и routed summaries, не вызывая linker.</li>
     <li><code>QueryTransactions</code> (<span class="path">.../query/QueryTransactions.java:22</span>) — каждое
-      чтение в транзакции только для чтения с таймаутом оператора (см. «Работа с БД»).</li>
+      чтение в read-only REPEATABLE READ транзакции с таймаутом оператора. Первый SELECT открывает общий snapshot:
+      маршрутизация, спаны, ресурсы, сводки и metadata видят одно состояние даже при конкурентном drop/expiry.</li>
     <li><code>AttributeKeysCache</code> (<span class="path">.../query/AttributeKeysCache.java:16</span>) — список
       ключей кешируется на <code>attribute-keys-cache-ttl</code>: автодополнение спрашивает его на каждый запрос,
       а skip scan — самый дорогой из небольших запросов модуля. Время — из бина <code>Clock</code>, тесты
@@ -830,7 +952,8 @@
     <li><code>PersistenceAdaptersConfiguration</code> (<span class="path">.../query/PersistenceAdaptersConfiguration.java:25</span>) —
       регистрирует читающие JDBC-адаптеры явным <code>@Import</code>, а не сканированием пакета персистентности:
       на тестовом classpath рядом лежит тестовый модуль со своим приложением, и сканирование подхватило бы его.
-      Пишущие адаптеры модулю чтения не нужны.</li>
+      Импортируются также репозитории настроек, проекции и версионной очереди: query-api — единственный владелец
+      этих данных, а содержимое ordinary спанов он не изменяет.</li>
     <li><code>QueryApiApplication</code> (<span class="path">.../query/QueryApiApplication.java:15</span>) — точка
       входа; объявляет бин <code>Clock</code> (UTC): время читается только из него.</li>
     <li><code>SearchController</code> (<span class="path">.../query/SearchController.java:26</span>) —
@@ -849,9 +972,12 @@
       сразу, несколько показывает списком); пустой список — спана нет в окне хранения.</li>
     <li><code>BusinessOperationController</code> (<span class="path">.../query/BusinessOperationController.java:17</span>) —
       <code>GET /business-operation-definitions</code> (виды операций с пометкой <code>seenInWindow</code> у
-      ключей) и <code>GET /business-operations/{definition}?key=…&amp;value=…</code> (обход операции от значения;
-      неизвестное имя — <code>UNKNOWN_DEFINITION</code>, ключ вне определения —
-      <code>KEY_NOT_IN_DEFINITION</code>).</li>
+      ключей) и <code>GET /business-operations/{definition}?key=…&amp;value=…</code> (сохранённая операция от
+      значения; неизвестное имя — <code>UNKNOWN_DEFINITION</code>, ключ вне определения —
+      <code>KEY_NOT_IN_DEFINITION</code>). <code>AnalyticsController</code> и
+      <code>AnalyticsSettingsController</code> обслуживают агрегаты, options, attribute-values и CRUD виджетов;
+      <code>ImportantRuleSettingsController</code>, <code>ImportantTraceController</code> и
+      <code>ImportantOperationController</code> — правила и важные представления.</li>
     <li><code>QueryApiExceptionHandler</code> (<span class="path">.../query/QueryApiExceptionHandler.java:16</span>) —
       переводит исключения в RFC 9457 <code>ProblemDetail</code> со стабильным свойством <code>code</code>
       (см. таблицу в «HTTP API»): нарушения параметров — 400, отсутствующие объекты — 404, таймаут оператора —
@@ -881,8 +1007,18 @@
       (кешированный skip scan)</td><td>503</td></tr>
     <tr><td><code>GET /api/v2/business-operation-definitions</code></td><td>Настроенные виды операций</td>
       <td>503</td></tr>
-    <tr><td><code>GET /api/v2/business-operations/{definition}</code></td><td>Обход операции от значения
-      (<code>key</code> + <code>value</code>)</td><td>400, 404, 503</td></tr>
+    <tr><td><code>GET /api/v2/business-operations/{definition}</code></td><td>Сохранённая операция от значения
+      (<code>key</code> + <code>value</code>), включая <code>partial</code> и <code>dataAsOf</code></td><td>400, 404, 503</td></tr>
+    <tr><td><code>GET /api/v2/analytics/options</code>, <code>GET /analytics</code>,
+      <code>GET /analytics/attribute-values</code></td><td>Разрешённые обычные/important окна, результаты виджетов
+      и подсказки значений</td><td>400, 503</td></tr>
+    <tr><td><code>GET/POST /api/v2/analytics/widgets</code>, <code>PUT/DELETE /analytics/widgets/{id}</code></td>
+      <td>Глобальные настройки виджетов с version; mutation только admin</td><td>400, 403, 404, 409</td></tr>
+    <tr><td><code>GET/POST /api/v2/important-rules</code>, <code>PUT/DELETE /important-rules/{id}</code></td>
+      <td>Правила важности, критерии и retention; mutation увеличивает revision</td><td>400, 403, 404, 409</td></tr>
+    <tr><td><code>GET /api/v2/important-traces</code>, <code>/important-traces/stats</code>,
+      <code>/important-operations</code></td><td>Только неистёкшие важные трейсы/операции, stats с errorRate,
+      keyset-страницы и фильтры</td><td>400, 503</td></tr>
   </table>
   <p>Курсор страницы — только идентификатор трейса последней строки (см. «Работа с БД»). Атрибуты в ответах
   типизированы (<code>AttributeViews</code>): 64-битные целые — десятичной строкой, чтобы не терять точность в
@@ -893,7 +1029,14 @@
     <tr><td>400</td><td><code>NO_CRITERIA</code>, <code>TOO_MANY_CRITERIA</code>,
       <code>INVALID_TIME_RANGE</code>, <code>INVALID_CURSOR</code>, <code>INVALID_TRACE_ID</code>,
       <code>INVALID_SPAN_ID</code>, <code>KEY_NOT_IN_DEFINITION</code></td></tr>
-    <tr><td>404</td><td><code>TRACE_NOT_FOUND</code>, <code>UNKNOWN_DEFINITION</code></td></tr>
+    <tr><td>400</td><td>Новые настройки добавляют <code>INVALID_ANALYTICS_WINDOW</code>,
+      <code>ANALYTICS_WINDOW_TOO_LARGE</code>, <code>UNKNOWN_ATTRIBUTE_KEY</code>,
+      <code>UNKNOWN_WIDGET_DEFINITION</code>, <code>INVALID_ANALYTICS_WIDGET</code>,
+      <code>INVALID_IMPORTANT_TRACE_RULE</code> и <code>INVALID_IMPORTANT_TRACE_RETENTION</code>.</td></tr>
+    <tr><td>404</td><td><code>TRACE_NOT_FOUND</code>, <code>UNKNOWN_DEFINITION</code>,
+      <code>WIDGET_NOT_FOUND</code>, <code>IMPORTANT_RULE_NOT_FOUND</code></td></tr>
+    <tr><td>409</td><td><code>SETTINGS_VERSION_CONFLICT</code> — переданная version устарела; клиент должен
+      перечитать настройку, а не перезаписывать чужое изменение.</td></tr>
     <tr><td>503</td><td><code>QUERY_TIMEOUT</code> — реальное прерывание оператора по
       <code>statement_timeout</code> (SQLSTATE <code>57014</code>)</td></tr>
   </table>
@@ -906,7 +1049,9 @@
       <span class="path">.../query/SecurityConfiguration.java:27</span>): издатель задаётся
       <code>issuer-uri</code> — декодер строится по OIDC discovery и проверяет подпись по JWKS, издателя и срок
       действия токена. Каждый <code>/api/**</code> требует authority <code>SCOPE_&lt;required-scope&gt;</code>
-      (умолчание <code>tcs.read</code>, <code>tcs.security.required-scope</code>).</li>
+      (умолчание <code>tcs.read</code>, <code>tcs.security.required-scope</code>). Matchers mutation настроек
+      проверяются раньше общего <code>/api/**</code>: POST/PUT/DELETE виджетов и правил требуют
+      <code>SCOPE_tcs.admin</code>, поэтому читатель получает 403 даже при прямом HTTP-вызове.</li>
     <li><strong>Открытое и ограниченное.</strong> <code>/actuator/health/**</code> — публичен;
       <code>/v3/api-docs*</code> — публичен (его читает генератор клиента UI);
       <code>/actuator/prometheus</code> — только из сетей <code>tcs.security.prometheus-allowed-cidrs</code>
@@ -914,7 +1059,7 @@
       (stateless), CSRF отключён — cookie-аутентификации нет.</li>
     <li><strong>CORS</strong> — только для <code>/api/**</code>: источники из
       <code>tcs.security.cors-allowed-origins</code> (пустой список запрещает кросс-доменные запросы), методы —
-      только GET, заголовки — <code>Authorization</code> и <code>Content-Type</code>, наружу открыт заголовок
+      GET, POST, PUT и DELETE, заголовки — <code>Authorization</code> и <code>Content-Type</code>, наружу открыт заголовок
       <code>Warning</code>, чтобы кросс-доменный клиент читал предупреждения о послаблениях поиска.</li>
   </ul>
 
@@ -923,8 +1068,8 @@
   представлений, а <code>OpenApiConfiguration</code> (<span class="path">.../query/OpenApiConfiguration.java:35</span>)
   добавляет то, что из кода не выводится: схему безопасности Bearer JWT, расширение <code>x-attr-criteria</code>
   у поиска (префикс <code>attr.</code>, строковые значения, хотя бы один критерий, повтор параметра — отдельное
-  «И»-условие), общую схему <code>ProblemDetail</code>, реальные ответы с ошибками (400/404/503) у каждой
-  операции и заголовок <code>Warning</code> у ответа поиска. Порядок наполнения фиксирован, поэтому документ
+  «И»-условие), общую схему <code>ProblemDetail</code>, ответы 400/403/404/409/503 по фактическим контроллерам
+  и заголовок <code>Warning</code> у ответа поиска. Порядок наполнения фиксирован, поэтому документ
   детерминирован; его каноническая копия — ресурс модуля
   <code>openapi/tc-query-api.openapi.yaml</code>, и тест сверяет с ней живой документ байт в байт (плюс
   JSON-вариант и семантику расширений). Необязательные поля представлений объявлены объединениями типов
@@ -988,11 +1133,56 @@
     <details class="flow-steps"><summary>Шаги потока текстом</summary><ol></ol></details>
   </figure>
 
+  <h3 id="query-projection">Фоновая проекция бизнес-операций</h3>
+  <p><code>OperationProjector</code> работает bounded batch в REPEATABLE READ под advisory lock
+  <code>all-definitions</code>. Persistent pending не зависит от порядка коммита и не отбрасывает работу по
+  high-water <code>received_at</code>. Каждый trace обрабатывается всеми definitions; завершение фиксируется CAS
+  только на захваченную <code>request_version</code>.</p>
+  <figure class="flow" data-flow="operationProjection">
+    <svg viewBox="0 0 1000 360" role="img" aria-label="Projector читает версионную pending-работу, строит граф, сливает операции и завершает версию CAS">
+      <g class="node" id="op-queue"><rect x="14" y="30" width="170" height="58" rx="8"/><text x="99" y="54" text-anchor="middle">operation_work_request</text><text class="small" x="99" y="72" text-anchor="middle">request &gt; processed</text></g>
+      <g class="node" id="op-def"><rect x="214" y="30" width="170" height="58" rx="8"/><text x="299" y="54" text-anchor="middle">ensureDefinition</text><text class="small" x="299" y="72" text-anchor="middle">fingerprint + rebuild</text></g>
+      <g class="node" id="op-link"><rect x="414" y="30" width="170" height="58" rx="8"/><text x="499" y="54" text-anchor="middle">OperationLinker</text><text class="small" x="499" y="72" text-anchor="middle">FromTrace · fallback FromValue</text></g>
+      <g class="node store" id="op-merge"><rect x="614" y="30" width="180" height="58" rx="8"/><text x="704" y="54" text-anchor="middle">Merge projection</text><text class="small" x="704" y="72" text-anchor="middle">наименьший UUID — winner</text></g>
+      <g class="node" id="op-cas"><rect x="824" y="30" width="160" height="58" rx="8"/><text x="904" y="54" text-anchor="middle">markProcessed</text><text class="small" x="904" y="72" text-anchor="middle">CAS на request_version</text></g>
+      <g class="node store" id="op-store"><rect x="214" y="210" width="370" height="62" rx="8"/><text x="399" y="234" text-anchor="middle">instance + trace + correlation + checkpoint</text><text class="small" x="399" y="254" text-anchor="middle">REPEATABLE READ · одна транзакция batch</text></g>
+      <g class="node" id="op-clean"><rect x="624" y="210" width="260" height="62" rx="8"/><text x="754" y="234" text-anchor="middle">Refresh + cleanup + metrics</text><text class="small" x="754" y="254" text-anchor="middle">important flags · partial retention</text></g>
+      <path class="edge" d="M184 59 H214"/><path class="edge" d="M384 59 H414"/><path class="edge" d="M584 59 H614"/><path class="edge" d="M794 59 H824"/>
+      <path class="edge" d="M704 88 C 650 150, 520 160, 470 210"/><path class="edge" d="M904 88 C 890 150, 820 170, 790 210"/>
+      <g class="token hidden" id="op-t1"><circle r="8" fill="#1d4ed8"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">v</text></g>
+    </svg>
+    <div class="flow-bar"><button type="button" class="flow-toggle" aria-pressed="false">Пауза</button><span class="flow-progress" aria-hidden="true"></span></div>
+    <figcaption class="flow-caption"></figcaption><details class="flow-steps"><summary>Шаги потока текстом</summary><ol></ol></details>
+  </figure>
+
+  <h3 id="query-analytics">Аналитика, настройки и важное чтение</h3>
+  <figure class="flow" data-flow="analyticsRead">
+    <svg viewBox="0 0 1000 330" role="img" aria-label="Аналитический HTTP-запрос вычисляет виджеты SQL CTE в одном снимке без обхода графа">
+      <g class="node" id="an-http"><rect x="14" y="30" width="160" height="58" rx="8"/><text x="94" y="54" text-anchor="middle">GET /analytics</text><text class="small" x="94" y="72" text-anchor="middle">window · tcs.read</text></g>
+      <g class="node" id="an-window"><rect x="204" y="30" width="160" height="58" rx="8"/><text x="284" y="54" text-anchor="middle">Clock + window</text><text class="small" x="284" y="72" text-anchor="middle">default/presets/max</text></g>
+      <g class="node" id="an-widgets"><rect x="394" y="30" width="160" height="58" rx="8"/><text x="474" y="54" text-anchor="middle">Enabled widgets</text><text class="small" x="474" y="72" text-anchor="middle">criteria · definition · group</text></g>
+      <g class="node" id="an-tx"><rect x="584" y="30" width="170" height="58" rx="8"/><text x="669" y="54" text-anchor="middle">QueryTransactions</text><text class="small" x="669" y="72" text-anchor="middle">REPEATABLE READ · timeout</text></g>
+      <g class="node store" id="an-sql"><rect x="784" y="30" width="190" height="58" rx="8"/><text x="879" y="54" text-anchor="middle">JdbcAnalyticsRepository</text><text class="small" x="879" y="72" text-anchor="middle">CTE · DISTINCT · LIMIT 21</text></g>
+      <g class="node" id="an-result"><rect x="394" y="210" width="360" height="62" rx="8"/><text x="574" y="234" text-anchor="middle">count + errors + groups + dataAsOf</text><text class="small" x="574" y="254" text-anchor="middle">без OperationLinker в request path</text></g>
+      <path class="edge" d="M174 59 H204"/><path class="edge" d="M364 59 H394"/><path class="edge" d="M554 59 H584"/><path class="edge" d="M754 59 H784"/>
+      <path class="edge" d="M879 88 C 860 160, 700 180, 660 210"/>
+      <g class="token hidden" id="an-t1"><circle r="8" fill="#177245"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">A</text></g>
+    </svg>
+    <div class="flow-bar"><button type="button" class="flow-toggle" aria-pressed="false">Пауза</button><span class="flow-progress" aria-hidden="true"></span></div>
+    <figcaption class="flow-caption"></figcaption><details class="flow-steps"><summary>Шаги потока текстом</summary><ol></ol></details>
+  </figure>
+  <p>Обычный и важный поиск разделены. Обычный сохраняет часовой clamp; important проверяет
+  <code>expires_at &gt; now</code> и использует собственные окна. Детали трейса по прежнему URL выбираются
+  маршрутизатором по живому реестру, поэтому важный waterfall доступен после ordinary expiry, но после собственного
+  expiry исчезает. Важная операция сохраняет метаданные membership, а <code>partial=true</code> честно отмечает
+  неважные members, уже удалённые обычным retention.</p>
+
   <h3 id="query-db">Работа с БД</h3>
   <ul>
-    <li><strong>Транзакции чтения.</strong> <code>QueryTransactions.read</code> открывает транзакцию только для
-      чтения и первым оператором ставит таймаут: <code>SELECT set_config('statement_timeout', :timeout, true)</code> —
-      параметризуемый эквивалент <code>SET LOCAL</code>. Прерывание по таймауту (SQLSTATE <code>57014</code>)
+    <li><strong>Транзакции чтения.</strong> <code>QueryTransactions.read</code> открывает read-only
+      <strong>REPEATABLE READ</strong> транзакцию и первым оператором ставит таймаут:
+      <code>SELECT set_config('statement_timeout', :timeout, true)</code> — параметризуемый эквивалент
+      <code>SET LOCAL</code> и одновременно начало общего snapshot. Прерывание по таймауту (SQLSTATE <code>57014</code>)
       превращается в <code>QueryTimeoutException</code>; остальные ошибки базы пробрасываются как есть.</li>
     <li><strong>Нижняя граница времени приёма.</strong> Поиск передаёт в SQL
       <code>receivedFrom = from − clock-skew-allowance</code>: спан принят не раньше, чем начался, с точностью до
@@ -1003,9 +1193,11 @@
       мог бы повториться или пропасть между страницами. Keyset по идентификатору в сочетании с границей
       <code>received_at</code> даёт страницы, которые не «плывут» ни при параллельных вставках, ни при поздних
       спанах.</li>
-    <li><strong>Истёкшие трейсы.</strong> И поиск, и сборка бизнес-операции читают сводки отдельным запросом после
-      нахождения трейсов; трейс, чьи спаны истекли между двумя чтениями, молча пропускается — страница просто
-      короче.</li>
+    <li><strong>Истёкшие и частичные данные.</strong> Общий REPEATABLE READ snapshot не даёт трейсу исчезнуть
+      между маршрутизацией, сводкой и metadata одного запроса. На следующем запросе expired ordinary трейс
+      отсутствует; живой important читается из копии. Проекция сохраняет membership после ordinary expiry, поэтому
+      операция с важным member остаётся доступной с <code>partial=true</code>, а после expiry всех важных members
+      удаляется.</li>
     <li><strong>Реплика с отказоустойчивостью.</strong> Чтения обычно идут на реплику, а не на primary:
       <code>ReplicaFirstDataSource</code> (<span class="path">.../query/ReplicaFirstDataSource.java:17</span>)
       выдаёт соединения реплики, пока проходит её проверка здоровья (валидация соединения с таймаутом 2 с —
@@ -1038,11 +1230,10 @@
   <h2>tc-ui</h2>
 
   <h3>Назначение</h3>
-  <p>Одностраничное веб-приложение поверх REST API чтения: поиск трейсов по идентификатору и атрибутам,
-  водопад спанов с деталями, бизнес-операции на общей временной оси, вход через корпоративного OIDC-провайдера.
-  Отдельный npm-проект внутри реактора (вне Maven); поставляется Docker-образом с nginx. Клиент API генерируется
-  из канонического OpenAPI-документа tc-query-api, поэтому контракт с бэкендом проверяется компилятором
-  TypeScript.</p>
+  <p>Одностраничное веб-приложение поверх REST API: аналитический дашборд, поиск, водопад спанов, бизнес-операции,
+  важные трейсы и административные настройки. Вход выполняется через OIDC; читателю доступны просмотр и поиск,
+  администратору — ещё и глобальная конфигурация. Отдельный npm-проект внутри реактора поставляется Docker-образом
+  с nginx, а клиент API генерируется из канонического OpenAPI tc-query-api.</p>
 
   <h3>Как устроен</h3>
   <ul>
@@ -1069,18 +1260,18 @@
       ответа и показывается пользователю.</li>
     <li><strong>Аутентификация.</strong> <code>AuthProvider</code>
       (<span class="path">tc-ui/src/auth/AuthProvider.tsx:21</span>) — <code>UserManager</code> oidc-client-ts:
-      Authorization Code + PKCE (<code>response_type: 'code'</code>), scope <code>openid profile tcs.read</code>,
-      пользователь в <code>sessionStorage</code>, автоматическое тихое обновление через маршрут-iframe
+      Authorization Code + PKCE (<code>response_type: 'code'</code>), scope
+      <code>openid profile tcs.read tcs.admin</code>, пользователь в <code>sessionStorage</code>, автоматическое
+      тихое обновление через маршрут-iframe
       <code>/auth/silent-renew</code>. <code>/auth/callback</code> разбирает ответ провайдера и возвращает
       пользователя на сохранённый <code>returnTo</code>. Сбой тихого обновления показывает экран повторной
       аутентификации: «Повторить вход» очищает устаревшие токены и возвращает на текущую страницу.</li>
-    <li><strong>Маршруты и страницы</strong> (<code>App.tsx</code>): <code>/</code> — поиск
-      (<code>SearchPage</code>: точный переход по ID, форма бизнес-операции, форма критериев, таблица
-      результатов), <code>/traces/:traceId</code> — трейс (<code>?span=</code> — выбранный спан),
-      <code>/operations/:definition</code> — операция (<code>?key=&amp;value=</code>), прочее — 404. Точный
-      переход (<code>IdSearchBox</code>) определяет вид по длине: 32 hex — сразу маршрут трейса, 16 hex —
-      запрос <code>/spans/{spanId}</code>: единственное совпадение открывается сразу, несколько показываются
-      списком, ни одного — «спан не найден в окне хранения»; прочий ввод отклоняется локально, без запроса.</li>
+    <li><strong>Маршруты и страницы</strong> (<code>App.tsx</code>): <code>/</code> — аналитика,
+      <code>/search</code> — прежний поиск по ID/атрибутам и форма операции, <code>/important</code> — важные
+      трейсы и операции, <code>/settings</code> — настройки администратора, <code>/traces/:traceId</code> — трейс
+      (<code>?span=</code>), <code>/operations/:definition</code> — операция (<code>?key=&amp;value=</code>).
+      <code>AuthProvider</code> извлекает <code>tcs.admin</code> из JWT: ссылка на настройки скрыта у читателя,
+      а прямой маршрут показывает отказ без settings-запросов. Это UX, а не авторизация — права проверяет сервер.</li>
     <li><strong>Водопад</strong> (<code>Waterfall</code>,
       <span class="path">tc-ui/src/components/Waterfall.tsx:22</span>) — дерево спанов по
       <code>parentSpanId</code> (спан без родителя в выдаче становится корнем), сортировка по времени начала,
@@ -1192,8 +1383,38 @@
     <details class="flow-steps"><summary>Шаги потока текстом</summary><ol></ol></details>
   </figure>
 
+  <h3 id="ui-analytics">Аналитика, настройки и важный экран</h3>
+  <p><code>AnalyticsPage</code> получает options, описания виджетов и общий агрегат. Период по умолчанию и пресеты
+  приходят с сервера, выбранный ISO-8601 window сохраняется в URL. <code>refetchInterval=15_000</code> обновляет
+  один запрос аналитики, а <code>placeholderData(previous)</code> сохраняет последние данные при смене периода или
+  временной ошибке. <code>dataAsOf</code> обозначает момент серверного снимка ответа; на странице операции
+  одноимённое поле дополнительно показывает время checkpoint проекции.</p>
+  <figure class="flow" data-flow="uiAnalytics">
+    <svg viewBox="0 0 1000 300" role="img" aria-label="Дашборд загружает настройки, сохраняет окно в URL, обновляется и держит последние данные при ошибке">
+      <g class="node" id="ua2-options"><rect x="14" y="30" width="150" height="58" rx="8"/><text x="89" y="54" text-anchor="middle">Options + widgets</text><text class="small" x="89" y="72" text-anchor="middle">default · presets · criteria</text></g>
+      <g class="node" id="ua2-url"><rect x="194" y="30" width="150" height="58" rx="8"/><text x="269" y="54" text-anchor="middle">URL window</text><text class="small" x="269" y="72" text-anchor="middle">≤ maxWindow</text></g>
+      <g class="node" id="ua2-query"><rect x="374" y="30" width="170" height="58" rx="8"/><text x="459" y="54" text-anchor="middle">TanStack Query</text><text class="small" x="459" y="72" text-anchor="middle">GET /analytics · 15 сек</text></g>
+      <g class="node store" id="ua2-cards"><rect x="574" y="30" width="170" height="58" rx="8"/><text x="659" y="54" text-anchor="middle">Карточки</text><text class="small" x="659" y="72" text-anchor="middle">count · errors · groups</text></g>
+      <g class="node" id="ua2-meta"><rect x="774" y="30" width="190" height="58" rx="8"/><text x="869" y="54" text-anchor="middle">dataAsOf + updatedAt</text><text class="small" x="869" y="72" text-anchor="middle">снимок ответа · UTC</text></g>
+      <g class="node danger" id="ua2-error"><rect x="374" y="180" width="370" height="62" rx="8"/><text x="559" y="204" text-anchor="middle">Ошибка обновления</text><text class="small" x="559" y="224" text-anchor="middle">последние данные остаются · warning</text></g>
+      <path class="edge" d="M164 59 H194"/><path class="edge" d="M344 59 H374"/><path class="edge" d="M544 59 H574"/><path class="edge" d="M744 59 H774"/>
+      <path class="edge" d="M659 88 V180"/>
+      <g class="token hidden" id="ua2-t1"><circle r="8" fill="#1d4ed8"/><text y="4" text-anchor="middle" font-size="9" fill="#fff">u</text></g>
+    </svg>
+    <div class="flow-bar"><button type="button" class="flow-toggle" aria-pressed="false">Пауза</button><span class="flow-progress" aria-hidden="true"></span></div>
+    <figcaption class="flow-caption"></figcaption><details class="flow-steps"><summary>Шаги потока текстом</summary><ol></ol></details>
+  </figure>
+  <p><code>SettingsPage</code> содержит CRUD-формы виджетов и правил. Они передают <code>version</code>, подтверждают
+  удаление и при 409 предлагают перезагрузить актуальное состояние. <code>ImportantPage</code> строит вкладки,
+  stats, фильтры и keyset-страницы из URL; ошибки обозначаются цветом и текстом. <code>TraceHeader</code> берёт
+  важность, matched rules и expiry из ответа сервера, а <code>OperationHeader</code> показывает
+  <code>partial</code>/<code>dataAsOf</code>: UI не вычисляет важность сам по наличию старого trace ID.</p>
+
   <h3 id="ui-gates">Гейты качества</h3>
-  <p>Зафиксированы после всех ревью-исправлений, каждый перезапущен независимо:</p>
+  <p>После добавления новых экранов: <strong>71 Vitest-тест в 11 файлах</strong>, успешные typecheck/generation/build
+  и пять живых Playwright-сценариев в трёх файлах. Реальные isolated runners отдельно проверили admin/reader,
+  аналитические окна и runtime-виджет, важные успешные/ошибочные трейсы, waterfall/timeline и shortened retention
+  до и после expiry — с настоящим Keycloak, без MSW. Прежние гейты также сохранены:</p>
   <ul>
     <li><strong>37 тестов Vitest</strong> в 7 файлах (jsdom + Testing Library): точный переход, атрибутный поиск,
       водопад, детали спана, операции, аутентификация и ошибки, контрактная регрессия
@@ -1219,8 +1440,9 @@
   <p>Фикстуры MSW типизированы сгенерированным клиентом (форма ответов проверяется компилятором), курсоры
   непрозрачные, как у бэкенда. Браузерные тесты и Lighthouse монтируют <strong>неизменённое</strong>
   production-приложение (<code>e2e.html</code> → тот же <code>App</code>) с MSW service worker и заранее
-  посеянной OIDC-сессией в <code>sessionStorage</code>; сквозных испытаний с внешним провайдером идентификации
-  пока нет — они относятся к эксплуатационным работам.</p>
+  посеянной OIDC-сессией в <code>sessionStorage</code>. Это детерминированные component/E2E-проверки; живые
+  сценарии с настоящим Keycloak находятся в <code>opentelemetry-demo/ui-e2e</code> и выполняются отдельными
+  runner'ами.</p>
 </section>
 
 <section id="schema">
@@ -1245,11 +1467,20 @@
       <code>search_path</code>; интервальные аргументы — фиксированное число секунд, а имя партиции включает
       шесть цифр микросекунд (<code>…HH24MISS</code> + <code>US</code>), чтобы точки субсекундной сетки не
       сталкивались при ширине партиции меньше секунды.</li>
+    <li><code>003-analytics-and-important-traces.sql</code> (<span class="path">.../changes/003-analytics-and-important-traces.sql</span>) —
+      настройки, несекционированное important-хранилище и проекция операций. Срок жизни этих таблиц не совпадает с
+      часовыми партициями, поэтому логическая идентичность выражена настоящими PK. FK каскадно удаляет критерии и
+      части важного трейса; match намеренно не ссылается на настройку правила, а membership — на трейс, чтобы
+      история и частичная операция переживали исходные данные.</li>
+    <li><code>004-operation-work-requests.sql</code> (<span class="path">.../changes/004-operation-work-requests.sql</span>) —
+      версионная pending-очередь. <code>request_version</code> растёт при каждом upsert, а
+      <code>processed_version</code> меняется только CAS. CHECK запрещает processed выше request; индекс по
+      <code>last_requested_at</code> очищает завершённые записи после ordinary retention.</li>
     <li><code>900-grants.sql</code> (<span class="path">.../changes/900-grants.sql</span>) — права схемы;
-      <code>runOnChange</code>: исправление права — это правка файла. Роль <code>tc_ingester</code> получает
-      <code>SELECT/INSERT</code> и <code>UPDATE (last_seen_at)</code> на ресурсы, <code>INSERT</code> в спаны и
-      атрибуты и <code>EXECUTE</code> на функции обслуживания; <code>tc_query</code> — только
-      <code>SELECT</code>.</li>
+      <code>runOnChange</code>: исправление права — это правка файла. <code>tc_ingester</code> пишет обычные
+      строки без UPDATE/DELETE, читает настройки и обычные данные для backfill, полностью управляет important_* и
+      версионной очередью. <code>tc_query</code> читает трейсы, изменяет настройки/revision и проекцию, но не
+      получает прав на изменение обычных спанов или important-хранилища.</li>
     <li><code>SchemaMigratorApplication</code> (<span class="path">tc-schema-migrator/src/main/java/ru/aasmc/tracing/collector/migrator/SchemaMigratorApplication.java:16</span>) —
       Spring Boot Job над Liquibase; <code>ApplicationRunner firstPartitions</code> после миграции вызывает
       <code>tc.ensure_partitions(now() − window, now() + partitionsAhead, width)</code> — идемпотентно, покрытые
@@ -1296,6 +1527,24 @@
     <figcaption class="flow-caption"></figcaption>
     <details class="flow-steps"><summary>Шаги потока текстом</summary><ol></ol></details>
   </figure>
+
+  <h3 id="schema-analytics">Настройки, important storage и проекция: ключи и индексы</h3>
+  <ul>
+    <li><strong>Ревизия и критерии.</strong> <code>runtime_settings_revision</code> — singleton с неотрицательной
+      ревизией. PK критерия <code>(owner_id, position)</code> сохраняет порядок; CHECK 0…19 ограничивает число,
+      UNIQUE запрещает дубли пары, <code>ON DELETE CASCADE</code> удаляет критерии вместе с настройкой.</li>
+    <li><strong>Важный трейс.</strong> <code>important_trace.expires_at</code> — единственный срок всех частей;
+      индексы <code>(expires_at, trace_id)</code> и <code>(first_received_at, trace_id)</code> обслуживают cleanup и
+      статистику. <code>important_span</code> имеет PK <code>(trace_id, span_id)</code> и индексы по span ID,
+      start_time и паре trace/start. Атрибут имеет естественный PK для дедупликации, lookup-индекс
+      <code>(key,value,start_time)</code> и покрывающий <code>(trace_id,key)</code>. Атрибуты ссылаются на спан
+      каскадом; ресурсы не имеют FK, потому что разделяются и удаляются отдельной очисткой сирот.</li>
+    <li><strong>Проекция.</strong> <code>operation_trace</code> связана с instance каскадом, но не с хранилищем
+      трейсов: метаданные переживают ordinary expiry. <code>operation_correlation</code> денормализует
+      <code>definition_name</code> и индексируется <code>(definition_name,key,value)</code> для поиска affected
+      instances без join. Checkpoint хранит fingerprint и позицию, но pending-выборка зависит только от версий
+      <code>operation_work_request</code>, а не от этой позиции.</li>
+  </ul>
 
   <h3>Работа с БД</h3>
   <ul>
@@ -1405,8 +1654,8 @@
   <p>Живой стенд, поднимающий всю систему одной командой: три бизнес-сервиса с настоящим стартером трассировки,
   вся инфраструктура TCS (PostgreSQL, Kafka, мигратор, ingester, query-api), настоящий Keycloak, веб-интерфейс,
   генератор бизнес-нагрузки и верификатор. Он доказывает сквозной путь «вход пользователя → спаны в Kafka →
-  поиск и водопад в UI» без единой заглушки: браузерный сценарий проходит через настоящий Keycloak, а проверки
-  читают настоящие топики и базу. Полное руководство по запуску — корневой
+  аналитика, важное хранение, поиск и водопад в UI» без единой заглушки: браузерный сценарий проходит через
+  настоящий Keycloak, а проверки читают настоящие топики и базу. Полное руководство по запуску — корневой
   <a href="../../README.md"><code>README.md</code></a>; исходники каталога <code>opentelemetry-demo</code>
   входят в основной репозиторий.</p>
 
@@ -1422,19 +1671,20 @@
     <li><strong>Запуск и ожидание.</strong> <code>docker compose up --build -d</code>, затем до 15 минут
       ожидания готовности: одноразовые задания (<code>kafka-init</code>, <code>migrator</code>,
       <code>keycloak-init</code>) завершились с кодом 0, все сервисы — healthy, генератор нагрузки работает.
-      После этого скрипт ждёт (до 2 минут) первую завершённую бизнес-операцию — событие
-      <code>"event": "operation_finished"</code> в логах генератора. Любой сбой печатает логи упавшего
-      сервиса и подсказку для диагностики.</li>
-    <li><strong>Куда идти.</strong> UI — <code>http://localhost:8080</code> (вход <code>demo</code>/<code>demo</code>
-      либо пароль из <code>.env.local</code>); бизнес-API IdP — <code>:8082</code>, query-api —
-      <code>:8081</code>, Keycloak — <code>:9080</code>.</li>
+      После этого скрипт ждёт (до 2 минут) первую завершённую бизнес-операцию, создаёт реальную downstream-ошибку
+      с восстановлением audit, запускает <code>demo-settings-init</code> и bounded-ожидает ненулевую аналитику,
+      проекцию операций и успешные/ошибочные важные трейсы. Любой сбой печатает логи упавшего сервиса.</li>
+    <li><strong>Куда идти.</strong> Дашборд — <code>http://localhost:8080/</code>, важное — <code>/important</code>,
+      настройки — <code>/settings</code>. Читатель — <code>demo</code>/<code>demo</code>, администратор —
+      <code>admin</code>/<code>admin</code> (пароли можно переопределить); бизнес-API IdP — <code>:8082</code>,
+      query-api — <code>:8081</code>, Keycloak — <code>:9080</code>.</li>
     <li><strong>Управление.</strong> Наблюдать нагрузку — <code>docker compose logs -f load-generator</code>;
       остановить только нагрузку — <code>docker compose stop load-generator</code>; остановить стек —
       <code>docker compose down</code>; удалить вместе с данными — <code>docker compose down -v</code>.</li>
     <li><strong>Отличие от проверок.</strong> <code>deploy/demo/verify/run-live.sh</code> — другой режим: он
       прогоняет живые проверки (API, UI, нагрузку, доказательства) и в конце <em>удаляет</em> стек
-      (<code>down -v</code> по trap). <code>start-demo.sh</code> ничего не проверяет и ничего не удаляет —
-      он оставляет работающий стенд, чтобы войти в UI и пощелкать трейсы руками.</li>
+      (<code>down -v</code> по trap). <code>start-demo.sh</code> проверяет готовность демо, но не удаляет стек:
+      он оставляет работающий стенд и генератор, чтобы исследовать трейсы и настройки вручную.</li>
   </ul>
 
   <h3>Как устроен: ровно три бизнес-сервиса</h3>
@@ -1506,7 +1756,7 @@
   </figure>
 
   <h3 id="demo-compose">Топология Compose</h3>
-  <p>Четырнадцать сервисов в двух сетях; наружу (только <code>127.0.0.1</code>) смотрят четыре порта — UI 8080,
+  <p>Сервисы разделены на две сети; наружу (только <code>127.0.0.1</code>) смотрят четыре порта — UI 8080,
   query-api 8081, IdP 8082 и Keycloak 9080. Сеть <code>backend</code> — <code>internal: true</code>, Docker
   socket не смонтирован никуда, у каждого сервиса — <code>no-new-privileges</code> и лимиты CPU/памяти, все JVM
   и пулы ограничены, время — UTC.</p>
@@ -1523,7 +1773,7 @@
       <g class="node store" id="ct-kafka"><rect x="234" y="160" width="150" height="54" rx="8"/><text x="309" y="182" text-anchor="middle">Kafka 4.2.2</text><text class="small" x="309" y="200" text-anchor="middle">otlp-traces + DLQ</text></g>
       <g class="node" id="ct-ing"><rect x="424" y="160" width="150" height="54" rx="8"/><text x="499" y="182" text-anchor="middle">ingester</text><text class="small" x="499" y="200" text-anchor="middle">concurrency 3</text></g>
       <g class="node" id="ct-biz"><rect x="614" y="160" width="160" height="54" rx="8"/><text x="694" y="182" text-anchor="middle">account · audit</text><text class="small" x="694" y="200" text-anchor="middle">:8083 · :8084</text></g>
-      <g class="node" id="ct-init"><rect x="44" y="286" width="250" height="54" rx="8"/><text x="169" y="308" text-anchor="middle">init-задания (one-shot)</text><text class="small" x="169" y="326" text-anchor="middle">postgres-init · kafka-init · migrator · keycloak-init</text></g>
+      <g class="node" id="ct-init"><rect x="44" y="286" width="250" height="54" rx="8"/><text x="169" y="308" text-anchor="middle">init-задания (one-shot)</text><text class="small" x="169" y="326" text-anchor="middle">postgres-init · kafka-init · migrator · keycloak-init · settings-init</text></g>
       <g class="node" id="ct-load"><rect x="334" y="286" width="170" height="54" rx="8"/><text x="419" y="308" text-anchor="middle">load-generator</text><text class="small" x="419" y="326" text-anchor="middle">stdlib Python</text></g>
       <g class="node" id="ct-ver"><rect x="544" y="286" width="170" height="54" rx="8"/><text x="629" y="308" text-anchor="middle">verifier</text><text class="small" x="629" y="326" text-anchor="middle">profile verify</text></g>
       <path class="edge" d="M154 49 H194"/>
@@ -1591,6 +1841,30 @@
     <details class="flow-steps"><summary>Шаги потока текстом</summary><ol></ol></details>
   </figure>
 
+  <h3 id="demo-analytics">Автоматические настройки и живая проверка аналитики/retention</h3>
+  <p><code>demo-settings-init</code> получает настоящий admin JWT со scope
+  <code>openid profile tcs.read tcs.admin</code>, ждёт появления индексируемых ключей и определения
+  <code>idp.login</code>, затем создаёт настройки только через admin API. Пять виджетов: все трейсы, bookstore
+  трейсы, все операции, <code>idp.login</code> с фильтром client_id и группировка трейсов по client_id. Два правила
+  на 24 часа: <code>user_id=user-000</code> и <code>exception=BadGateway</code>. Повтор ищет записи по имени,
+  сохраняет IDs и не создаёт дубликатов/version conflicts. Бизнес-сервисы ничего не знают об этих правилах.</p>
+  <pre><code>deploy/demo/analytics/run-analytics.sh /tmp/tcs-a9-analytics
+  deploy/demo/retention/run-important-retention.sh /tmp/tcs-a9-important-retention</code></pre>
+  <ul>
+    <li><strong>Analytics runner.</strong> Проверяет точное равенство API/SQL после остановки нагрузки, пресеты и
+      фактические from/to, 400 сверх max-window, 403 на mutation читателем, создание generic-виджета без
+      пересборки и идемпотентный settings-init. Реальный Chromium проходит admin/reader, важные успех/ошибку,
+      waterfall и трёхтрейсовую операцию. Результат — <code>run.json</code>, Playwright JSON и screenshots.</li>
+    <li><strong>Important retention runner.</strong> Использует реальные часы, ordinary window 5 минут, партиции
+      по минуте, maintenance 5 секунд и общее правило <code>auth.factor=SMS AND client_id=retention-client</code>
+      со сроком 7 минут. После ordinary expiry обычный трейс возвращает 404, важный остаётся читаемым, а операция
+      становится <code>partial=true</code>. После important expiry API возвращает 404, UI показывает пустой список,
+      а registry/spans/attributes/matches/resources физически очищаются.</li>
+    <li><strong>Изоляция.</strong> Оба runner'а создают собственные Compose project names, случайные пароли и
+      динамические loopback-порты. Traps удаляют только собственные контейнеры/тома/сети и записывают
+      <code>cleanup.txt</code>; интерактивный default-стек и его данные не затрагиваются.</li>
+  </ul>
+
   <h3 id="demo-evidence">Нагрузка, живой UI и доказательства</h3>
   <ul>
     <li><strong>Генератор бизнес-нагрузки</strong> (<span class="path">deploy/demo/load-generator/load_generator.py</span>) —
@@ -1610,7 +1884,7 @@
       секретов 769/771/769 и ноль совпадений в ~4 тыс. токенов логов и ~51 тыс. значений PostgreSQL; стабильные
       деревья исходников во всех снимках; гейты тех ревизий — демо 27/27, генератор 17/17, верификатор 14/14, TCS 365
       тестов, UI 37 + 6, Lighthouse 100/100/100. Это конечный смоук полного стека, а не эталонный бенчмарк
-      профиля M — тот относится к запланированным работам.</li>
+      профиля M — такой бенчмарк в текущий объём не входит.</li>
     <li><strong>Актуальный frozen-tree прогон</strong> (<code>/tmp/tcs-live-functional-final-clean/</code>) —
       PASS для всех L-08…L-12 на root <code>0cc678e</code> и demo <code>a556f9b</code>: 300/300 операций,
       максимальный/финальный лаг 17/0, 769 отпечатков секретов и ноль совпадений, 9/9 сервисов healthy без
@@ -1621,16 +1895,15 @@
       E2E-listener <code>kafka:29094</code>, debug-экспортёр печатает спан, ноль строк ошибок в журнале);
       сквозной <code>IdpLoginE2EIT</code> поднимает пять настоящих контекстов в одном JVM-тесте; retention
       drill на реальном времени доказал границу удаления, выживание свежих данных с точными счётчиками и
-      чистоту логов (см. диаграмму выше). Отказоустойчивость, эталонный бенчмарк и кластерное развёртывание
-      этими проверками не покрываются — они остаются запланированными.</li>
+      чистоту логов (см. диаграмму выше). Отказоустойчивость, эталонный бенчмарк и production-развёртывание
+      в текущий объём не входят и этими проверками не подтверждены.</li>
   </ul>
 </section>
 
 </main>
 <footer>
-  База знаний TCS v2 · последнее обновление: 5 декабря 2026 · отражает коммиты
-  <code>257dafd8d63a841e57037d56c7cfc4468d847a87</code> (root, функциональный код) и
-  <code>a556f9bb2e2809a2c950c2cd1a55cacfec8a7867</code> (opentelemetry-demo)
+  База знаний TCS v2 · последнее обновление: 7 декабря 2026 · отражает коммит
+  <code>59413fef6b3dbb29538dce039940eafca40cd8ed</code> (аналитика, важные трейсы, живая проверка и документация)
 </footer>
 
 <script>
@@ -1694,7 +1967,7 @@ const FLOWS = {
       { move: { "ig-t2": [499, 239] }, hl: ["ig-dlq"], text: "Запись 2 невалидна: запись отклоняется целиком (частичного принятия нет) и уходит в DLQ с причиной <code>UNDECODABLE</code>/<code>INVALID_ID</code>/<code>INVALID_TIME</code>; значение <code>null</code> (томбстоун) — тоже <code>UNDECODABLE</code>." },
       { move: { "ig-t1": [689, 59] }, hl: ["ig-build"], text: "Принятые записи со штампом (receivedAt + поисковые ключи из заголовков <code>tcs-searchable-attribute</code> и настроек) собираются в <code>IngestBatch</code>: ресурсы по хешу, спаны с дедупликацией, строки индекса только для поисковых ключей. Формы длиннее предела не индексируются и считаются (<code>tooLongValues</code>); ключ записи, не совпавший с payload, лишь считается (<code>keyMismatches</code>)." },
       { move: { "ig-t1": [874, 59] }, hl: ["ig-cache"], text: "<code>ResourceWriteCache</code>: ресурсы, записанные меньше интервала обновления назад (по времени приёма, не по настенным часам), исключаются из upsert'а." },
-      { move: { "ig-t1": [689, 239] }, hl: ["ig-writer"], text: "<code>JdbcSpanBatchWriter</code> пишет пакет тремя операторами <code>INSERT … unnest</code> в объемлющей транзакции." },
+      { move: { "ig-t1": [689, 239] }, hl: ["ig-writer"], text: "<code>JdbcSpanBatchWriter</code> пишет пакет тремя операторами <code>INSERT … unnest</code> и публикует trace ID в версионную очередь проекции. Затем <code>ImportantTraceIngest</code> в той же транзакции классифицирует и копирует важные трейсы — отдельная диаграмма ниже показывает этот путь." },
       { move: { "ig-t1": [874, 239] }, hl: ["ig-commit"], text: "Транзакция коммитится; кеш запоминает хеши ресурсов (<code>recordOnCommit</code>) и вытесняет записи старше окна хранения. После возврата слушателя контейнер фиксирует смещения (<code>AckMode.BATCH</code>), а метрики пакета записываются по <code>IngestResult</code> — упавшая попытка не считает ничего." },
       { hl: ["ig-retry", "ig-consumer", "ig-gate"], text: "Сбой инфраструктуры (база, DLQ) откатывает пакет целиком: <code>DefaultErrorHandler</code> повторяет его бесконечно с экспоненциальным back-off от 500 мс до <code>tcs.ingest.retry-max-interval</code>. SQLSTATE <code>23514</code> («нет партиции для строки») слушатель обрабатывает сам: <code>ensureNow()</code> создаёт партиции — и пакет повторяется уже в них. Повторная запись идемпотентна; намеренный повтор (например, после сброса группы) считается метриками как новая попытка." }
     ]
@@ -1708,7 +1981,7 @@ const FLOWS = {
       { move: { "qh-t1": [704, 59] }, hl: ["qh-svc"], text: "Дальше работает сервисный слой: поиск страницами, сборка трейса, поиск по спану, бизнес-операции — его путь показан на диаграмме поиска ниже." },
       { move: { "qh-t1": [899, 59] }, hl: ["qh-tx"], text: "Каждое чтение — транзакция только для чтения с <code>statement_timeout</code>; прерывание (SQLSTATE <code>57014</code>) станет 503 <code>QUERY_TIMEOUT</code> с подсказкой сузить запрос." },
       { move: { "qh-t1": [704, 229] }, hl: ["qh-ds"], text: "Соединение выдаёт <code>ReplicaFirstDataSource</code>: обычно реплика; результат её проверки здоровья кэшируется на <code>fallback-health-cache-ttl</code>, при неуспехе соединения идут на primary." },
-      { move: { "qh-t1": [899, 229] }, hl: ["qh-pg", "qh-problem"], text: "PostgreSQL читается под ролью <code>tc_query</code> (только SELECT). Ошибки сервиса <code>QueryApiExceptionHandler</code> переводит в RFC 9457 ProblemDetail со стабильным <code>code</code>; послабления поиска возвращаются заголовками <code>Warning</code> 299." }
+      { move: { "qh-t1": [899, 229] }, hl: ["qh-pg", "qh-problem"], text: "PostgreSQL читается под ролью <code>tc_query</code>. Для mutation настроек дополнительно требуется <code>tcs.admin</code>; query-api изменяет только настройки/revision и собственную проекцию, не обычные спаны. Ошибки становятся RFC 9457 ProblemDetail со стабильным <code>code</code>." }
     ]
   },
   querySearch: {
@@ -1751,7 +2024,7 @@ const FLOWS = {
     summary: "Итог: пользователь вошёл через OIDC (code + PKCE), токен обновляется тихо; 403 и 503 показаны выделенными экранами, сбой обновления ведёт к повторному входу без потери страницы.",
     steps: [
       { move: { "ua-t1": [94, 59] }, hl: ["ua-app"], text: "При старте <code>AuthProvider</code> проверяет сохранённого пользователя в <code>sessionStorage</code>; нет или истёк — <code>signinRedirect</code> с сохранением текущего адреса в <code>returnTo</code>." },
-      { move: { "ua-t1": [294, 59] }, hl: ["ua-idp"], text: "Authorization Code + PKCE (<code>response_type: 'code'</code>), scope <code>openid profile tcs.read</code>; провайдер возвращает на <code>/auth/callback</code>." },
+      { move: { "ua-t1": [294, 59] }, hl: ["ua-idp"], text: "Authorization Code + PKCE (<code>response_type: 'code'</code>), scope <code>openid profile tcs.read tcs.admin</code>; провайдер возвращает на <code>/auth/callback</code>." },
       { move: { "ua-t1": [499, 59] }, hl: ["ua-cb"], text: "<code>signinRedirectCallback</code> разбирает ответ, адрес заменяется на сохранённый <code>returnTo</code>; API-клиент берёт из <code>UserManager</code> только неистёкший <code>access_token</code>." },
       { move: { "ua-t1": [899, 59] }, hl: ["ua-renew"], text: "<code>automaticSilentRenew</code> обновляет токен через скрытый iframe <code>/auth/silent-renew</code> без участия пользователя." },
       { move: { "ua-t1": [704, 59] }, hl: ["ua-api"], text: "Каждый запрос уходит с Bearer-заголовком; 401 обрабатывает повторный вход, а 403 и 503 имеют выделенные экраны." },
@@ -1799,11 +2072,67 @@ const FLOWS = {
     summary: "Итог: снаружи доступны только четыре loopback-порта; внутри изолированной сети init-задания, мигратор и healthcheck'и выстраивают порядок запуска, а спаны идут сервисы → Kafka → ingester → PostgreSQL.",
     steps: [
       { move: { "ct-t1": [84, 49] }, hl: ["ct-browser"], text: "Снаружи — только четыре loopback-порта: UI 8080, query-api 8081, IdP 8082 и Keycloak 9080. Сеть <code>backend</code> — <code>internal: true</code>, Docker socket не смонтирован никуда, у каждого сервиса <code>no-new-privileges</code> и лимиты ресурсов." },
-      { move: { "ct-t1": [259, 49] }, hl: ["ct-ui", "ct-kc"], text: "UI работает с query-api, а вход идёт через настоящий Keycloak: realm импортируется из файла, <code>keycloak-init</code> создаёт пользователей — <code>demo</code> получает роль со scope <code>tcs.read</code>, <code>noaccess</code> — нет (для проверки 403)." },
+      { move: { "ct-t1": [259, 49] }, hl: ["ct-ui", "ct-kc"], text: "UI работает с query-api, а вход идёт через настоящий Keycloak: <code>demo</code> получает <code>tcs.read</code>, <code>admin</code> — ещё и <code>tcs.admin</code>, <code>noaccess</code> — ни одного scope. <code>demo-settings-init</code> использует admin JWT и создаёт начальные виджеты/правила через API." },
       { move: { "ct-t1": [434, 49] }, hl: ["ct-query"], text: "query-api валидирует JWT по JWKS Keycloak через внутреннюю сеть (issuer — публичный адрес, audience <code>tcs-api</code>) и читает PostgreSQL под ролью <code>tc_query</code>." },
       { move: { "ct-t1": [150, 187] }, hl: ["ct-pg"], text: "PostgreSQL инициализируется скриптом с ролями минимальных прав (<code>tc_owner</code>, <code>tc_migrator</code>, <code>tc_ingester</code>, <code>tc_query</code>); мигратор применяет схему и создаёт первые партиции до старта ingester'а — гейт <code>service_completed_successfully</code>." },
       { move: { "ct-t2": [614, 49], "ct-t1": [309, 187] }, hl: ["ct-idp", "ct-kafka"], text: "Бизнес-сервисы отправляют спаны стартером в <code>otlp-traces</code>; топики создаёт one-shot <code>kafka-init</code> (автосоздание выключено, DLQ — рядом)." },
       { move: { "ct-t2": [499, 187], "ct-t1": [419, 313] }, hl: ["ct-ing", "ct-load", "ct-ver"], text: "ingester (в демо concurrency 3) пишет под ролью <code>tc_ingester</code>. Нагрузку даёт stdlib-генератор, а профиль <code>verify</code> поднимает верификатор: он проверяет API и живой UI против реального стека и собирает доказательства." }
+    ]
+  },
+  importantIngest: {
+    summary: "Итог: согласованный снимок правил нашёл важный трейс; полные спаны, атрибуты и ресурсы скопированы в important-хранилище атомарно с обычным пакетом, а работа проектора поставлена в очередь.",
+    steps: [
+      { move: { "ii-t1": [84, 59] }, hl: ["ii-batch"], text: "Обычный <code>JdbcSpanBatchWriter</code> уже записал пакет: текущие спаны видны последующим SQL-запросам в той же транзакции." },
+      { move: { "ii-t1": [259, 59] }, hl: ["ii-cache"], text: "<code>ImportantRulesCache</code> читает ревизию до и после загрузки правил. Только стабильная ревизия даёт новый иммутабельный снимок; один пакет использует его целиком." },
+      { move: { "ii-t1": [439, 59] }, hl: ["ii-class"], text: "<code>ImportantTraceClassifier</code> работает над каноническими <code>AttributeRow</code>, реально попавшими в индекс. Каждый критерий правила обязан встретиться хотя бы в одном спане трейса, разные критерии могут быть в разных спанах (AND); достаточно одного правила из снимка (OR)." },
+      { move: { "ii-t1": [619, 59] }, hl: ["ii-stats"], text: "Для новых и уже важных неистёкших trace ID статистика читается по полному ordinary-трейсу: <code>MIN/MAX(received_at)</code> и <code>BOOL_OR(status_code=2)</code>. Первый срок уже важного трейса берётся из реестра, а ошибка раннего спана не теряется." },
+      { move: { "ii-t1": [849, 59] }, hl: ["ii-copy"], text: "Writer вставляет registry и исторические matches, затем копирует все ordinary спаны, атрибуты и нужные ресурсы. Новое совпадение может увеличить <code>expires_at</code>; повтор того же match и поздний спан срок не продлевают." },
+      { move: { "ii-t1": [529, 221] }, hl: ["ii-tables"], text: "Естественные PK и <code>ON CONFLICT</code> дедуплицируют повтор. В той же транзакции important writer увеличивает <code>operation_work_request.request_version</code>; сбой любой копии откатывает и обычный пакет." }
+    ]
+  },
+  importantMaintenance: {
+    summary: "Итог: backfill догнал новую версию правила ограниченными страницами, состояние продвинуто только после коммита, истёкшие важные трейсы и осиротевшие ресурсы удалены без блокировки обслуживания партиций.",
+    steps: [
+      { move: { "im-t1": [89, 59] }, hl: ["im-sched"], text: "<code>ImportantTraceMaintenanceScheduler</code> запускается с fixedDelay после интервала. Общий пул scheduling имеет два потока: important backfill и partition maintenance не голодают друг за друга." },
+      { move: { "im-t1": [274, 59] }, hl: ["im-lock"], text: "Каждый шаг выполняется в отдельной транзакции под <code>pg_try_advisory_xact_lock</code> с ключом <code>tcimport</code>. Другой экземпляр important-maintenance пропускает шаг, а блокировка партиций остаётся независимой." },
+      { move: { "im-t1": [469, 59] }, hl: ["im-fill"], text: "<code>ImportantBackfill</code> выбирает одну страницу живых ordinary trace ID для каждого отстающего правила. Keyset-курсор привязан к версии правила: изменение версии начинает сканирование сначала, естественные ключи исключают дубли." },
+      { move: { "im-t1": [669, 59] }, hl: ["im-commit"], text: "Курсор, completedVersion и gauge pending публикуются через <code>TransactionSynchronization.afterCommit</code>. Откат страницы не двигает состояние, поэтому повтор обработает её снова." },
+      { move: { "im-t1": [879, 59] }, hl: ["im-expire"], text: "Отдельный шаг удаляет ограниченный batch <code>important_trace</code> с <code>expires_at &lt;= now</code>. Каскад удаляет matches, спаны и атрибуты; следующий шаг каждый цикл убирает ресурсы без ссылок." },
+      { move: { "im-t1": [569, 209] }, hl: ["im-gauge"], text: "Метрики backfill и expiry увеличиваются только после соответствующего коммита. Пропущенный тик безопасен: следующий цикл продолжает идемпотентную работу." }
+    ]
+  },
+  operationProjection: {
+    summary: "Итог: pending-трейс обработан всеми определениями, раздельные операции слиты в наименьший UUID, checkpoint обновлён, а CAS не смог отметить конкурентно появившуюся новую работу как обработанную.",
+    steps: [
+      { move: { "op-t1": [99, 59] }, hl: ["op-queue"], text: "В REPEATABLE READ под advisory lock <code>all-definitions</code> выбирается bounded batch: <code>processed_version IS NULL OR processed_version &lt; request_version</code>. Время <code>received_at</code> не исключает работу." },
+      { move: { "op-t1": [299, 59] }, hl: ["op-def"], text: "Для каждого definition сверяется SHA-256 fingerprint. Первый запуск или его изменение сбрасывает проекцию этого definition и ставит в очередь UNION живых ordinary и неистёкших important trace ID." },
+      { move: { "op-t1": [499, 59] }, hl: ["op-link"], text: "<code>OperationLinker</code> строит операцию от текущего trace ID. Если обход усечён, projector повторяет его от детерминированно наименьшего correlation value, чтобы найти устойчивый результат." },
+      { move: { "op-t1": [704, 59] }, hl: ["op-merge"], text: "Affected instances блокируются по возрастанию UUID. Наименьший winner получает membership/correlations от losers; losers удаляются, primary values, интервал, ошибки и truncated пересчитываются." },
+      { move: { "op-t1": [904, 59] }, hl: ["op-cas"], text: "<code>markProcessed</code> обновляет строку только при неизменной захваченной <code>request_version</code>. Конкурентный спан увеличил её — CAS ничего не отмечает, и trace остаётся pending." },
+      { move: { "op-t1": [399, 241] }, hl: ["op-store"], text: "Instance, membership, correlations и checkpoint коммитятся одним batch. Повтор идемпотентен, merge не создаёт вторую операцию и не теряет несколько primary values." },
+      { move: { "op-t1": [754, 241] }, hl: ["op-clean"], text: "Projector обновляет important-флаги и очищает старые ordinary и полностью истёкшие important операции. Метрики и lag публикуются после коммита; завершённые старые work requests удаляются отдельным READ COMMITTED statement." }
+    ]
+  },
+  analyticsRead: {
+    summary: "Итог: все включённые виджеты вычислены за общий период в одном REPEATABLE READ snapshot; скалярные/групповые счётчики получены SQL CTE без обхода графа и без дублирования трейсов или операций.",
+    steps: [
+      { move: { "an-t1": [94, 59] }, hl: ["an-http"], text: "<code>GET /api/v2/analytics</code> требует <code>tcs.read</code>. Отдельные settings endpoints управляют виджетами, но dashboard только читает уже сохранённые определения." },
+      { move: { "an-t1": [284, 59] }, hl: ["an-window"], text: "Единый <code>Clock</code> задаёт <code>to=now</code>, <code>from=to-window</code>. Нулевой/некорректный ISO-8601 получает 400, значение выше <code>max-window</code> — <code>ANALYTICS_WINDOW_TOO_LARGE</code>." },
+      { move: { "an-t1": [474, 59] }, hl: ["an-widgets"], text: "Включённые виджеты проверяются на существующие definitions и индексируемые ключи. Для каждого выбирается trace/operation scalar или grouped SQL." },
+      { move: { "an-t1": [669, 59] }, hl: ["an-tx"], text: "<code>QueryTransactions</code> открывает read-only REPEATABLE READ и общий snapshot. Все виджеты видят одно состояние настроек, спанов и проекции; statement timeout становится 503." },
+      { move: { "an-t1": [879, 59] }, hl: ["an-sql"], text: "CTE <code>matched</code> доказывает AND по разным спанам. Трейсы/операции дедуплицируются по ID, ошибки считаются отдельно, группы — по <code>DISTINCT(entity,value)</code>; <code>LIMIT 21</code> обнаруживает обрезание после 20 групп." },
+      { move: { "an-t1": [574, 241] }, hl: ["an-result"], text: "Ответ содержит window, фактические from/to, <code>dataAsOf</code>, warnings и результаты. Операции берутся из проекции: <code>OperationLinker</code> в request path не вызывается." }
+    ]
+  },
+  uiAnalytics: {
+    summary: "Итог: дашборд автоматически показал настроенные виджеты за разрешённый период, сохранил window в URL, обновляется каждые 15 секунд и при временной ошибке не очищает последние данные.",
+    steps: [
+      { move: { "ua2-t1": [89, 59] }, hl: ["ua2-options"], text: "<code>AnalyticsPage</code> параллельно загружает options и описания виджетов. Серверные default/presets определяют доступные периоды — список не зашит в TypeScript." },
+      { move: { "ua2-t1": [269, 59] }, hl: ["ua2-url"], text: "Выбранный window записывается в query-параметр URL. Недопустимое или слишком большое значение из ссылки заменяется серверным default с предупреждением." },
+      { move: { "ua2-t1": [459, 59] }, hl: ["ua2-query"], text: "Один <code>useQuery</code> запрашивает <code>/analytics?window=…</code> и обновляется каждые 15 секунд. Ручная кнопка повторяет запрос, <code>placeholderData(previous)</code> сохраняет предыдущий ответ при смене ключа." },
+      { move: { "ua2-t1": [659, 59] }, hl: ["ua2-cards"], text: "Карточки показывают общее число, ошибки и таблицу групп; фильтр/definition подписываются из сохранённого виджета. Смена периода обновляет весь набор одним агрегатным запросом." },
+      { move: { "ua2-t1": [869, 59] }, hl: ["ua2-meta"], text: "<code>dataAsOf</code> — момент серверного снимка ответа, рядом показано время последней успешной загрузки в браузере. На странице операции <code>dataAsOf</code> берётся из checkpoint проекции." },
+      { move: { "ua2-t1": [559, 211] }, hl: ["ua2-error"], text: "При ошибке обновления появляется warning, а последние успешные данные остаются. Для 503 дополнительно предлагается сузить период или убрать группировку." }
     ]
   },
   tiRun: {
