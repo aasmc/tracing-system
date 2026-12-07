@@ -1,0 +1,633 @@
+{
+  "storage": {
+    "ordinarySpans": 27,
+    "traceAAttributesAfterReplay": 15,
+    "initialSpansAfterReplay": 4,
+    "initialAttributesAfterReplay": 25,
+    "initialResourcesAfterReplay": 3
+  },
+  "ordinaryTypedSearch": {
+    "traces": [{
+      "traceId": "f0000000000000000000000000000001",
+      "rootServiceName": "contract-gateway",
+      "rootSpanName": "golden-root",
+      "rootSpanFound": true,
+      "start": "2040-01-01T00:00:10.123456Z",
+      "duration": "PT2S",
+      "spanCount": 2,
+      "errorCount": 0,
+      "serviceNames": ["contract-auth", "contract-gateway"],
+      "important": false,
+      "expiresAt": null,
+      "matchedRules": []
+    }],
+    "nextCursor": null
+  },
+  "ordinaryFirstPage": {
+    "traces": [{
+      "traceId": "f0000000000000000000000000000001",
+      "rootServiceName": "contract-gateway",
+      "rootSpanName": "golden-root",
+      "rootSpanFound": true,
+      "start": "2040-01-01T00:00:10.123456Z",
+      "duration": "PT2S",
+      "spanCount": 2,
+      "errorCount": 0,
+      "serviceNames": ["contract-auth", "contract-gateway"],
+      "important": false,
+      "expiresAt": null,
+      "matchedRules": []
+    }, {
+      "traceId": "7ffffffffffffffffffffffffffffff3",
+      "rootServiceName": "contract-worker",
+      "rootSpanName": "golden-important-error",
+      "rootSpanFound": true,
+      "start": "2040-01-01T00:00:30Z",
+      "duration": "PT1S",
+      "spanCount": 1,
+      "errorCount": 1,
+      "serviceNames": ["contract-worker"],
+      "important": false,
+      "expiresAt": null,
+      "matchedRules": []
+    }],
+    "nextCursor": "${ordinaryCursor}"
+  },
+  "ordinaryNextPage": {
+    "traces": [{
+      "traceId": "00000000000000000000000000000002",
+      "rootServiceName": "contract-auth",
+      "rootSpanName": "golden-second-operation",
+      "rootSpanFound": true,
+      "start": "2040-01-01T00:00:10.123456Z",
+      "duration": "PT3S",
+      "spanCount": 1,
+      "errorCount": 0,
+      "serviceNames": ["contract-auth"],
+      "important": false,
+      "expiresAt": null,
+      "matchedRules": []
+    }],
+    "nextCursor": null
+  },
+  "ordinaryEmptyPage": {"traces": [], "nextCursor": null},
+  "attributeKeys": [
+    "contract.analytics",
+    "contract.code",
+    "contract.criteria",
+    "contract.important",
+    "contract.multi",
+    "contract.overflow",
+    "contract.overflow_group",
+    "contract.page",
+    "contract.session",
+    "contract.type.array",
+    "contract.type.bool",
+    "contract.type.double",
+    "contract.type.int",
+    "contract.type.string"
+  ],
+  "attributeValues": ["alpha", "beta", "delta"],
+  "attributeValuePrefix": ["gamma"],
+  "analyticsOptions": {
+    "defaultWindow": "PT1H",
+    "maxWindow": "PT1H",
+    "windowPresets": ["PT1M", "PT5M", "PT15M", "PT30M", "PT1H"],
+    "importantDefaultWindow": "PT24H",
+    "importantMaxWindow": "PT168H",
+    "importantWindowPresets": ["PT5M", "PT15M", "PT1H", "PT6H", "PT24H"]
+  },
+  "analytics": {
+    "window": "PT1H",
+    "from": "2040-01-01T00:00:00Z",
+    "to": "2040-01-01T01:00:00Z",
+    "dataAsOf": "2040-01-01T01:00:00Z",
+    "warnings": [],
+    "results": [{
+      "id": "c1000000-0000-0000-0000-000000000001",
+      "name": "contract-traces",
+      "metricType": "TRACES",
+      "definitionName": null,
+      "groupByKey": null,
+      "traceCount": 3,
+      "operationCount": null,
+      "errorCount": 1,
+      "groups": [],
+      "groupsTruncated": false
+    }, {
+      "id": "c1000000-0000-0000-0000-000000000002",
+      "name": "contract-groups",
+      "metricType": "TRACES",
+      "definitionName": null,
+      "groupByKey": "contract.multi",
+      "traceCount": null,
+      "operationCount": null,
+      "errorCount": null,
+      "groups": [
+        {"value": "beta", "count": 2, "errorCount": 0},
+        {"value": "gamma", "count": 2, "errorCount": 1},
+        {"value": "alpha", "count": 1, "errorCount": 0},
+        {"value": "delta", "count": 1, "errorCount": 1}
+      ],
+      "groupsTruncated": false
+    }, {
+      "id": "c1000000-0000-0000-0000-000000000003",
+      "name": "contract-operations",
+      "metricType": "OPERATIONS",
+      "definitionName": "contract.login",
+      "groupByKey": null,
+      "traceCount": null,
+      "operationCount": 2,
+      "errorCount": 1,
+      "groups": [],
+      "groupsTruncated": false
+    }, {
+      "id": "c1000000-0000-0000-0000-000000000004",
+      "name": "contract-overflow",
+      "metricType": "TRACES",
+      "definitionName": null,
+      "groupByKey": "contract.overflow_group",
+      "traceCount": null,
+      "operationCount": null,
+      "errorCount": null,
+      "groups": [
+        {"value": "t00", "count": 1, "errorCount": 0},
+        {"value": "t01", "count": 1, "errorCount": 0},
+        {"value": "t02", "count": 1, "errorCount": 0},
+        {"value": "t03", "count": 1, "errorCount": 0},
+        {"value": "t04", "count": 1, "errorCount": 0},
+        {"value": "t05", "count": 1, "errorCount": 0},
+        {"value": "t06", "count": 1, "errorCount": 0},
+        {"value": "t07", "count": 1, "errorCount": 0},
+        {"value": "t08", "count": 1, "errorCount": 0},
+        {"value": "t09", "count": 1, "errorCount": 0},
+        {"value": "t10", "count": 1, "errorCount": 0},
+        {"value": "t11", "count": 1, "errorCount": 0},
+        {"value": "t12", "count": 1, "errorCount": 0},
+        {"value": "t13", "count": 1, "errorCount": 0},
+        {"value": "t14", "count": 1, "errorCount": 0},
+        {"value": "t15", "count": 1, "errorCount": 0},
+        {"value": "t16", "count": 1, "errorCount": 0},
+        {"value": "t17", "count": 1, "errorCount": 0},
+        {"value": "t18", "count": 1, "errorCount": 0},
+        {"value": "t19", "count": 1, "errorCount": 0}
+      ],
+      "groupsTruncated": true
+    }]
+  },
+  "operationDefinitions": [{
+    "name": "contract.login",
+    "description": "Golden merged login",
+    "keys": [
+      {"key": "contract.session", "seenInWindow": true},
+      {"key": "contract.code", "seenInWindow": true}
+    ]
+  }, {
+    "name": "contract.never",
+    "description": "",
+    "keys": [{"key": "contract.never", "seenInWindow": false}]
+  }],
+  "trace": {
+    "traceId": "f0000000000000000000000000000001",
+    "summary": {
+      "traceId": "f0000000000000000000000000000001",
+      "rootServiceName": "contract-gateway",
+      "rootSpanName": "golden-root",
+      "rootSpanFound": true,
+      "start": "2040-01-01T00:00:10.123456Z",
+      "duration": "PT2S",
+      "spanCount": 2,
+      "errorCount": 0,
+      "serviceNames": ["contract-auth", "contract-gateway"],
+      "important": true,
+      "expiresAt": "2040-01-03T01:00:00Z",
+      "matchedRules": [{"ruleId": "c1000000-0000-0000-0000-000000000101", "ruleName": "Golden critical"}]
+    },
+    "spans": [{
+      "spanId": "0000000000000002",
+      "parentSpanId": "f000000000000001",
+      "name": "golden-late-child",
+      "kind": "INTERNAL",
+      "serviceName": "contract-auth",
+      "start": "2040-01-01T00:00:10.123456Z",
+      "durationNanos": 1000000000,
+      "statusCode": "UNSET",
+      "statusMessage": null,
+      "attributes": [
+        {"key": "contract.multi", "type": "string", "value": "beta"},
+        {"key": "contract.criteria", "type": "string", "value": "beta"},
+        {"key": "contract.analytics", "type": "string", "value": "include"}
+      ],
+      "events": [],
+      "links": [],
+      "resource": "${authResource}",
+      "scope": {"name": "", "version": null},
+      "receivedAt": "2040-01-01T00:20:00Z"
+    }, {
+      "spanId": "f000000000000001",
+      "parentSpanId": null,
+      "name": "golden-root",
+      "kind": "SERVER",
+      "serviceName": "contract-gateway",
+      "start": "2040-01-01T00:00:10.123456Z",
+      "durationNanos": 2000000000,
+      "statusCode": "UNSET",
+      "statusMessage": null,
+      "attributes": [
+        {"key": "contract.page", "type": "string", "value": "visible"},
+        {"key": "contract.multi", "type": "string", "value": "alpha"},
+        {"key": "contract.session", "type": "string", "value": "session-a"},
+        {"key": "contract.criteria", "type": "string", "value": "alpha"},
+        {"key": "contract.type.int", "type": "int", "value": "9223372036854775807"},
+        {"key": "contract.analytics", "type": "string", "value": "include"},
+        {"key": "contract.important", "type": "string", "value": "visible"},
+        {"key": "contract.type.bool", "type": "bool", "value": true},
+        {"key": "contract.type.array", "type": "array", "value": ["one", "two"]},
+        {"key": "contract.type.double", "type": "double", "value": 3.5},
+        {"key": "contract.type.string", "type": "string", "value": "text"}
+      ],
+      "events": [],
+      "links": [],
+      "resource": "${gatewayResource}",
+      "scope": {"name": "", "version": null},
+      "receivedAt": "2040-01-01T00:05:00Z"
+    }],
+    "resources": {
+      "${authResource}": {
+        "schemaUrl": null,
+        "attributes": [{"key": "service.name", "type": "string", "value": "contract-auth"}]
+      },
+      "${gatewayResource}": {
+        "schemaUrl": "https://opentelemetry.io/schemas/1.24.0",
+        "attributes": [
+          {"key": "service.name", "type": "string", "value": "contract-gateway"},
+          {"key": "deployment.environment", "type": "string", "value": "golden"}
+        ]
+      }
+    },
+    "truncated": false
+  },
+  "spanMatches": {
+    "spanId": "1111111111111111",
+    "matches": [{
+      "traceId": "80000000000000000000000000000004",
+      "spanName": "golden-important-operation",
+      "serviceName": "contract-worker",
+      "start": "2040-01-01T00:00:40Z",
+      "important": true,
+      "expiresAt": "2040-01-03T01:00:00Z",
+      "matchedRules": [{"ruleId": "c1000000-0000-0000-0000-000000000102", "ruleName": "Golden audit"}]
+    }, {
+      "traceId": "7ffffffffffffffffffffffffffffff3",
+      "spanName": "golden-important-error",
+      "serviceName": "contract-worker",
+      "start": "2040-01-01T00:00:30Z",
+      "important": true,
+      "expiresAt": "2040-01-03T01:00:00Z",
+      "matchedRules": [{"ruleId": "c1000000-0000-0000-0000-000000000101", "ruleName": "Golden critical"}]
+    }]
+  },
+  "emptySpanMatches": {"spanId": "2222222222222222", "matches": []},
+  "importantFirstPage": {
+    "traces": [{
+      "traceId": "f0000000000000000000000000000001",
+      "rootServiceName": "contract-gateway",
+      "rootSpanName": "golden-root",
+      "rootSpanFound": true,
+      "start": "2040-01-01T00:00:10.123456Z",
+      "duration": "PT2S",
+      "spanCount": 2,
+      "errorCount": 0,
+      "serviceNames": ["contract-auth", "contract-gateway"],
+      "important": true,
+      "expiresAt": "2040-01-03T01:00:00Z",
+      "matchedRules": [{"ruleId": "c1000000-0000-0000-0000-000000000101", "ruleName": "Golden critical"}]
+    }, {
+      "traceId": "80000000000000000000000000000004",
+      "rootServiceName": "contract-worker",
+      "rootSpanName": "golden-important-operation",
+      "rootSpanFound": true,
+      "start": "2040-01-01T00:00:40Z",
+      "duration": "PT2S",
+      "spanCount": 1,
+      "errorCount": 1,
+      "serviceNames": ["contract-worker"],
+      "important": true,
+      "expiresAt": "2040-01-03T01:00:00Z",
+      "matchedRules": [{"ruleId": "c1000000-0000-0000-0000-000000000102", "ruleName": "Golden audit"}]
+    }],
+    "nextCursor": "${importantCursor}"
+  },
+  "importantNextPage": {
+    "traces": [{
+      "traceId": "7ffffffffffffffffffffffffffffff3",
+      "rootServiceName": "contract-worker",
+      "rootSpanName": "golden-important-error",
+      "rootSpanFound": true,
+      "start": "2040-01-01T00:00:30Z",
+      "duration": "PT1S",
+      "spanCount": 1,
+      "errorCount": 1,
+      "serviceNames": ["contract-worker"],
+      "important": true,
+      "expiresAt": "2040-01-03T01:00:00Z",
+      "matchedRules": [{"ruleId": "c1000000-0000-0000-0000-000000000101", "ruleName": "Golden critical"}]
+    }],
+    "nextCursor": null
+  },
+  "importantEmptyPage": {"traces": [], "nextCursor": null},
+  "importantStats": {
+    "total": 3,
+    "errors": 2,
+    "errorRate": 0.6666666666666666,
+    "from": "2039-12-31T01:00:00Z",
+    "to": "2040-01-01T01:00:00Z",
+    "dataAsOf": "2040-01-01T01:00:00Z"
+  },
+  "importantStatsEmpty": {
+    "total": 0,
+    "errors": 0,
+    "errorRate": 0.0,
+    "from": "2039-12-31T01:00:00Z",
+    "to": "2040-01-01T01:00:00Z",
+    "dataAsOf": "2040-01-01T01:00:00Z"
+  },
+  "importantOperationsFirst": {
+    "operations": [{
+      "id": "${mergedOperationId}",
+      "definition": "contract.login",
+      "primaryValues": ["session-a", "session-b"],
+      "start": "2040-01-01T00:00:10.123456Z",
+      "end": "2040-01-01T00:00:21Z",
+      "hasErrors": false,
+      "errorTraceCount": 0,
+      "availableTraceCount": 1,
+      "important": true,
+      "partial": true,
+      "truncated": false
+    }],
+    "nextCursor": "${importantOperationCursor}"
+  },
+  "importantOperationsNext": {
+    "operations": [{
+      "id": "${standaloneOperationId}",
+      "definition": "contract.login",
+      "primaryValues": ["session-d"],
+      "start": "2040-01-01T00:00:40Z",
+      "end": "2040-01-01T00:00:42Z",
+      "hasErrors": true,
+      "errorTraceCount": 1,
+      "availableTraceCount": 1,
+      "important": true,
+      "partial": false,
+      "truncated": false
+    }],
+    "nextCursor": null
+  },
+  "importantOperationsErrors": {
+    "operations": [{
+      "id": "${standaloneOperationId}",
+      "definition": "contract.login",
+      "primaryValues": ["session-d"],
+      "start": "2040-01-01T00:00:40Z",
+      "end": "2040-01-01T00:00:42Z",
+      "hasErrors": true,
+      "errorTraceCount": 1,
+      "availableTraceCount": 1,
+      "important": true,
+      "partial": false,
+      "truncated": false
+    }],
+    "nextCursor": null
+  },
+  "importantOperationsEmpty": {"operations": [], "nextCursor": null},
+  "businessOperation": {
+    "definition": "contract.login",
+    "primaryValues": ["session-a", "session-b"],
+    "start": "2040-01-01T00:00:10.123456Z",
+    "end": "2040-01-01T00:00:21Z",
+    "hasErrors": false,
+    "truncated": false,
+    "traces": [{
+      "summary": {
+        "traceId": "f0000000000000000000000000000001",
+        "rootServiceName": "contract-gateway",
+        "rootSpanName": "golden-root",
+        "rootSpanFound": true,
+        "start": "2040-01-01T00:00:10.123456Z",
+        "duration": "PT2S",
+        "spanCount": 2,
+        "errorCount": 0,
+        "serviceNames": ["contract-auth", "contract-gateway"],
+        "important": true,
+        "expiresAt": "2040-01-03T01:00:00Z",
+        "matchedRules": [{"ruleId": "c1000000-0000-0000-0000-000000000101", "ruleName": "Golden critical"}]
+      },
+      "linkingValues": [{"key": "contract.session", "value": "session-a", "spanId": "f000000000000001"}]
+    }],
+    "partial": true,
+    "important": true,
+    "dataAsOf": "2040-01-01T01:00:00Z"
+  },
+  "traceOperations": [{
+    "definition": "contract.login",
+    "primaryValues": ["session-a", "session-b"],
+    "start": "2040-01-01T00:00:10.123456Z",
+    "end": "2040-01-01T00:00:21Z",
+    "hasErrors": false,
+    "truncated": false,
+    "traces": [{
+      "summary": {
+        "traceId": "f0000000000000000000000000000001",
+        "rootServiceName": "contract-gateway",
+        "rootSpanName": "golden-root",
+        "rootSpanFound": true,
+        "start": "2040-01-01T00:00:10.123456Z",
+        "duration": "PT2S",
+        "spanCount": 2,
+        "errorCount": 0,
+        "serviceNames": ["contract-auth", "contract-gateway"],
+        "important": true,
+        "expiresAt": "2040-01-03T01:00:00Z",
+        "matchedRules": [{"ruleId": "c1000000-0000-0000-0000-000000000101", "ruleName": "Golden critical"}]
+      },
+      "linkingValues": [{"key": "contract.session", "value": "session-a", "spanId": "f000000000000001"}]
+    }],
+    "partial": true,
+    "important": true,
+    "dataAsOf": "2040-01-01T01:00:00Z"
+  }],
+  "emptyBusinessOperation": {
+    "definition": "contract.login",
+    "primaryValues": [],
+    "start": null,
+    "end": null,
+    "hasErrors": false,
+    "truncated": false,
+    "traces": [],
+    "partial": false,
+    "important": false,
+    "dataAsOf": "2040-01-01T01:00:00Z"
+  },
+  "traceNotFound": {
+    "title": "TRACE_NOT_FOUND",
+    "status": 404,
+    "detail": "TRACE_NOT_FOUND: trace 00000000000000000000000000000099 not found within the retention window",
+    "instance": "/api/v2/traces/00000000000000000000000000000099",
+    "code": "TRACE_NOT_FOUND"
+  },
+  "unknownDefinition": {
+    "title": "UNKNOWN_DEFINITION",
+    "status": 404,
+    "detail": "UNKNOWN_DEFINITION: no business operation definition named absent",
+    "instance": "/api/v2/business-operations/absent",
+    "code": "UNKNOWN_DEFINITION"
+  },
+  "expiredImportantSearch": {"traces": [], "nextCursor": null},
+  "expiredImportantOperations": {"operations": [], "nextCursor": null},
+  "expiredTrace": {
+    "title": "TRACE_NOT_FOUND",
+    "status": 404,
+    "detail": "TRACE_NOT_FOUND: trace f0000000000000000000000000000001 not found within the retention window",
+    "instance": "/api/v2/traces/f0000000000000000000000000000001",
+    "code": "TRACE_NOT_FOUND"
+  },
+  "widgetCreated": {
+    "id": "${widgetId}",
+    "name": "contract-settings-widget",
+    "metricType": "TRACES",
+    "definitionName": null,
+    "groupByKey": null,
+    "position": 0,
+    "enabled": true,
+    "version": 1,
+    "createdAt": "2040-01-01T01:00:00Z",
+    "updatedAt": "2040-01-01T01:00:00Z",
+    "criteria": [{"key": "contract.criteria", "value": "alpha"}]
+  },
+  "widgetUpdated": {
+    "id": "${widgetId}",
+    "name": "contract-settings-widget-updated",
+    "metricType": "TRACES",
+    "definitionName": null,
+    "groupByKey": "contract.multi",
+    "position": 2,
+    "enabled": false,
+    "version": 2,
+    "createdAt": "2040-01-01T01:00:00Z",
+    "updatedAt": "2040-01-01T01:00:01Z",
+    "criteria": [
+      {"key": "contract.criteria", "value": "beta"},
+      {"key": "contract.criteria", "value": "alpha"}
+    ]
+  },
+  "widgetListEntry": {
+    "id": "${widgetId}",
+    "name": "contract-settings-widget-updated",
+    "metricType": "TRACES",
+    "definitionName": null,
+    "groupByKey": "contract.multi",
+    "position": 2,
+    "enabled": false,
+    "version": 2,
+    "createdAt": "2040-01-01T01:00:00Z",
+    "updatedAt": "2040-01-01T01:00:01Z",
+    "criteria": [
+      {"key": "contract.criteria", "value": "beta"},
+      {"key": "contract.criteria", "value": "alpha"}
+    ]
+  },
+  "widgetStaleUpdate": {
+    "title": "SETTINGS_VERSION_CONFLICT",
+    "status": 409,
+    "detail": "SETTINGS_VERSION_CONFLICT: expected settings version 1 but actual version is 2",
+    "instance": "/api/v2/analytics/widgets/${widgetId}",
+    "code": "SETTINGS_VERSION_CONFLICT"
+  },
+  "widgetStaleDelete": {
+    "title": "SETTINGS_VERSION_CONFLICT",
+    "status": 409,
+    "detail": "SETTINGS_VERSION_CONFLICT: analytics widget was concurrently changed: ${widgetId}",
+    "instance": "/api/v2/analytics/widgets/${widgetId}",
+    "code": "SETTINGS_VERSION_CONFLICT"
+  },
+  "widgetDeleted": null,
+  "widgetNotFound": {
+    "title": "WIDGET_NOT_FOUND",
+    "status": 404,
+    "detail": "WIDGET_NOT_FOUND: analytics widget not found: ${widgetId}",
+    "instance": "/api/v2/analytics/widgets/${widgetId}",
+    "code": "WIDGET_NOT_FOUND"
+  },
+  "ruleCreated": {
+    "id": "${ruleId}",
+    "name": "contract-settings-rule",
+    "retention": "PT24H",
+    "enabled": true,
+    "version": 1,
+    "createdAt": "2040-01-01T01:00:01Z",
+    "updatedAt": "2040-01-01T01:00:01Z",
+    "criteria": [{"key": "contract.criteria", "value": "alpha"}]
+  },
+  "ruleUpdated": {
+    "id": "${ruleId}",
+    "name": "contract-settings-rule-updated",
+    "retention": "PT48H",
+    "enabled": false,
+    "version": 2,
+    "createdAt": "2040-01-01T01:00:01Z",
+    "updatedAt": "2040-01-01T01:00:02Z",
+    "criteria": [
+      {"key": "contract.criteria", "value": "beta"},
+      {"key": "contract.criteria", "value": "alpha"}
+    ]
+  },
+  "ruleListEntry": {
+    "id": "${ruleId}",
+    "name": "contract-settings-rule-updated",
+    "retention": "PT48H",
+    "enabled": false,
+    "version": 2,
+    "createdAt": "2040-01-01T01:00:01Z",
+    "updatedAt": "2040-01-01T01:00:02Z",
+    "criteria": [
+      {"key": "contract.criteria", "value": "beta"},
+      {"key": "contract.criteria", "value": "alpha"}
+    ]
+  },
+  "ruleStaleUpdate": {
+    "title": "SETTINGS_VERSION_CONFLICT",
+    "status": 409,
+    "detail": "SETTINGS_VERSION_CONFLICT: important rule was concurrently changed: ${ruleId}",
+    "instance": "/api/v2/important-rules/${ruleId}",
+    "code": "SETTINGS_VERSION_CONFLICT"
+  },
+  "ruleStaleDelete": {
+    "title": "SETTINGS_VERSION_CONFLICT",
+    "status": 409,
+    "detail": "SETTINGS_VERSION_CONFLICT: important rule was concurrently changed: ${ruleId}",
+    "instance": "/api/v2/important-rules/${ruleId}",
+    "code": "SETTINGS_VERSION_CONFLICT"
+  },
+  "ruleDeleted": null,
+  "ruleNotFound": {
+    "title": "IMPORTANT_RULE_NOT_FOUND",
+    "status": 404,
+    "detail": "IMPORTANT_RULE_NOT_FOUND: important rule not found: ${ruleId}",
+    "instance": "/api/v2/important-rules/${ruleId}",
+    "code": "IMPORTANT_RULE_NOT_FOUND"
+  },
+  "queryTimeout": {
+    "title": "QUERY_TIMEOUT",
+    "status": 503,
+    "detail": "query exceeded the statement timeout of PT0.5S; add another criterion, remove grouping or narrow the time range",
+    "instance": "/api/v2/traces",
+    "code": "QUERY_TIMEOUT"
+  },
+  "deferredPartialShard": {
+    "id": "opensearch-partial-shard-failure",
+    "executableAgainstPostgreSQL": false,
+    "httpSuccessAllowed": false,
+    "partialResultsVisible": false
+  }
+}

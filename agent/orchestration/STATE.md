@@ -1,11 +1,11 @@
 # Состояние оркестрации
 
-Последнее обновление: 2026-12-07 (analytics and important traces accepted)
+Последнее обновление: 2026-12-07 (MVP demo scope; heavy benchmarks and sharding excluded)
 
 ## Текущее положение
 
 - **Автономность:** постоянное указание пользователя — выполнять весь план без ревью человека на phase gates. Независимые ревью, acceptance, тесты и коммиты остаются обязательными автоматическими проверками. Остановка возможна только при подлинном внешнем блокере или завершении плана.
-- **Текущая работа:** план аналитики и важных трейсов полностью завершён. A1–A9 приняты; финальный A9 ACCEPT — `reports/A9-acceptance.md`. Полный backend verify, 40 Python, 71 UI unit, реальные start-demo/Chromium/API/SQL и shortened retention PASS. Русские README и динамическая база знаний обновлены и проверены; isolated resources очищены. Следующий функциональный пакет не назначен.
+- **Текущая работа:** MVP `design-v2/11-opensearch-migration-plan.md`: один экземпляр OpenSearch, один primary shard, ноль реплик, `wait_for_active_shards=1`; только логика приложения и функциональные проверки. Пользователь явно отменил нагрузочные профили, двухчасовые прогоны, sharding и production-HA gate. Tasks 0.1 и 0.2 имеют независимые APPROVE; Task 0.3 отложен. Текущий стек: server 3.10.1, `opensearch-java` 3.11.0, Jackson 3.3.0, explicit ApacheHttpClient5Transport. Постоянное правило пользователя: последние стабильные версии с точным pin после проверки. PostgreSQL demo остановлено командой `down` без удаления volumes. Следующий пакет — Phase 1 infrastructure/schema, без тяжёлых проверок.
 - **Завершённый базовый объём:** функциональный план 09 принят. Phase 7-1…7-3 реализованы, независимо проверены и приняты. Полный backend — 366 тестов, демо — 28/28. Frozen-tree live `/tmp/tcs-live-functional-final-clean/` — **PASS**, L-08…L-12 и provenance зелёные. Финальная независимая приёмка — **ACCEPT** (`reports/7-functional-final.md`).
 - **Завершённые этапы:** 0, S, 1, 2, 3 — через `e311d97` с ревью `53ea330`/`677be5d`; Phase 4 — `e5fa722`/`14e18c4`; Phase 5 — `268ed6a`/`57301d0`; Phase 6 — `21fef33`/`e7bb4c0`; Phase 7-0 — `8111b93`/`b3400a2`; Phase 7-1 — `257dafd`, nested `a556f9b`; Phase 7-2 — `c251de5`/`d55fa86`; Phase 7-3 — `f0032fa`/`73a4942`.
 - **Исключено из текущего объёма по указанию пользователя:** Phase 7-4 failover, Phase 7-5 profile-M benchmarks и Phase 7-6 production deployment (Helm/Grafana/runbook). Их незавершённые артефакты удалены; возобновление возможно только по отдельному указанию.
@@ -59,7 +59,7 @@
 
 ## Блокеры
 
-- Нет.
+- Нет для MVP. JDK 25 не заявлен официальной матрицей, но фактический Task 0.2 PASS на Java 25/Jackson 3. Производительность и production-HA явно не оцениваются в MVP.
 
 ## Реестр агентов
 

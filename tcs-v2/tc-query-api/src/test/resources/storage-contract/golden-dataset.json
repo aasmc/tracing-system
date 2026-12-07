@@ -1,0 +1,189 @@
+{
+  "schemaVersion": 1,
+  "datasetId": "postgresql-golden-2040-01-01",
+  "description": "Детерминированный эталон чтения PostgreSQL: split/replay, типы индекса, keyset, merge, expiry и analytics.",
+  "clock": {
+    "day": "2040-01-01T00:00:00Z",
+    "now": "2040-01-01T01:00:00Z",
+    "receivedAt": "2040-01-01T00:05:00Z",
+    "lateReceivedAt": "2040-01-01T00:20:00Z",
+    "expiresAt": "2040-01-03T01:00:00Z"
+  },
+  "searchableKeys": [
+    "contract.analytics",
+    "contract.code",
+    "contract.criteria",
+    "contract.important",
+    "contract.multi",
+    "contract.overflow",
+    "contract.overflow_group",
+    "contract.page",
+    "contract.session",
+    "contract.type.array",
+    "contract.type.bool",
+    "contract.type.double",
+    "contract.type.int",
+    "contract.type.string"
+  ],
+  "resources": [
+    {
+      "service": "contract-gateway",
+      "schemaUrl": "https://opentelemetry.io/schemas/1.24.0",
+      "attributesJson": "{\"deployment.environment\":\"golden\",\"service.name\":\"contract-gateway\"}"
+    }
+  ],
+  "spans": [
+    {
+      "key": "aRoot",
+      "batch": "initial",
+      "traceId": "f0000000000000000000000000000001",
+      "spanId": "f000000000000001",
+      "parentSpanId": null,
+      "name": "golden-root",
+      "kind": "SERVER",
+      "service": "contract-gateway",
+      "start": "2040-01-01T00:00:10.123456789Z",
+      "durationNanos": 2000000000,
+      "status": "UNSET",
+      "attributes": [
+        {"key": "contract.analytics", "type": "string", "value": "include"},
+        {"key": "contract.criteria", "type": "string", "value": "alpha"},
+        {"key": "contract.important", "type": "string", "value": "visible"},
+        {"key": "contract.multi", "type": "string", "value": "alpha"},
+        {"key": "contract.page", "type": "string", "value": "visible"},
+        {"key": "contract.session", "type": "string", "value": "session-a"},
+        {"key": "contract.type.array", "type": "array", "value": ["one", "two"]},
+        {"key": "contract.type.bool", "type": "bool", "value": true},
+        {"key": "contract.type.double", "type": "double", "value": 3.5},
+        {"key": "contract.type.int", "type": "int", "value": 9223372036854775807},
+        {"key": "contract.type.string", "type": "string", "value": "text"}
+      ]
+    },
+    {
+      "key": "bRoot",
+      "batch": "initial",
+      "traceId": "00000000000000000000000000000002",
+      "spanId": "0000000000000003",
+      "parentSpanId": null,
+      "name": "golden-second-operation",
+      "kind": "SERVER",
+      "service": "contract-auth",
+      "start": "2040-01-01T00:00:10.123456001Z",
+      "durationNanos": 3000000000,
+      "status": "UNSET",
+      "attributes": [
+        {"key": "contract.analytics", "type": "string", "value": "include"},
+        {"key": "contract.code", "type": "string", "value": "code-b"},
+        {"key": "contract.multi", "type": "string", "value": "beta"},
+        {"key": "contract.page", "type": "string", "value": "visible"},
+        {"key": "contract.session", "type": "string", "value": "session-b"}
+      ]
+    },
+    {
+      "key": "cRoot",
+      "batch": "initial",
+      "traceId": "7ffffffffffffffffffffffffffffff3",
+      "spanId": "1111111111111111",
+      "parentSpanId": null,
+      "name": "golden-important-error",
+      "kind": "SERVER",
+      "service": "contract-worker",
+      "start": "2040-01-01T00:00:30Z",
+      "durationNanos": 1000000000,
+      "status": "ERROR",
+      "attributes": [
+        {"key": "contract.analytics", "type": "string", "value": "include"},
+        {"key": "contract.important", "type": "string", "value": "visible"},
+        {"key": "contract.multi", "type": "string", "value": "gamma"},
+        {"key": "contract.page", "type": "string", "value": "visible"}
+      ]
+    },
+    {
+      "key": "dRoot",
+      "batch": "initial",
+      "traceId": "80000000000000000000000000000004",
+      "spanId": "1111111111111111",
+      "parentSpanId": null,
+      "name": "golden-important-operation",
+      "kind": "SERVER",
+      "service": "contract-worker",
+      "start": "2040-01-01T00:00:40Z",
+      "durationNanos": 2000000000,
+      "status": "ERROR",
+      "attributes": [
+        {"key": "contract.analytics", "type": "string", "value": "include"},
+        {"key": "contract.important", "type": "string", "value": "visible"},
+        {"key": "contract.multi", "type": "string", "value": "delta"},
+        {"key": "contract.session", "type": "string", "value": "session-d"}
+      ]
+    },
+    {
+      "key": "aLateChild",
+      "batch": "late",
+      "traceId": "f0000000000000000000000000000001",
+      "spanId": "0000000000000002",
+      "parentSpanId": "f000000000000001",
+      "name": "golden-late-child",
+      "kind": "INTERNAL",
+      "service": "contract-auth",
+      "start": "2040-01-01T00:00:10.123456001Z",
+      "durationNanos": 1000000000,
+      "status": "UNSET",
+      "attributes": [
+        {"key": "contract.analytics", "type": "string", "value": "include"},
+        {"key": "contract.criteria", "type": "string", "value": "beta"},
+        {"key": "contract.multi", "type": "string", "value": "beta"}
+      ]
+    },
+    {
+      "key": "lateBridge",
+      "batch": "late",
+      "traceId": "40000000000000000000000000000005",
+      "spanId": "0000000000000006",
+      "parentSpanId": null,
+      "name": "golden-late-bridge",
+      "kind": "INTERNAL",
+      "service": "contract-auth",
+      "start": "2040-01-01T00:00:20Z",
+      "durationNanos": 1000000000,
+      "status": "UNSET",
+      "attributes": [
+        {"key": "contract.analytics", "type": "string", "value": "include"},
+        {"key": "contract.code", "type": "string", "value": "code-b"},
+        {"key": "contract.multi", "type": "string", "value": "gamma"},
+        {"key": "contract.session", "type": "string", "value": "session-a"}
+      ]
+    }
+  ],
+  "importantTraces": [
+    {"spanKey": "aRoot", "ruleId": "c1000000-0000-0000-0000-000000000101", "ruleName": "Golden critical"},
+    {"spanKey": "cRoot", "ruleId": "c1000000-0000-0000-0000-000000000101", "ruleName": "Golden critical"},
+    {"spanKey": "dRoot", "ruleId": "c1000000-0000-0000-0000-000000000102", "ruleName": "Golden audit"}
+  ],
+  "ordinaryExpiryAfterProjection": ["aRoot", "bRoot", "lateBridge"],
+  "analyticsWidgets": [
+    {"id": "c1000000-0000-0000-0000-000000000001", "name": "contract-traces", "metricType": "TRACES", "definitionName": null, "groupByKey": null, "position": 0, "criteria": [{"key": "contract.page", "value": "visible"}]},
+    {"id": "c1000000-0000-0000-0000-000000000002", "name": "contract-groups", "metricType": "TRACES", "definitionName": null, "groupByKey": "contract.multi", "position": 1, "criteria": [{"key": "contract.analytics", "value": "include"}]},
+    {"id": "c1000000-0000-0000-0000-000000000003", "name": "contract-operations", "metricType": "OPERATIONS", "definitionName": "contract.login", "groupByKey": null, "position": 2, "criteria": []},
+    {"id": "c1000000-0000-0000-0000-000000000004", "name": "contract-overflow", "metricType": "TRACES", "definitionName": null, "groupByKey": "contract.overflow_group", "position": 3, "criteria": [{"key": "contract.overflow", "value": "include"}]}
+  ],
+  "overflow": {
+    "count": 21,
+    "traceIdPrefix": "e00000000000000000000000000000",
+    "spanIdPrefix": "e0000000000000",
+    "firstStart": "2040-01-01T00:00:50Z",
+    "service": "contract-overflow",
+    "criterionKey": "contract.overflow",
+    "criterionValue": "include",
+    "groupKey": "contract.overflow_group",
+    "groupValueFormat": "t%02d"
+  },
+  "deferredCases": [
+    {
+      "id": "opensearch-partial-shard-failure",
+      "backend": "OpenSearch",
+      "reason": "PostgreSQL не имеет shard response и не должен имитировать его",
+      "expected": "NO_SUCCESSFUL_PARTIAL_RESPONSE"
+    }
+  ]
+}

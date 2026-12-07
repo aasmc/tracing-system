@@ -114,6 +114,10 @@ class JdbcOperationProjectionRepositoryIT {
         assertThat(stored.memberIds()).containsExactlyInAnyOrder(first, second);
         assertThat(stored.primaryValues()).containsExactly("session-a", "session-b");
         assertThat(stored.truncated()).isTrue();
+        assertThat(stored.startedAt()).isEqualTo(DAY);
+        assertThat(stored.endedAt()).isEqualTo(DAY.plusSeconds(2).plusMillis(1));
+        assertThat(repository.findByTrace(first)).containsExactly(stored);
+        assertThat(repository.findByTrace(second)).containsExactly(stored);
         assertThat(repository.findByCorrelation(definitionName, secondCorrelation.keyValue()))
                 .contains(stored);
         assertThat(repository.project(merged, first, NOW.plusSeconds(3))).isZero();

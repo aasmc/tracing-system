@@ -1,6 +1,7 @@
 package ru.aasmc.tracing.collector.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static ru.aasmc.tracing.collector.testmodel.db.IngestBatchBuilder.aBatch;
 import static ru.aasmc.tracing.collector.testmodel.domain.AttributesBuilder.attributes;
 import static ru.aasmc.tracing.collector.testmodel.domain.SpanBuilder.aSpan;
@@ -13,13 +14,18 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterUtils;
 import org.springframework.jdbc.core.namedparam.ParsedSql;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
@@ -155,6 +161,54 @@ class AttributeSearchRepositoryIT {
 
         assertThat(seen).containsExactlyInAnyOrder(traceA, traceB, traceC);
         assertThat(seen).doesNotHaveDuplicates();
+    }
+
+    @Test
+    @DisplayName("одинаковые микросекунды не меняют беззнаковый порядок trace ID и курсор")
+    void given_equalMicrosecondStarts_when_pagingAcrossUnsignedIds_then_uuidByteOrder() {
+        Instant day = Instant.parse("2034-05-01T00:00:00Z");
+        TraceId low = DomainIds.traceId("00000000000000000000000000000001");
+        TraceId middle = DomainIds.traceId("7fffffffffffffffffffffffffffffff");
+        TraceId high = DomainIds.traceId("80000000000000000000000000000000");
+        TraceId highest = DomainIds.traceId("ffffffffffffffffffffffffffffffff");
+        TestRoles.asIngester();
+        new TestPartitions(partitions).ensure(day, day.plus(Duration.ofHours(1)), WIDTH);
+        writer.write(aBatch().receivedAt(day.plus(Duration.ofMinutes(5)))
+                .searchableKeys("search.k1")
+                .span(spanOf(low, "0000000000000001", day.plusNanos(123456001)), "unsigned-svc")
+                .span(spanOf(middle, "0000000000000002", day.plusNanos(123456789)), "unsigned-svc")
+                .span(spanOf(high, "0000000000000003", day.plusNanos(123456002)), "unsigned-svc")
+                .span(spanOf(highest, "0000000000000004", day.plusNanos(123456998)), "unsigned-svc")
+                .build());
+        TestRoles.asQuery();
+
+        List<TraceId> first = search.matchingTraces(
+                List.of(K1), day.minus(Duration.ofMinutes(1)), day, day.plus(Duration.ofHours(1)), 2);
+        List<TraceId> next = search.matchingTraces(
+                List.of(K1), day.minus(Duration.ofMinutes(1)), day, day.plus(Duration.ofHours(1)), first.getLast(), 2);
+
+        assertThat(first).containsExactly(highest, high);
+        assertThat(next).containsExactly(middle, low);
+    }
+
+    @Test
+    @DisplayName("оборванное соединение PostgreSQL сообщает недоступность, а не пустой результат")
+    void given_terminatedConnection_when_search_then_storageFailure() throws SQLException {
+        TestRoles.clear();
+        try (Connection connection = probe.dataSource().getConnection()) {
+            NamedParameterJdbcTemplate connectionJdbc =
+                    new NamedParameterJdbcTemplate(new SingleConnectionDataSource(connection, true));
+            int pid = Objects.requireNonNull(
+                    connectionJdbc.queryForObject("SELECT pg_backend_pid()", Map.of(), Integer.class),
+                    "backend pid returned no row");
+            assertThat(probe.scalar(Boolean.class, "SELECT pg_terminate_backend(:pid)", Map.of("pid", pid)))
+                    .isTrue();
+            AttributeSearchRepository unavailable = new JdbcAttributeSearchRepository(connectionJdbc);
+
+            assertThatThrownBy(() -> unavailable.matchingTraces(
+                            List.of(K1), DAY.minus(Duration.ofMinutes(1)), DAY, DAY.plus(Duration.ofHours(1)), 1))
+                    .isInstanceOf(DataAccessResourceFailureException.class);
+        }
     }
 
     private static ru.aasmc.tracing.collector.domain.trace.Span spanOf(TraceId traceId, String spanId, Instant start) {
