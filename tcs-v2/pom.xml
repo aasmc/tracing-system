@@ -27,12 +27,14 @@
         <module>tc-domain</module>
         <module>tc-schema-changelog</module>
         <module>tc-persistence</module>
+        <module>tc-opensearch</module>
         <!-- тестовая инфраструктура (только тестовая область видимости) -->
         <module>tc-test-infra</module>
         <!-- клиентская библиотека: стартер, которым сервисы экспортируют свои трейсы -->
         <module>otlp-kafka-export-tracing-starter</module>
         <!-- развёртываемые сервисы -->
         <module>tc-schema-migrator</module>
+        <module>tc-opensearch-migrator</module>
         <module>tc-ingester</module>
         <module>tc-query-api</module>
     </modules>
@@ -48,10 +50,12 @@
         <archunit.version>1.4.1</archunit.version>
         <wiremock.version>3.13.2</wiremock.version>
         <spotless.version>3.12.0</spotless.version>
+        <jackson3.version>3.3.0</jackson3.version>
 
         <!-- образы контейнеров, используемые тестами -->
         <tc.image.postgres>postgres:18.7</tc.image.postgres>
         <tc.image.kafka>apache/kafka:4.2.2</tc.image.kafka>
+        <tc.image.opensearch>opensearchproject/opensearch:3.10.1</tc.image.opensearch>
     </properties>
 
     <dependencyManagement>
@@ -89,8 +93,25 @@
                 <artifactId>tc-test-infra</artifactId>
                 <version>${project.version}</version>
             </dependency>
+            <dependency>
+                <groupId>ru.aasmc</groupId>
+                <artifactId>tc-opensearch</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>ru.aasmc</groupId>
+                <artifactId>tc-opensearch-migrator</artifactId>
+                <version>${project.version}</version>
+            </dependency>
 
             <!-- сторонние -->
+            <dependency>
+                <groupId>tools.jackson</groupId>
+                <artifactId>jackson-bom</artifactId>
+                <version>${jackson3.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
             <!-- protobuf-java приходит из protobuf-bom Boot (4.36.2), версии, с которой собран этот релиз -->
             <dependency>
                 <groupId>io.opentelemetry.proto</groupId>
@@ -106,6 +127,16 @@
                 <groupId>com.tngtech.archunit</groupId>
                 <artifactId>archunit-junit5</artifactId>
                 <version>${archunit.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.opensearch.client</groupId>
+                <artifactId>opensearch-java</artifactId>
+                <version>3.11.0</version>
+            </dependency>
+            <dependency>
+                <groupId>org.opensearch</groupId>
+                <artifactId>opensearch-testcontainers</artifactId>
+                <version>4.0.1</version>
             </dependency>
             <!-- standalone (shaded) WireMock: его Jetty 11 и Jackson 2 перенесены, поэтому они не могут конфликтовать
                  с управлением зависимостями Jetty 12 / Jackson 3 в Boot 4 -->
@@ -158,6 +189,7 @@
                         <systemPropertyVariables>
                             <tc.image.postgres>${tc.image.postgres}</tc.image.postgres>
                             <tc.image.kafka>${tc.image.kafka}</tc.image.kafka>
+                            <tc.image.opensearch>${tc.image.opensearch}</tc.image.opensearch>
                         </systemPropertyVariables>
                     </configuration>
                     <executions>

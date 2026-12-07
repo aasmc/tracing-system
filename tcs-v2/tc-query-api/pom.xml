@@ -18,6 +18,10 @@
             <artifactId>tc-persistence</artifactId>
         </dependency>
         <dependency>
+            <groupId>ru.aasmc</groupId>
+            <artifactId>tc-opensearch</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc</artifactId>
         </dependency>

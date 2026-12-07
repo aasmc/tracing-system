@@ -1,7 +1,7 @@
 # 11 — Пошаговый план первоначального внедрения OpenSearch в TCS v2
 
 **Дата:** 2026-12-07  
-**Статус:** MVP для функционального демо; Phase 1 — инфраструктура и схема OpenSearch. Нагрузочные и production-HA проверки отложены по указанию пользователя.  
+**Статус:** MVP для функционального демо; Phase 1 принята, выполняется Phase 2 — документный кодек, обычная запись и retention. Нагрузочные и production-HA проверки отложены по указанию пользователя.
 **Целевая версия:** OpenSearch 3.10.1, `opensearch-java` 3.11.0. При выборе зависимостей всегда проверяется последняя стабильная версия на текущий момент; после проверки совместимости её точный номер фиксируется в Maven/Docker. Плавающий `latest` в эксплуатационных манифестах запрещён.  
 **Топология MVP:** один экземпляр OpenSearch, `number_of_shards=1`, `number_of_replicas=0`, `wait_for_active_shards=1`. Главный критерий — корректная логика приложения и функциональное демо, а не ёмкость или отказоустойчивость кластера.
 
@@ -298,15 +298,15 @@ Advisory lock заменяется lease-документом: CAS на захв
 - Modify: `tcs-v2/tc-query-api/pom.xml`
 - Create: `tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/OpenSearchProperties.java`
 - Create: `tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/OpenSearchClientConfiguration.java`
-- Modify: `tcs-v2/tc-ingester/src/main/java/ru/aasmc/tracing/collector/ingest/IngesterConfiguration.java`
-- Modify: `tcs-v2/tc-query-api/src/main/java/ru/aasmc/tracing/collector/query/PersistenceAdaptersConfiguration.java`
+- Modify: `tcs-v2/tc-ingester/src/main/java/ru/aasmc/tracing/collector/ingest/IngesterApplication.java`
+- Modify: `tcs-v2/tc-query-api/src/main/java/ru/aasmc/tracing/collector/query/QueryApiApplication.java`
 
-- [ ] Оставить интерфейсы и row/DTO в `tc-persistence`; OpenSearch-реализации разместить в новом модуле, чтобы не создавать цикл зависимостей.
-- [ ] Зафиксировать явные `@Import` без `postgresql/opensearch` backend-переключателей. Заменять JDBC-адаптеры на OpenSearch-адаптеры постепенно в Tasks 2–6, а не требовать несуществующие классы уже в этой задаче.
-- [ ] Создать отдельный OpenSearch client context без `DataSource` и `PlatformTransactionManager`; удаление JDBC из общих конфигураций выполняется после перевода соответствующих срезов и завершается в Phase 8.
-- [ ] Настроить HTTPS, truststore/hostname verification, секреты, connection/read timeout и пул Apache HttpClient 5; trust-all и зашитые пароли запретить ([D3], [D25]).
-- [ ] Добавить тесты клиентской конфигурации, health check и ошибки при отсутствии обязательных URI/credentials; ровно один адаптер каждого порта проверять в задаче его подключения.
-- [ ] Запустить `mvn verify -pl tc-opensearch,tc-ingester,tc-query-api -am`.
+- [x] Оставить интерфейсы и row/DTO в `tc-persistence`; OpenSearch-реализации разместить в новом модуле, чтобы не создавать цикл зависимостей.
+- [x] Зафиксировать явные `@Import` без `postgresql/opensearch` backend-переключателей. Заменять JDBC-адаптеры на OpenSearch-адаптеры постепенно в Tasks 2–6, а не требовать несуществующие классы уже в этой задаче.
+- [x] Создать отдельный OpenSearch client context без `DataSource` и `PlatformTransactionManager`; удаление JDBC из общих конфигураций выполняется после перевода соответствующих срезов и завершается в Phase 8.
+- [x] Настроить HTTPS, truststore/hostname verification, секреты, connection/read timeout и пул Apache HttpClient 5; trust-all и зашитые пароли запретить ([D3], [D25]).
+- [x] Добавить тесты клиентской конфигурации, health check и ошибки при отсутствии обязательных URI/credentials; ровно один адаптер каждого порта проверять в задаче его подключения.
+- [x] Запустить `mvn verify -pl tc-opensearch,tc-ingester,tc-query-api -am`.
 
 #### Task 1.2 — Расширить Testcontainers
 
@@ -317,19 +317,18 @@ Advisory lock заменяется lease-документом: CAS на захв
 - Create: `tcs-v2/tc-test-infra/src/main/java/ru/aasmc/tracing/testinfra/OpenSearchProbe.java`
 - Modify: `tcs-v2/pom.xml`
 
-- [ ] Добавить официальный Testcontainers OpenSearch module и свойство `tc.image.opensearch=opensearchproject/opensearch:3.10.1`; не подменять сервер Elasticsearch-образом ([D26]).
-- [ ] Запускать один переиспользуемый контейнер на JVM с отдельным `REUSE_LABEL`, без security только в test profile; production-like TLS-сценарии оставить отдельными.
-- [ ] Реализовать probe для templates/indices/count/get/search/PIT/tasks и удаления тестовых alias’ов; тесты не должны зависеть от порядка классов.
-- [ ] Добавить fixture reset по префиксу `tc-test-*`, не затрагивающий общий PostgreSQL/Kafka.
-- [ ] Проверить параллельный и повторный запуски `mvn verify -pl tc-test-infra -am`, включая отсутствие индексов предыдущего теста.
+- [x] Добавить официальный Testcontainers OpenSearch module и свойство `tc.image.opensearch=opensearchproject/opensearch:3.10.1`; не подменять сервер Elasticsearch-образом ([D26]).
+- [x] Запускать один переиспользуемый контейнер на JVM с отдельным `REUSE_LABEL`, без security только в test profile; production-like TLS-сценарии оставить отдельными.
+- [x] Реализовать probe для templates/indices/count/get/search/PIT/tasks и удаления тестовых alias’ов; тесты не должны зависеть от порядка классов.
+- [x] Добавить fixture reset по префиксу `tc-test-*`, не затрагивающий общий PostgreSQL/Kafka.
+- [x] Проверить параллельный и повторный запуски `mvn verify -pl tc-test-infra -am`, включая отсутствие индексов предыдущего теста.
 
 #### Task 1.3 — Создать версионированный provisioning
 
 **Files:**
 - Create: `tcs-v2/tc-opensearch/src/main/resources/opensearch/templates/span-v1.json`
 - Create: `tcs-v2/tc-opensearch/src/main/resources/opensearch/templates/attribute-v1.json`
-- Create: `tcs-v2/tc-opensearch/src/main/resources/opensearch/templates/important-v1.json`
-- Create: `tcs-v2/tc-opensearch/src/main/resources/opensearch/templates/control-v1.json`
+- Create: `tcs-v2/tc-opensearch/src/main/resources/opensearch/templates/` (12 versioned templates)
 - Create: `tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/schema/OpenSearchSchemaProvisioner.java`
 - Create: `tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/schema/IndexNames.java`
 - Create: `tcs-v2/tc-opensearch-migrator/pom.xml`
@@ -337,12 +336,12 @@ Advisory lock заменяется lease-документом: CAS на захв
 - Create: `tcs-v2/tc-opensearch-migrator/src/main/resources/application.yaml`
 - Create: `tcs-v2/tc-opensearch/src/test/java/ru/aasmc/tracing/collector/opensearch/schema/OpenSearchSchemaProvisionerIT.java`
 
-- [ ] Реализовать детерминированные имена бакетов в UTC и round-trip `Instant ↔ lower/upper bound`; календарные зоны и DST не участвуют.
-- [ ] Описать mappings/settings/aliases и `schema_version`; выключить auto-create, задать strict root mapping, source, codecs, refresh и translog durability.
-- [ ] Provisioner идемпотентно создаёт templates, stored scripts, постоянные индексы и будущие бакеты; существующий несовместимый mapping приводит к ошибке, а не молчаливому обновлению.
-- [ ] Зафиксировать правило будущих изменений: новая `vN` применяется только к новым индексам; внесение изменений в уже созданный mapping без отдельного плана запрещено. Перенос существующих данных этим пунктом не выполняется.
-- [ ] Добавить тесты повторного provisioning, конфликта шаблона, отсутствующего бакета, атомарного add/remove alias и запрета записи в неверный concrete index ([D19], [D20]).
-- [ ] Запустить новый provisioning-job дважды и полный `mvn verify -pl tc-opensearch-migrator,tc-opensearch -am`.
+- [x] Реализовать детерминированные имена бакетов в UTC и round-trip `Instant ↔ lower/upper bound`; календарные зоны и DST не участвуют.
+- [x] Описать mappings/settings/aliases и `schema_version`; выключить auto-create, задать strict root mapping, source, codecs, refresh и translog durability.
+- [x] Provisioner идемпотентно создаёт templates, постоянные индексы и будущие бакеты; существующий несовместимый mapping приводит к ошибке, а не молчаливому обновлению. Stored scripts реализуются вместе с work queue в Phase 6, без заглушек.
+- [x] Зафиксировать правило будущих изменений: новая `vN` применяется только к новым индексам; внесение изменений в уже созданный mapping без отдельного плана запрещено. Перенос существующих данных этим пунктом не выполняется.
+- [x] Добавить тесты повторного provisioning, конфликта шаблона, отсутствующего бакета, атомарного add/remove alias и запрета записи в неверный concrete index ([D19], [D20]).
+- [x] Запустить новый provisioning-job дважды и полный `mvn verify -pl tc-opensearch-migrator,tc-opensearch -am`.
 
 ### Phase 2 — Обычная запись и retention
 

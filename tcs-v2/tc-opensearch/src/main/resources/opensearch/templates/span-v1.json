@@ -1,0 +1,46 @@
+{
+  "index_patterns": ["__PREFIX__-span-v1-*"],
+  "priority": 100,
+  "version": 1,
+  "_meta": { "schema_version": "1" },
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0,
+      "refresh_interval": "1s",
+      "translog.durability": "request",
+      "codec": "best_compression"
+    },
+    "mappings": {
+      "dynamic": "strict",
+      "_source": { "enabled": true },
+      "_routing": { "required": true },
+      "properties": {
+        "schema_version": { "type": "integer" },
+        "content_hash": { "type": "keyword" },
+        "trace_id": { "type": "keyword" },
+        "span_id": { "type": "keyword" },
+        "parent_span_id": { "type": "keyword" },
+        "resource_hash": { "type": "keyword" },
+        "received_at": { "type": "date_nanos" },
+        "start_time": { "type": "date_nanos" },
+        "end_time": { "type": "date_nanos" },
+        "duration_ns": { "type": "long" },
+        "flags": { "type": "integer" },
+        "kind": { "type": "integer" },
+        "status_code": { "type": "integer" },
+        "service_name": { "type": "keyword" },
+        "name": { "type": "keyword" },
+        "scope_name": { "type": "keyword" },
+        "scope_version": { "type": "keyword" },
+        "status_message": { "type": "text" },
+        "trace_state": { "type": "keyword" },
+        "dropped_counts": { "type": "object", "dynamic": "false" },
+        "scope_attributes": { "type": "object", "dynamic": "false" },
+        "attributes": { "type": "object", "dynamic": "false" },
+        "events": { "type": "object", "dynamic": "false" },
+        "links": { "type": "object", "dynamic": "false" }
+      }
+    }
+  }
+}

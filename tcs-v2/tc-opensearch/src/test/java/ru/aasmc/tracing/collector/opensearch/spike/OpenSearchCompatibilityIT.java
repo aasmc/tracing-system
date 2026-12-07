@@ -13,6 +13,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import org.apache.hc.core5.http.HttpHost;
+import org.apache.hc.core5.util.Timeout;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -57,7 +58,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-class OpenSearchCompatibilityIT {
+public class OpenSearchCompatibilityIT {
 
     static final String IMAGE = "opensearchproject/opensearch:3.10.1";
     private static final ObjectMapper JSON3 = JsonMapper.builder()
@@ -73,7 +74,7 @@ class OpenSearchCompatibilityIT {
     private final List<String> indices = new ArrayList<>();
 
     @BeforeAll
-    static synchronized void startSharedCluster() {
+    public static synchronized void startSharedCluster() {
         if (sharedClient != null) {
             return;
         }
@@ -267,13 +268,13 @@ class OpenSearchCompatibilityIT {
                     .build();
             try (Response response = sharedClient.generic().execute(request);
                     Body responseBody = response.getBody().orElseThrow()) {
-                tools.jackson.databind.JsonNode bulk = JSON3.readTree(responseBody.bodyAsString());
+                JsonNode bulk = JSON3.readTree(responseBody.bodyAsString());
                 assertThat(response.getStatus()).isEqualTo(200);
                 assertThat(bulk.get("errors").booleanValue()).isFalse();
                 assertThat(bulk.get("items").size()).isEqualTo(operationCount);
                 int inspected = 0;
-                for (tools.jackson.databind.JsonNode item : bulk.get("items")) {
-                    tools.jackson.databind.JsonNode indexed = item.get("index");
+                for (JsonNode item : bulk.get("items")) {
+                    JsonNode indexed = item.get("index");
                     assertThat(indexed.get("status").intValue()).isEqualTo(201);
                     assertThat(indexed.get("result").stringValue()).isEqualTo("created");
                     assertThat(indexed.has("error")).isFalse();
@@ -509,7 +510,7 @@ class OpenSearchCompatibilityIT {
             assertThat(body.bodyAsString()).isEqualTo(raw);
         }
 
-        tools.jackson.databind.JsonNode expected = JSON3.readTree(raw);
+        JsonNode expected = JSON3.readTree(raw);
         JsonNode fetched = realtimeGet(index, "fidelity", "f0000000000000000000000000000001")
                 .source();
         assertThat(JSON3.readTree(fetched.toString())).isEqualTo(expected);
@@ -611,7 +612,7 @@ class OpenSearchCompatibilityIT {
         }
     }
 
-    static OpenSearchClient client() {
+    public static OpenSearchClient client() {
         return sharedClient;
     }
 
@@ -677,7 +678,7 @@ class OpenSearchCompatibilityIT {
         HttpHost host = new HttpHost("http", container.getHost(), container.getMappedPort(9200));
         return ApacheHttpClient5TransportBuilder.builder(host)
                 .setMapper(new JacksonJsonpMapper(JSON3))
-                .setRequestConfigCallback(r -> r.setResponseTimeout(org.apache.hc.core5.util.Timeout.ofSeconds(60)))
+                .setRequestConfigCallback(r -> r.setResponseTimeout(Timeout.ofSeconds(60)))
                 .build();
     }
 

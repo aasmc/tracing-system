@@ -1,0 +1,45 @@
+{
+  "index_patterns": ["__PREFIX__-settings-v1"],
+  "priority": 100,
+  "version": 1,
+  "_meta": { "schema_version": "1" },
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0,
+      "refresh_interval": "1s",
+      "translog.durability": "request",
+      "codec": "best_compression"
+    },
+    "mappings": {
+      "dynamic": "strict",
+      "_source": { "enabled": true },
+      "properties": {
+        "schema_version": { "type": "integer" },
+        "content_hash": { "type": "keyword" },
+        "kind": { "type": "keyword" },
+        "singleton": { "type": "boolean" },
+        "id": { "type": "keyword" },
+        "name": { "type": "keyword" },
+        "metric_type": { "type": "keyword" },
+        "definition_name": { "type": "keyword" },
+        "group_by_key": { "type": "keyword" },
+        "position": { "type": "integer" },
+        "enabled": { "type": "boolean" },
+        "version": { "type": "long" },
+        "revision": { "type": "long" },
+        "retention_seconds": { "type": "long" },
+        "created_at": { "type": "date_nanos" },
+        "updated_at": { "type": "date_nanos" },
+        "criteria": {
+          "type": "nested",
+          "properties": {
+            "position": { "type": "integer" },
+            "key": { "type": "keyword" },
+            "value": { "type": "keyword" }
+          }
+        }
+      }
+    }
+  }
+}

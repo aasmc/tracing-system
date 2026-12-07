@@ -1,5 +1,6 @@
 package ru.aasmc.tracing.testinfra;
 
+import org.opensearch.testcontainers.OpenSearchContainer;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -18,10 +19,16 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * (например, у {@code tc-query-api} нет Kafka).
  *
  * <p>Бины контейнеров не имеют метода уничтожения: контейнеры переживают любой отдельный контекст и разделяются
- * всеми кэшированными контекстами JVM.
+ * всеми кэшированными контекстами JVM. OpenSearch регистрируется по наличию client API, а его TCS-свойства
+ * передаются заранее через OpenSearchTestContextInitializer, без Spring Data auto-configuration и второго
+ * client bean.
  */
 @TestConfiguration(proxyBeanMethods = false)
-@Import({TcContainersConfiguration.Postgres.class, TcContainersConfiguration.Kafka.class})
+@Import({
+    TcContainersConfiguration.Postgres.class,
+    TcContainersConfiguration.Kafka.class,
+    TcContainersConfiguration.OpenSearch.class
+})
 public class TcContainersConfiguration {
 
     /**
@@ -40,6 +47,22 @@ public class TcContainersConfiguration {
         @ServiceConnection
         PostgreSQLContainer tcPostgres() {
             return TcContainers.postgres();
+        }
+    }
+
+    /** Регистрирует контейнер OpenSearch только в модулях, где доступен соответствующий client API. */
+    @TestConfiguration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = "org.opensearch.client.opensearch.OpenSearchClient")
+    static class OpenSearch {
+
+        /**
+         * Публикует singleton контейнер в тестовый контекст без destroy-метода, сохраняя его между context cache.
+         *
+         * @return контейнер из TcContainers, не новый экземпляр для данного контекста
+         */
+        @Bean(destroyMethod = "")
+        OpenSearchContainer<?> tcOpenSearch() {
+            return TcContainers.openSearch();
         }
     }
 

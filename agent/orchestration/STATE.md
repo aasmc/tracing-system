@@ -1,11 +1,11 @@
 # Состояние оркестрации
 
-Последнее обновление: 2026-12-07 (MVP demo scope; heavy benchmarks and sharding excluded)
+Последнее обновление: 2026-12-08 (OpenSearch MVP Phase 1 ACCEPT; Phase 2 started)
 
 ## Текущее положение
 
 - **Автономность:** постоянное указание пользователя — выполнять весь план без ревью человека на phase gates. Независимые ревью, acceptance, тесты и коммиты остаются обязательными автоматическими проверками. Остановка возможна только при подлинном внешнем блокере или завершении плана.
-- **Текущая работа:** MVP `design-v2/11-opensearch-migration-plan.md`: один экземпляр OpenSearch, один primary shard, ноль реплик, `wait_for_active_shards=1`; только логика приложения и функциональные проверки. Пользователь явно отменил нагрузочные профили, двухчасовые прогоны, sharding и production-HA gate. Tasks 0.1 и 0.2 имеют независимые APPROVE; Task 0.3 отложен. Текущий стек: server 3.10.1, `opensearch-java` 3.11.0, Jackson 3.3.0, explicit ApacheHttpClient5Transport. Постоянное правило пользователя: последние стабильные версии с точным pin после проверки. PostgreSQL demo остановлено командой `down` без удаления volumes. Следующий пакет — Phase 1 infrastructure/schema, без тяжёлых проверок.
+- **Текущая работа:** MVP `design-v2/11-opensearch-migration-plan.md`, Phase 2 — document codec, ordinary Bulk writer и index retention. Phase 0 закоммичена `adf77a5`; Phase 1 имеет независимые APPROVE/ACCEPT, полный verify 526 тестов зелёные. Реализованы explicit client, singleton testinfra, versioned schema/migrator и полная русская документация. Один node, один primary shard, ноль реплик, `wait_for_active_shards=1`; только логика приложения, без нагрузок/HA. Постоянное правило пользователя: последние стабильные версии с точным pin. PostgreSQL demo остановлено без удаления volumes.
 - **Завершённый базовый объём:** функциональный план 09 принят. Phase 7-1…7-3 реализованы, независимо проверены и приняты. Полный backend — 366 тестов, демо — 28/28. Frozen-tree live `/tmp/tcs-live-functional-final-clean/` — **PASS**, L-08…L-12 и provenance зелёные. Финальная независимая приёмка — **ACCEPT** (`reports/7-functional-final.md`).
 - **Завершённые этапы:** 0, S, 1, 2, 3 — через `e311d97` с ревью `53ea330`/`677be5d`; Phase 4 — `e5fa722`/`14e18c4`; Phase 5 — `268ed6a`/`57301d0`; Phase 6 — `21fef33`/`e7bb4c0`; Phase 7-0 — `8111b93`/`b3400a2`; Phase 7-1 — `257dafd`, nested `a556f9b`; Phase 7-2 — `c251de5`/`d55fa86`; Phase 7-3 — `f0032fa`/`73a4942`.
 - **Исключено из текущего объёма по указанию пользователя:** Phase 7-4 failover, Phase 7-5 profile-M benchmarks и Phase 7-6 production deployment (Helm/Grafana/runbook). Их незавершённые артефакты удалены; возобновление возможно только по отдельному указанию.

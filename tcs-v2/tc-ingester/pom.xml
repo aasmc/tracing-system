@@ -17,6 +17,10 @@
             <groupId>ru.aasmc</groupId>
             <artifactId>tc-persistence</artifactId>
         </dependency>
+        <dependency>
+            <groupId>ru.aasmc</groupId>
+            <artifactId>tc-opensearch</artifactId>
+        </dependency>
         <!-- декодер записей: OTLP protobuf -->
         <dependency>
             <groupId>io.opentelemetry.proto</groupId>

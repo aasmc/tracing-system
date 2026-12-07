@@ -1,0 +1,2 @@
+org.springframework.context.ApplicationContextInitializer=\
+ru.aasmc.tracing.testinfra.OpenSearchTestContextInitializer

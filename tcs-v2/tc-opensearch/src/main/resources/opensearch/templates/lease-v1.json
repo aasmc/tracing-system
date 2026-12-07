@@ -1,0 +1,28 @@
+{
+  "index_patterns": ["__PREFIX__-lease-v1"],
+  "priority": 100,
+  "version": 1,
+  "_meta": { "schema_version": "1" },
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0,
+      "refresh_interval": "1s",
+      "translog.durability": "request",
+      "codec": "best_compression"
+    },
+    "mappings": {
+      "dynamic": "strict",
+      "_source": { "enabled": true },
+      "properties": {
+        "schema_version": { "type": "integer" },
+        "content_hash": { "type": "keyword" },
+        "name": { "type": "keyword" },
+        "owner": { "type": "keyword" },
+        "acquired_at": { "type": "date_nanos" },
+        "expires_at": { "type": "date_nanos" },
+        "fencing_token": { "type": "long" }
+      }
+    }
+  }
+}

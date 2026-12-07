@@ -3,10 +3,13 @@ package ru.aasmc.tracing.collector.ingest;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
+import org.springframework.context.annotation.Import;
+import ru.aasmc.tracing.collector.opensearch.OpenSearchClientConfiguration;
 
 /** Точка входа {@code tc-ingester} (читает otlp-traces и записывает трейсы в PostgreSQL). */
 @SpringBootApplication
 @ConfigurationPropertiesScan
+@Import(OpenSearchClientConfiguration.class)
 public class IngesterApplication {
 
     public static void main(String[] args) {

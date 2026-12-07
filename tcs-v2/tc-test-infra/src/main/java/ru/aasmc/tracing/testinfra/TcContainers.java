@@ -2,6 +2,7 @@ package ru.aasmc.tracing.testinfra;
 
 import com.github.dockerjava.api.DockerClient;
 import java.util.Map;
+import org.opensearch.testcontainers.OpenSearchContainer;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.Network;
 import org.testcontainers.kafka.KafkaContainer;
@@ -9,19 +10,21 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 /**
- * Контейнеры-синглтоны на всю JVM, чтобы все тестовые контексты JVM разделяли один PostgreSQL и один кластер Kafka.
- * Каждый контейнер стартует при первом обращении и живёт до завершения JVM (Ryuk удаляет его). PostgreSQL
+ * Контейнеры-синглтоны на всю JVM, чтобы все тестовые контексты JVM разделяли один PostgreSQL, один кластер Kafka
+ * и один узел OpenSearch. Каждый контейнер стартует при первом обращении и живёт до завершения JVM (Ryuk удаляет его). PostgreSQL
  * возвращается только после применения инфраструктурной загрузки и настоящих Liquibase-ченджлогов
  * ({@link LiquibaseMigrations}).
  *
- * <p>Образы берутся из системных свойств {@code tc.image.postgres} и {@code tc.image.kafka}, которые задаёт
- * родительский POM для failsafe; значения по умолчанию ниже используются, когда тест запущен из IDE.
+ * <p>Образы берутся из системных свойств {@code tc.image.postgres}, {@code tc.image.kafka} и
+ * {@code tc.image.opensearch}, которые задаёт родительский POM для failsafe; значения по умолчанию ниже
+ * используются, когда тест запущен из IDE.
  */
 public final class TcContainers {
 
     public static final String DATABASE = "tracing";
     public static final String DEFAULT_POSTGRES_IMAGE = "postgres:18.7";
     public static final String DEFAULT_KAFKA_IMAGE = "apache/kafka:4.2.2";
+    public static final String DEFAULT_OPENSEARCH_IMAGE = "opensearchproject/opensearch:3.10.1";
 
     /** Алиас Kafka в общей E2E-сети: по нему Collector и другие контейнеры достают брокер изнутри docker. */
     public static final String KAFKA_NETWORK_ALIAS = "kafka";
@@ -57,6 +60,18 @@ public final class TcContainers {
     }
 
     /**
+     * Возвращает JVM-singleton OpenSearch для всех тестовых контекстов. Lazy holder запускает контейнер при первом
+     * обращении; последующие вызовы возвращают тот же объект и не открывают новый узел. Security plugin отключён
+     * только в этом тестовом контейнере, а production TLS-контракт клиента не ослабляется. Контейнер живёт до
+     * завершения JVM и удаляется Ryuk; явный close в отдельном тестовом контексте не требуется.
+     *
+     * @return один и тот же запущенный OpenSearchContainer на всю JVM
+     */
+    public static OpenSearchContainer<?> openSearch() {
+        return OpenSearchHolder.INSTANCE;
+    }
+
+    /**
      * Общая docker-сеть E2E-контейнеров: создаётся при первом обращении под фиксированным именем и, как
      * переиспользуемые контейнеры, живёт между запусками JVM. Kafka подключена к ней под алиасом
      * {@link #KAFKA_NETWORK_ALIAS}.
@@ -76,6 +91,10 @@ public final class TcContainers {
 
     private static final class KafkaHolder {
         static final KafkaContainer INSTANCE = startKafka(TCS_CLUSTER_ID);
+    }
+
+    private static final class OpenSearchHolder {
+        static final OpenSearchContainer<?> INSTANCE = startOpenSearch();
     }
 
     private static final class E2eNetworkHolder {
@@ -137,6 +156,28 @@ public final class TcContainers {
         // стандартные топики создаются сразу после старта брокера: слушатели контекстов подписываются
         // на otlp-traces при поднятии и не должны заставать его отсутствующим
         KafkaTopicsFixture.forBootstrapServers(container.getBootstrapServers()).createStandardTopics();
+        return container;
+    }
+
+    /**
+     * Создаёт лёгкий одноузловой контейнер с 512 MiB heap и уникальной reuse-меткой реактора. Образ выбирается
+     * системным свойством tc.image.opensearch, поэтому тесты не подменяют сервер другим движком. Reuse является
+     * оптимизацией повторных запусков, но не обязателен: singleton-контракт внутри JVM сохраняется и без него.
+     *
+     * @return запущенный контейнер, готовый принимать HTTP-запросы на проброшенном порту 9200
+     */
+    @SuppressWarnings("resource") // закрывается Ryuk при завершении JVM
+    private static OpenSearchContainer<?> startOpenSearch() {
+        OpenSearchContainer<?> container = new OpenSearchContainer<>(
+                        image("tc.image.opensearch", DEFAULT_OPENSEARCH_IMAGE))
+                .withEnv("discovery.type", "single-node")
+                .withEnv("DISABLE_SECURITY_PLUGIN", "true")
+                .withEnv("DISABLE_INSTALL_DEMO_CONFIG", "true")
+                .withEnv("OPENSEARCH_JAVA_OPTS", "-Xms512m -Xmx512m")
+                .withExposedPorts(9200)
+                .withLabel(REUSE_LABEL, REACTOR)
+                .withReuse(true);
+        container.start();
         return container;
     }
 

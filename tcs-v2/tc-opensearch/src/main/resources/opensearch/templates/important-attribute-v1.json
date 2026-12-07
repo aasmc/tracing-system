@@ -1,0 +1,31 @@
+{
+  "index_patterns": ["__PREFIX__-important-attribute-v1"],
+  "priority": 100,
+  "version": 1,
+  "_meta": { "schema_version": "1" },
+  "template": {
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 0,
+      "refresh_interval": "1s",
+      "translog.durability": "request",
+      "codec": "best_compression"
+    },
+    "mappings": {
+      "dynamic": "strict",
+      "_source": { "enabled": true },
+      "_routing": { "required": true },
+      "properties": {
+        "schema_version": { "type": "integer" },
+        "content_hash": { "type": "keyword" },
+        "trace_id": { "type": "keyword" },
+        "span_id": { "type": "keyword" },
+        "resource_hash": { "type": "keyword" },
+        "received_at": { "type": "date_nanos" },
+        "start_time": { "type": "date_nanos" },
+        "key": { "type": "keyword" },
+        "value": { "type": "keyword" }
+      }
+    }
+  }
+}

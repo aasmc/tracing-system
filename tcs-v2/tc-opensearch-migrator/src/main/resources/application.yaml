@@ -1,0 +1,23 @@
+spring:
+  application:
+    name: tc-opensearch-migrator
+  main:
+    web-application-type: none
+    banner-mode: off
+
+tcs:
+  opensearch:
+    uris: ${TCS_OPENSEARCH_URIS:https://localhost:9200}
+    username: ${TCS_OPENSEARCH_USERNAME:}
+    password: ${TCS_OPENSEARCH_PASSWORD:}
+    trust-store: ${TCS_OPENSEARCH_TRUST_STORE:}
+    trust-store-password: ${TCS_OPENSEARCH_TRUST_STORE_PASSWORD:}
+    trust-store-type: ${TCS_OPENSEARCH_TRUST_STORE_TYPE:JKS}
+    hostname-verification: ${TCS_OPENSEARCH_HOSTNAME_VERIFICATION:true}
+    schema:
+      prefix: ${TCS_OPENSEARCH_SCHEMA_PREFIX:tc}
+
+management:
+  health:
+    defaults:
+      enabled: false
