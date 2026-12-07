@@ -1,24 +1,43 @@
 # CI scheduler fix review — APPROVE
 
-Блокирующих замечаний нет. Implementation не изменялось.
+Второй fix проверен в фактических файлах и на управляемом порядке классов. Блокирующих замечаний нет. Implementation не изменялось.
 
-## Проверка исправления
+## Исправленный invariant соответствует scheduler contract
 
-- `tc-ingester/src/main/resources/application.yaml:4-10` задаёт `spring.task.scheduling.pool.size=2`, поэтому partition и important scheduled jobs не делят один worker.
-- `ImportantTraceMaintenance.java:25-30,83-86` использует собственный key `0x7463_696d_706f_7274` (`tcimport`). Он отличается от partition key `0x7463_7061_7274_6974` в `JdbcPartitionRepository.java:21-24`. Operation projector использует отдельное двухкомпонентное `pg_try_advisory_xact_lock(namespace, definition)` lock space и не создаёт пересечения.
-- `PartitionRepository.tryLock()` сохранён. `JdbcPartitionRepository.java:46-58` делегирует его прежнему ключу, а новый overload использует тот же transaction-scoped SQL и nullable-safe Boolean handling. Оба реальных implementors/обёртки учитывают новый метод; существующие callers не меняются.
-- Важная сериализация important maintenance между экземплярами сохранена общим `LOCK_KEY`, но она больше не сериализует important и partition maintenance друг с другом.
+`SchedulerIT.java:101-112` больше не сравнивает глобальный `max(upper_bound)` общей БД. Вместо этого тест:
 
-## Regression
+- переводит управляемые часы на `2043-06-01T12:00:00Z`;
+- ждёт партицию, покрывающую `coveredPoint = advanced + 29 минут`;
+- использует прежний bounded Awaitility timeout.
 
-`SchedulerIT.java:117-124` проверяет наличие как минимум двух различных `scheduling-*` workers через фактические записи `AsyncRoleProbe`. Тест по-прежнему проходит через реальный scheduled path, а не прямой вызов maintenance. На прежнем однопоточном pool такая assertion упала бы; она корректно фиксирует именно pool regression. Новый overload также записывается в `IngesterTestConfiguration.java:91-95`, поэтому important maintenance попадает в probe.
+Это прямо проверяет production contract: scheduled tick после смены часов создаёт покрытие до `now + partitionsAhead` (30 минут). Точка `12:29` находится внутри обязательного диапазона, поэтому тест не ослаблен. Первый await на drop/current coverage, счётчики, gauge и role/thread assertions не изменены.
 
-Разделение ключей дополнительно очевидно из различных констант; данный тест не имитирует их одновременное удержание, но статического расхождения ключей и transaction-scoped semantics достаточно для этого узкого исправления.
+При этом устранена именно подтверждённая причина: `PartitionMaintainerIT.java:32-41` работает с 2041 годом, а его `NOW_ENSURE + 30m` может стать глобальным max и сделать старое ожидание роста max недостижимым для scheduler, работающего около real now.
 
-## Проверка
+## Отсутствие ложного PASS и пересечений
 
-Отдельно запущен `SchedulerIT`: **BUILD SUCCESS**, 1/1 test, 0 failures/errors/skips. `git diff --check` успешен. Сообщённый full ingester verify **363 green** не повторялся.
+- Покрытие `2043-06-01T12:29` появляется только после продвижения часов и scheduled ensure; прямого вызова `runOnce()` в тесте нет.
+- Единственный другой найденный fixture с той же календарной датой — `PartitionRepositoryIT.java:280`, но он использует `2043-06-01T00:00:00Z` и не пересекается с целевой точкой.
+- 2041 leftovers и real-now retention coverage не могут удовлетворить новую assertion. Таким образом, ложный PASS на чужих партициях исключён по текущему набору fixtures.
 
-### Неблокирующее замечание
+## Class orderer и побочные эффекты
 
-Class Javadoc `ImportantTraceMaintenance.java:13-17` всё ещё говорит «под той же advisory-блокировкой, что и обслуживание партиций», хотя код теперь использует собственный ключ. Стоит убрать это устаревшее предложение при следующем затрагивании файла; на корректность CI fix это не влияет.
+`tc-ingester/src/test/resources/junit-platform.properties:1-3` задаёт `ClassOrderer$ClassName` только для тестов модуля `tc-ingester`. Это детерминированно ставит `PartitionMaintainerIT` перед `SchedulerIT` и закрепляет исходный CI interleaving, а не полагается на JVM discovery order.
+
+Изменение не затрагивает production или другие Maven modules и не задаёт порядок методов. Порядок классов делает общий fixture повторяемым; два сообщённых полных verify подтверждают отсутствие проявившегося нежелательного order side effect.
+
+## Фактическая проверка ревью
+
+Отдельно выполнен:
+
+```bash
+mvn -pl tc-ingester -am \
+  -Dit.test=PartitionMaintainerIT,SchedulerIT \
+  -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dfailsafe.failIfNoSpecifiedTests=false \
+  -Djacoco.skip=true verify
+```
+
+Результат: **BUILD SUCCESS**. Лог подтверждает фактический порядок: сначала `PartitionMaintainerIT` (6 tests), затем `SchedulerIT` (1 test). Всего 7/7 green. `git diff --check` успешен.
+
+Сообщённые два полных verify **363 green** не повторялись. Первый fix (два scheduler workers + различные advisory keys) остаётся в силе; второй fix не подменяет и не ослабляет его contract.

@@ -1,18 +1,50 @@
-# CI fix — SchedulerIT starvation by important-trace maintenance
+# CI fix — SchedulerIT: голодание планировщика и недетерминированный инвариант покрытия
 
-**Status:** DONE (fix verified: SchedulerIT stable, full `-pl tc-ingester -am` verify green)
+**Status:** DONE (раунд 2: причина CI-падения подтверждена repro с точным значением покрытия; инвариант теста переписан детерминированно; полный verify ×2 зелёный)
 
-## Симптом
+## Раунд 2 — оставшаяся причина CI-падения (недостаточность первого фикса)
+
+### Симптом
+
+После фикса первого раунда (pool size 2 + отдельный advisory key, коммит `3a251fb`) SchedulerIT в CI **снова** упал на том же втором await с теми же симптомами: `coveredUntil` не растёт за 30 с.
+
+### Подтверждённая причина: недетерминированный инвариант теста, а не голодание scheduler'а
+
+Второй await проверял `coveredUntil() > coveredAfterFirstTick`, где `coveredUntil()` — **глобальный** max upper bound по всем span-партициям **общей** базы данных. Тесты модуля делят одну БД и не чистят партиции; `PartitionMaintainerIT` работает на фиксированных датах **2041 года** (конвенция «свой месяц 2041»), а `ImportantRetentionIT` оставляет покрытие до ≈ realNow+2h30m. Если такой класс отработал **до** SchedulerIT, то `coveredAfterFirstTick` равен чужому leftover-max (2041-03-01T12:30), и ensure m07-контекста (реальное «сейчас» + 30 мин) физически не может превысить его — таймаут гарантирован. Порядок discovery классов JUnit без настроенного `ClassOrderer` не детерминирован и JVM-зависим: локально SchedulerIT шёл раньше PartitionMaintainerIT (зелёный), в CI — позже (падение). Scheduler при этом исправен: первый await (drop + покрытие t0) проходил всегда.
+
+### Доказательство (repro)
+
+Прогон `mvn verify -pl tc-ingester -am -Dit.test='PartitionMaintainerIT,SchedulerIT'` с принудительным порядком классов по имени (`junit.jupiter.testclass.order.default=org.junit.jupiter.api.ClassOrderer$ClassName`):
+
+```
+Expecting actual:        2041-03-01T12:30:00Z
+to be strictly after:    2041-03-01T12:30:00Z   (SchedulerIT.java:107, timeout 30 s)
+```
+
+`2041-03-01T12:30:00Z` — в точности leftover PartitionMaintainerIT (`NOW_ENSURE=2041-03-01T12:00` + 30 мин). После исправления инварианта тот же прогон в том же порядке — зелёный (SchedulerIT 4.5 с).
+
+### Исправление (тест приведён к реальному контракту, без ослабления)
+
+Реальный контракт планировщика: тик после продвижения часов создаёт покрытие `[now − window, now + partitionsAhead]`. Проверка «глобальный max вырос» этому контракту не эквивалентна в общей БД. Второй await переписан на детерминированную проверку контракта: часы продвигаются на дату, уникальную для этого теста (**2043-06-01T12:00Z** — не пересекается ни с real-now-тестами, ни с 2041/2042-«островками»), и ждётся партиция, покрывающая точку `advanced + 29 мин`. Покрытие этой точки может создать только тик m07-планировщика после продвижения часов — ложноположительный исход исключён по построению. Таймаут (30 с) и остальные ассерты не изменены; неиспользуемый хелпер `coveredUntil()` удалён.
+
+### Регрессия
+
+- Сам переписанный тест — регрессия на подтверждённую причину: на старом инварианте прогон `PartitionMaintainerIT,SchedulerIT` падал, на новом — зелёный.
+- `tc-ingester/src/test/resources/junit-platform.properties` фиксирует `ClassOrderer$ClassName`: порядок классов детерминирован, и условие «SchedulerIT после PartitionMaintainerIT» теперь воспроизводится в каждом прогоне suite — регрессия закреплена постоянно, а не разовым repro.
+
+## Раунд 1 — голодание планировщика (фикс оставлен, он необходим, но был недостаточен)
+
+### Симптом
 
 В GitHub CI на A3+ падал `tc-ingester SchedulerIT.given_shortInterval_when_clockAdvances_then_scheduledRunCreatesAndDrops`: второй await (рост `coveredUntil` после продвижения часов) истекал за 30 с. Локально тест проходил 10/10 — сбой был средовым (медленная CI-БД, накопленные данные).
 
-## Подтверждённая причина (thread/lock evidence)
+### Подтверждённая причина раунда 1 (thread/lock evidence)
 
 1. **Однопоточный планировщик.** В логах все `@Scheduled`-тики идут на потоке `scheduling-1` — Spring Boot по умолчанию даёт пул из одного потока (`spring.task.scheduling.pool.size=1`). `PartitionMaintenanceScheduler` и добавленный в A3 `ImportantTraceMaintenanceScheduler` делили этот единственный поток.
 2. **Общая advisory-блокировка.** `ImportantTraceMaintenance` использовал тот же ключ `pg_advisory_xact_lock`, что и обслуживание партиций (`0x7463_7061_7274_6974L` — «tcpartit»), причём держал его на весь `backfill.runChunk` (все отстающие правила за один тик).
 3. **Механизм голодания.** На тике после продвижения часов backfill важных трейсов выполнял догоняющее копирование (candidate-запросы + полное копирование спанов/атрибутов/ресурсов по накопленным данным). На медленной CI-БД этот тик удерживал единственный поток планировщика и общую блокировку дольше 28 с, поэтому тик партиций не успевал создать партиции, и `coveredUntil` не рос. Локально догон быстрый, поэтому 10/10 проходило.
 
-## Исправление (минимальное, без ослабления теста/таймаута)
+## Исправление раунда 1 (минимальное, без ослабления теста/таймаута)
 
 - `application.yaml`: `spring.task.scheduling.pool.size: 2` — обслуживание партиций и важных трейсов работают на разных потоках пула; долгий backfill больше не блокирует тики партиций на общем потоке.
 - `PartitionRepository.tryLock(long lockKey)` (новый метод; `tryLock()` делегирует на прежний ключ партиций) и собственный ключ `ImportantTraceMaintenance.LOCK_KEY = 0x7463_696d_706f_7274L` («tcimport») — important-обслуживание сериализуется само с собой между экземплярами, но больше не удерживает блокировку партиций: тик партиций получает свою блокировку независимо от длительности backfill. Декоратор `roleObservingPartitionRepository` в тестовой конфигурации реализует новый метод.
@@ -21,12 +53,18 @@
 
 Дополнительно (по замечанию ревью): класс-Javadoc `ImportantTraceMaintenance` приведён в соответствие с кодом — он описывает собственный advisory-ключ (`LOCK_KEY`) и отделение от блокировки партиций, а не прежнюю общую блокировку.
 
-## Регрессия
+## Регрессия раунда 1
 
 - В `SchedulerIT` добавлен ассерт: `roleProbe` (записывает поток каждого `tryLock`) содержит тики с **двух разных** потоков `scheduling-*` — доказывает `pool.size=2`; при пуле из одного потока ассерт падает.
 - Вариант регрессии с внешним удержанием important-блокировки (`pg_advisory_xact_lock`) был опробован и отклонён: он провоцировал постороннюю борьбу двух partition-maintenance (m07, замороженный на 2000-01-01, против drop другого контекста за те же партиции 2000 года) — это отдельная особенность изоляции тестов, не имеющая отношения к исправляемой причине. Подробности ниже.
 
-## Проверки
+## Проверки (раунд 2, финальные)
+
+- Repro до исправления: `PartitionMaintainerIT,SchedulerIT` (порядок по имени класса) — падение с `2041-03-01T12:30:00Z`; после исправления — зелёный (SchedulerIT 4.5 с).
+- `mvn spotless:apply` чисто.
+- `cd tcs-v2 && mvn -pl tc-ingester -am verify` — **BUILD SUCCESS ×2 подряд (flake gate), 363 теста, 0 падений** (tc-domain 173; tc-test-infra 12; tc-persistence 60; starter 38; tc-ingester 80 = 62 IT + 18 unit), все JaCoCo-гейты пройдены; порядок классов в обоих прогонах — по имени (PartitionMaintainerIT раньше SchedulerIT).
+
+## Проверки (раунд 1)
 
 - `mvn spotless:apply` чисто.
 - `SchedulerIT` — зелёный с новым ассертом (9.8 с); до фикса — 10/10 локально (сбой только в CI), после фикса — 5/5 дополнительных прогонов.
@@ -38,10 +76,17 @@
 
 ## Затронутые файлы
 
+Раунд 2 (рабочее дерево, не закоммичено):
+
+- `tcs-v2/tc-ingester/src/test/java/ru/aasmc/tracing/collector/ingest/SchedulerIT.java` — второй await переписан на покрытие уникальной даты 2043-06-01T12:29Z; хелпер `coveredUntil()` удалён.
+- `tcs-v2/tc-ingester/src/test/resources/junit-platform.properties` — новый файл: детерминированный порядок классов (`ClassOrderer$ClassName`), закрепляет регрессию.
+
+Раунд 1 (закоммичено в `3a251fb`):
+
 - `tcs-v2/tc-ingester/src/main/resources/application.yaml` — `spring.task.scheduling.pool.size: 2`.
 - `tcs-v2/tc-persistence/.../PartitionRepository.java`, `JdbcPartitionRepository.java` — `tryLock(long lockKey)`.
 - `tcs-v2/tc-ingester/.../important/ImportantTraceMaintenance.java` — собственный `LOCK_KEY`.
 - `tcs-v2/tc-ingester/.../IngesterTestConfiguration.java` — декоратор реализует `tryLock(long)`.
 - `tcs-v2/tc-ingester/.../SchedulerIT.java` — ассерт двух потоков планировщика.
 
-Незакоммиченные A9-изменения (demo/verifier/UI scripts) не затронуты. Коммита нет.
+Незакоммиченные изменения ограничены файлами раунда 2. Коммита нет.

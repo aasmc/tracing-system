@@ -98,13 +98,18 @@ class SchedulerIT {
         assertThat(registry.find("tcs.partitions.ahead").gauge()).isNotNull();
         assertThat(registry.find("tcs.partitions.ahead").gauge().value()).isPositive();
 
-        // продвижение часов за пределы покрытия, созданного стартовым прогоном (реальное «сейчас» + запас):
-        // следующий тик создаёт партиции дальше прежнего покрытия
-        Instant coveredAfterFirstTick = coveredUntil();
-        clock.setInstant(Instant.now().plus(Duration.ofHours(1)));
+        // продвижение часов на дату, уникальную для этого теста: база общая, и проверка «максимальное
+        // покрытие выросло» недетерминирована — другие тесты оставляют партиции дальше любого срока,
+        // достижимого здесь (PartitionMaintainerIT — месяцы 2041 года). Покрытие точки 2043 года может
+        // создать только тик этого планировщика после продвижения часов
+        Instant advanced = Instant.parse("2043-06-01T12:00:00Z");
+        clock.setInstant(advanced);
+        Instant coveredPoint = advanced.plus(Duration.ofMinutes(29));
         Awaitility.await()
                 .atMost(MessagingITSupport.AWAIT)
-                .untilAsserted(() -> assertThat(coveredUntil()).isAfter(coveredAfterFirstTick));
+                .untilAsserted(() -> assertThat(probe.partitions("span"))
+                        .anyMatch(partition -> !partition.lowerBound().isAfter(coveredPoint)
+                                && partition.upperBound().isAfter(coveredPoint)));
 
         // циклы выполняет поток планировщика, и работает он под боевой ролью, а не под суперпользователем
         assertThat(roleProbe.entries())
@@ -128,12 +133,5 @@ class SchedulerIT {
         Counter counter =
                 registry.find("tcs.partitions.dropped").tag("table", table).counter();
         return counter == null ? 0.0 : counter.count();
-    }
-
-    private Instant coveredUntil() {
-        return probe.partitions("span").stream()
-                .map(JdbcProbe.Partition::upperBound)
-                .max(Instant::compareTo)
-                .orElseThrow();
     }
 }
