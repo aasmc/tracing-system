@@ -19,8 +19,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * ограниченный размер cache: после прекращения записей bucket-записи вытесняются по окну хранения независимо друг
  * от друга. Повтор старого receivedAt не двигает freshness назад.
  *
- * <p>Запоминание привязано к commit оставшейся JDBC-транзакции: {@link #recordOnCommit} регистрирует синхронизацию,
- * и при откате cache не меняется. Поэтому неуспешный пакет не скрывает ресурсы при повторе.
+ * <p>Production OpenSearch writer не открывает JDBC transaction: подтверждённые bucket/resource пары запоминаются
+ * сразу после возврата writer. Legacy transaction fixture по-прежнему может отложить запоминание до commit и
+ * отбросить его при rollback, поэтому неуспешный JDBC пакет не скрывает ресурсы при повторе.
  */
 public final class ResourceWriteCache {
 
@@ -42,8 +43,8 @@ public final class ResourceWriteCache {
     }
 
     /**
-     * Создаёт cache с явной временной сеткой. Она должна совпадать с retention bucket writer; для OpenSearch это
-     * десять минут. Старый JDBC path может использовать ту же сетку без изменения монотонного upsert.
+     * Создаёт cache с явной временной сеткой. Она должна совпадать с retention bucket writer (по умолчанию десять
+     * минут). Старый JDBC path может использовать ту же сетку без изменения монотонного upsert.
      *
      * @param refreshInterval интервал freshness внутри одного bucket
      * @param retentionWindow срок хранения bucket-записей
@@ -105,23 +106,26 @@ public final class ResourceWriteCache {
      * вытеснение выполняется после каждого commit и не позволяет cache расти за пределы активного окна buckets.
      *
      * @param writes различные bucket/resource записи пакета с их bucket-local seenAt
-     * @throws IllegalStateException вне активной транзакции: без неё не к чему привязать запоминание
      */
     public void recordOnCommit(Collection<BucketResourceWrite> writes) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            throw new IllegalStateException(
-                    "recordOnCommit must run inside a transaction: the entries are recorded only after its commit");
+            record(writes);
+            return;
         }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                writes.forEach(write -> written.merge(
-                        key(write.resourceHash(), write.bucket()),
-                        write.seenAt(),
-                        (existing, incoming) -> incoming.isAfter(existing) ? incoming : existing));
-                evictExpired();
+                record(writes);
             }
         });
+    }
+
+    private void record(Collection<BucketResourceWrite> writes) {
+        writes.forEach(write -> written.merge(
+                key(write.resourceHash(), write.bucket()),
+                write.seenAt(),
+                (existing, incoming) -> incoming.isAfter(existing) ? incoming : existing));
+        evictExpired();
     }
 
     /**

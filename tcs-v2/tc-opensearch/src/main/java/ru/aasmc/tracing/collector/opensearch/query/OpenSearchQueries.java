@@ -1,5 +1,6 @@
 package ru.aasmc.tracing.collector.opensearch.query;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -51,10 +52,12 @@ public final class OpenSearchQueries {
         return Query.of(q -> q.wildcard(w -> w.field("_index").value(prefix + "-" + family + "-v1-*")));
     }
 
-    static List<String> concreteBuckets(String prefix, String family, Collection<Instant> receivedAt) {
+    static List<String> concreteBuckets(
+            String prefix, String family, Collection<Instant> receivedAt, Duration bucketDuration) {
         String indexPrefix = prefix + "-" + family + "-v1-";
         return receivedAt.stream()
-                .map(instant -> IndexNames.bucket(indexPrefix, instant).name())
+                .map(instant ->
+                        IndexNames.bucket(indexPrefix, instant, bucketDuration).name())
                 .distinct()
                 .sorted()
                 .toList();

@@ -5,12 +5,11 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.UUID;
 import org.opensearch.client.opensearch.OpenSearchClient;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Import;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.EnableScheduling;
-import org.springframework.transaction.PlatformTransactionManager;
 import ru.aasmc.tracing.collector.ingest.decode.OtlpRecordDecoder;
 import ru.aasmc.tracing.collector.ingest.important.ImportantBackfill;
 import ru.aasmc.tracing.collector.ingest.important.ImportantRulesCache;
@@ -35,20 +34,16 @@ import ru.aasmc.tracing.collector.opensearch.schema.OpenSearchSchemaProvisioner;
 import ru.aasmc.tracing.collector.opensearch.settings.OpenSearchImportantRuleRepository;
 import ru.aasmc.tracing.collector.opensearch.write.OpenSearchSpanBatchWriter;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceWriter;
-import ru.aasmc.tracing.collector.persistence.JdbcPartitionRepository;
 import ru.aasmc.tracing.collector.persistence.OperationWorkRequestRepository;
-import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 
 /**
  * Боевая сборка ingester'а: декодер, построитель пакетов, кеш ресурсов, сервис приёма, мёртвая очередь и
- * обслуживание партиций. Адаптеры персистентности регистрируются явно ({@code @Import}), а не сканированием их
- * пакета: на тестовом classpath рядом лежит тестовый модуль персистентности со своим приложением, и сканирование
- * подхватило бы его. Kafka-часть — в {@code IngesterKafkaConfiguration}.
+ * обслуживание OpenSearch indices. OpenSearch адаптеры регистрируются явно, без JDBC dual write и DataSource.
+ * Kafka-часть — в {@code IngesterKafkaConfiguration}.
  */
 @Configuration(proxyBeanMethods = false)
 @EnableScheduling
-@Import(JdbcPartitionRepository.class)
 public class IngesterConfiguration {
 
     @Bean
@@ -102,8 +97,15 @@ public class IngesterConfiguration {
             OpenSearchClient client,
             OperationWorkRequestRepository workRequests,
             ResourceWriteCache resourceCache,
-            MeterRegistry registry) {
-        return new OpenSearchSpanBatchWriter(client, workRequests, "tc", registry, resourceCache::isStale);
+            MeterRegistry registry,
+            IngesterProperties properties) {
+        return new OpenSearchSpanBatchWriter(
+                client,
+                workRequests,
+                "tc",
+                registry,
+                resourceCache::isStale,
+                properties.retention().partitionWidth());
     }
 
     /** Ограничивает important ordinary/backfill чтения двумя короткими PIT и пятисекундным server timeout. */
@@ -181,19 +183,19 @@ public class IngesterConfiguration {
     ImportantTraceMaintenance importantTraceMaintenance(
             ImportantTraceWriter writer,
             ImportantBackfill backfill,
-            PartitionRepository partitions,
+            OpenSearchLeaseRepository leases,
             IngesterProperties properties,
             Clock clock,
-            PlatformTransactionManager transactionManager,
             MeterRegistry registry) {
         return new ImportantTraceMaintenance(
                 writer,
                 backfill,
-                partitions,
+                leases,
                 properties.important().cleanupBatchSize(),
                 clock,
-                transactionManager,
-                registry);
+                registry,
+                UUID.randomUUID().toString(),
+                Duration.ofMinutes(5));
     }
 
     @Bean
@@ -208,10 +210,16 @@ public class IngesterConfiguration {
 
     @Bean
     OpenSearchIndexMaintainer partitionMaintainer(
-            OpenSearchClient client, IngesterProperties properties, Clock clock, MeterRegistry registry) {
+            OpenSearchClient client,
+            IngesterProperties properties,
+            Clock clock,
+            MeterRegistry registry,
+            @Value("${tcs.opensearch.schema.refresh-interval:1s}") Duration searchRefreshInterval) {
         return new OpenSearchIndexMaintainer(
-                new OpenSearchSchemaProvisioner(client, "tc", clock),
-                new OpenSearchIndexRepository(client, "tc"),
+                new OpenSearchSchemaProvisioner(
+                        client, "tc", clock, properties.retention().partitionWidth(), searchRefreshInterval),
+                new OpenSearchIndexRepository(
+                        client, "tc", properties.retention().partitionWidth()),
                 new OpenSearchLeaseRepository(client, "tc"),
                 properties.retentionWindow(),
                 clock,

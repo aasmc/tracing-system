@@ -12,6 +12,7 @@ import javax.sql.DataSource;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -39,6 +40,7 @@ import ru.aasmc.tracing.testinfra.TcContainers;
  * contract-вызовы и записывает роль в {@link AsyncRoleProbe}. Composite maintainer включается тем же opt-in свойством.
  */
 @TestConfiguration(proxyBeanMethods = false)
+@Import(JdbcPartitionRepository.class)
 class IngesterTestConfiguration {
 
     @Bean(destroyMethod = "")

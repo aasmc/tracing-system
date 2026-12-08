@@ -2,6 +2,7 @@ package ru.aasmc.tracing.collector.opensearch.schema;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
@@ -35,6 +36,7 @@ public final class OpenSearchIndexRepository {
 
     private final OpenSearchClient client;
     private final String prefix;
+    private final Duration bucketDuration;
 
     /**
      * Создаёт repository для одного versioned namespace.
@@ -43,8 +45,15 @@ public final class OpenSearchIndexRepository {
      * @param prefix lowercase префикс, уже проверенный schema provisioner
      */
     public OpenSearchIndexRepository(OpenSearchClient client, String prefix) {
+        this(client, prefix, IndexNames.BUCKET_DURATION);
+    }
+
+    /** Создаёт repository с той же bucket-сеткой, которую используют writer и migrator. */
+    public OpenSearchIndexRepository(OpenSearchClient client, String prefix, Duration bucketDuration) {
         this.client = Objects.requireNonNull(client, "client");
         this.prefix = Objects.requireNonNull(prefix, "prefix");
+        this.bucketDuration = Objects.requireNonNull(bucketDuration, "bucketDuration");
+        IndexNames.bucket(prefix + "-span-v1-", Instant.EPOCH, bucketDuration);
     }
 
     /**
@@ -58,10 +67,11 @@ public final class OpenSearchIndexRepository {
      */
     public void ensureBuckets(String family, Instant from, Instant until) {
         String indexPrefix = indexPrefix(family);
-        Instant cursor = IndexNames.bucket(indexPrefix, from).lowerBound();
-        Instant last = IndexNames.bucket(indexPrefix, until).lowerBound();
+        Instant cursor = IndexNames.bucket(indexPrefix, from, bucketDuration).lowerBound();
+        Instant last = IndexNames.bucket(indexPrefix, until, bucketDuration).lowerBound();
         while (!cursor.isAfter(last)) {
-            String index = IndexNames.bucket(indexPrefix, cursor).name();
+            String index =
+                    IndexNames.bucket(indexPrefix, cursor, bucketDuration).name();
             HttpResult existing = request("HEAD", "/" + index, Map.of(), null);
             if (existing.status() == 404) {
                 HttpResult created = request("PUT", "/" + index, Map.of("wait_for_active_shards", "1"), "{}");
@@ -70,7 +80,7 @@ public final class OpenSearchIndexRepository {
             } else {
                 requireStatus(existing, "check ordinary bucket", 200);
             }
-            cursor = cursor.plus(IndexNames.BUCKET_DURATION);
+            cursor = cursor.plus(bucketDuration);
         }
     }
 
@@ -88,7 +98,7 @@ public final class OpenSearchIndexRepository {
                 .body();
         Set<Bucket> result = new TreeSet<>((left, right) -> left.name().compareTo(right.name()));
         for (JsonNode item : response) {
-            result.add(IndexNames.parseBucket(indexPrefix, item.get("index").stringValue()));
+            result.add(IndexNames.parseBucket(indexPrefix, item.get("index").stringValue(), bucketDuration));
         }
         return Collections.unmodifiableSet(result);
     }
@@ -133,7 +143,7 @@ public final class OpenSearchIndexRepository {
      * @return {@code true}, если этот вызов удалил существовавший index; {@code false}, если его уже не было
      */
     public boolean deleteBucket(Bucket bucket) {
-        IndexNames.parseBucket(indexPrefix(bucketFamily(bucket)), bucket.name());
+        IndexNames.parseBucket(indexPrefix(bucketFamily(bucket)), bucket.name(), bucketDuration);
         HttpResult response = request("DELETE", "/" + bucket.name(), Map.of(), null);
         if (response.status() == 404) {
             return false;

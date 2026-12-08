@@ -42,8 +42,8 @@ class A9ContractTests(unittest.TestCase):
         self.assertIn('"PT7M"', script)
         self.assertIn('"retention-client"', script)
         self.assertIn('"ordinary-client"', script)
-        self.assertIn("important_resource", script)
-        self.assertIn("retention-journey.spec.ts", script)
+        self.assertIn("tc-important-resource-v1", script)
+        self.assertIn("retention-journey", script)
 
     def test_live_browser_has_no_msw_substitute(self):
         directory = ROOT / "opentelemetry-demo/ui-e2e"
@@ -52,6 +52,11 @@ class A9ContractTests(unittest.TestCase):
         self.assertIn("errorsOnly", sources)
         self.assertNotIn("msw", sources.lower())
         self.assertIn("UI_BASE_URL", sources)
+        self.assertIn("IMPORTANT_SESSION_ID", sources)
+        self.assertIn("important-operation.png", sources)
+        verifier = (ROOT / "deploy/demo/verify/verifier.py").read_text(encoding="utf-8")
+        self.assertIn("wait_important_operation", verifier)
+        self.assertIn('custom_workflow("user-000", "bookstore-web", "success")', verifier)
 
 
 if __name__ == "__main__":

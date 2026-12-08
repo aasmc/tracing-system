@@ -12,8 +12,7 @@ export COMPOSE_DISABLE_ENV_FILE=1
 export COMPOSE_PROJECT_NAME="tcs-a9-analytics-$(date +%s)-$$"
 export A9_EVIDENCE=$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve())' "$1")
 
-for name in POSTGRES_PASSWORD TC_MIGRATOR_PASSWORD TC_INGESTER_PASSWORD TC_QUERY_PASSWORD \
-    KEYCLOAK_ADMIN_PASSWORD DEMO_USER_PASSWORD NOACCESS_USER_PASSWORD ADMIN_USER_PASSWORD; do
+for name in KEYCLOAK_ADMIN_PASSWORD DEMO_USER_PASSWORD NOACCESS_USER_PASSWORD ADMIN_USER_PASSWORD; do
     if [[ -z "${!name:-}" ]]; then
         value=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
         export "$name=$value"

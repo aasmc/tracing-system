@@ -9,7 +9,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -18,7 +17,6 @@ import org.junit.jupiter.api.Test;
 import org.opensearch.client.opensearch.OpenSearchClient;
 import org.opensearch.client.opensearch._types.FieldValue;
 import org.opensearch.client.opensearch._types.Refresh;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 import ru.aasmc.tracing.collector.domain.trace.TraceSummary;
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchQueryExecutor;
@@ -54,7 +52,6 @@ class QuerySnapshotIT {
     private final SpanBatchWriter spans;
     private final ImportantTraceWriter importantWriter;
     private final PartitionRepository partitions;
-    private final NamedParameterJdbcTemplate jdbc;
     private final MutableClock clock;
 
     QuerySnapshotIT(
@@ -68,7 +65,6 @@ class QuerySnapshotIT {
             SpanBatchWriter spans,
             ImportantTraceWriter importantWriter,
             PartitionRepository partitions,
-            NamedParameterJdbcTemplate jdbc,
             MutableClock clock) {
         this.assembler = assembler;
         this.openSearch = openSearch;
@@ -80,7 +76,6 @@ class QuerySnapshotIT {
         this.spans = spans;
         this.importantWriter = importantWriter;
         this.partitions = partitions;
-        this.jdbc = jdbc;
         this.clock = clock;
     }
 
@@ -99,14 +94,9 @@ class QuerySnapshotIT {
     }
 
     @Test
-    @DisplayName("read операция действительно выполняется в PostgreSQL REPEATABLE READ")
-    void repeatableReadIsActive() {
-        TestRoles.asQuery();
-        String isolation = transactions.read(() -> Objects.requireNonNull(
-                jdbc.queryForObject("SELECT current_setting('transaction_isolation')", Map.of(), String.class),
-                "isolation returned no row"));
-
-        assertThat(isolation).isEqualTo("repeatable read");
+    @DisplayName("read выполняет работу без JDBC в уже открытом OpenSearch read session")
+    void readDelegatesWithoutJdbc() {
+        assertThat(transactions.read(() -> "opensearch-pit")).isEqualTo("opensearch-pit");
     }
 
     @Test

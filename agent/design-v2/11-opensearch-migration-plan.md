@@ -1,7 +1,7 @@
 # 11 — Пошаговый план первоначального внедрения OpenSearch в TCS v2
 
 **Дата:** 2026-12-07  
-**Статус:** MVP для функционального демо; Phase 6 принята, выполняется Phase 7 — первое развёртывание и функциональная приёмка. Нагрузочные и production-HA проверки отложены по указанию пользователя.
+**Статус:** MVP для функционального демо; Phase 7 принята, выполняется Phase 8 — удаление JDBC и обновление документации. Нагрузочные и production-HA проверки отложены по указанию пользователя.
 **Целевая версия:** OpenSearch 3.10.1, `opensearch-java` 3.11.0. При выборе зависимостей всегда проверяется последняя стабильная версия на текущий момент; после проверки совместимости её точный номер фиксируется в Maven/Docker. Плавающий `latest` в эксплуатационных манифестах запрещён.  
 **Топология MVP:** один экземпляр OpenSearch, `number_of_shards=1`, `number_of_replicas=0`, `wait_for_active_shards=1`. Главный критерий — корректная логика приложения и функциональное демо, а не ёмкость или отказоустойчивость кластера.
 
@@ -561,25 +561,24 @@ Advisory lock заменяется lease-документом: CAS на захв
 - Modify: `deploy/demo/retention/docker-compose.retention.yml`
 - Modify: `deploy/demo/retention/docker-compose.important-retention.yml`
 
-- [ ] Добавить зафиксированный OpenSearch 3.10.1, новый пустой persistent volume, healthcheck, resource limits и `tc-opensearch-migrator`; убрать PostgreSQL и старый migrator из зависимостей сервисов.
-- [ ] Назначить роли по префиксам: ingester write/maintenance только своих индексов, query read/PIT, migrator templates/aliases/snapshots, отдельный backup principal; включить TLS и hostname verification в production profile ([D25], [D27]).
-- [ ] Запустить один `tc-ingester` с существующей группой `tc-ingester` и OpenSearch writer; никакого второго shadow-consumer или второй записи не создавать.
-- [ ] Создать правила и виджеты заново через `demo-settings-init`, затем проверить весь live workflow, analytics и important retention на данных, появившихся после запуска.
-- [ ] Проверить `docker compose config`, Python contract tests и реальный `./start-demo.sh` после удаления старого application state из тестового проекта без чтения PostgreSQL.
+- [x] Добавить зафиксированный OpenSearch 3.10.1, новый пустой persistent volume, healthcheck, resource limits и `tc-opensearch-migrator`; убрать PostgreSQL и старый migrator из зависимостей сервисов.
+- [!] Production TLS/RBAC отложены для MVP. Demo security отключена явно; `deploy/opensearch/security/roles.yml` содержит только пример будущих least-privilege ролей, а не заявление production-конфигурации ([D25], [D27]).
+- [x] Запустить один `tc-ingester` с существующей группой `tc-ingester` и OpenSearch writer; никакого второго shadow-consumer или второй записи не создавать.
+- [x] Создать правила и виджеты заново через `demo-settings-init`, затем проверить весь live workflow, analytics и important retention на данных, появившихся после запуска.
+- [x] Проверить `docker compose config`, Python contract tests и реальный `./start-demo.sh` после удаления старого application state из тестового проекта без чтения PostgreSQL.
 
 #### Task 7.2 — Провести полную приёмку первого внедрения
 
 **Files:**
 - Create: `deploy/opensearch/verify/check-acceptance.sh`
-- Create: `deploy/opensearch/verify/restore-drill.sh`
 - Create: `agent/orchestration/reports/opensearch-implementation-acceptance.md`
 
-- [ ] Запустить `mvn verify` для всего реактора, UI unit/typecheck/build и Python tests; подтвердить все требования §2.1.
-- [ ] Повторить профиль M уже на конечной конфигурации и проверить §2.4 без сравнения с PostgreSQL: источником ожиданий служат contract fixtures и независимый подсчёт входных Kafka-записей.
-- [ ] Проверить потерю data-узла, rolling restart, недоступность OpenSearch, retry после частичного Bulk, удаление бакета и восстановление consumer с прежних offsets.
-- [ ] Проверить shortened ordinary/important retention, projector queue drain, отсутствие ошибок lease/CAS и корректное удаление children.
-- [ ] Создать snapshot, восстановить его на отдельный кластер той же версии и прогнать golden API; сохранить evidence и длительность восстановления.
-- [ ] Зафиксировать ACCEPT только после выполнения всех проверок; незапущенные или пропущенные проверки не считать успешными.
+- [x] Запустить `mvn verify` для всего реактора, UI unit/typecheck/build и Python tests; подтвердить все требования §2.1.
+- [!] Профиль M, production NFR и двухчасовые нагрузки отложены для MVP и не заявляются выполненными.
+- [x] Проверить недоступность OpenSearch, retry после частичного Bulk, удаление бакета и восстановление consumer с прежних offsets на малом functional drill; потеря data-узла и rolling restart кластера отложены.
+- [x] Проверить shortened ordinary/important retention, projector queue drain, отсутствие ошибок lease/CAS и корректное удаление children.
+- [!] Snapshot restore на отдельный кластер отложен для MVP и не заявляется выполненным.
+- [x] Зафиксировать ACCEPT только после выполнения всех применимых функциональных проверок и независимого ревью; отложенные HA/performance/restore-проверки явно перечислены, а не выдаются за успешные.
 
 ### Phase 8 — Удаление PostgreSQL и завершение
 

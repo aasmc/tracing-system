@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 import live_smoke
 import verifier
@@ -89,6 +90,148 @@ class SecretEvidenceTests(unittest.TestCase):
             },
             set(value_result["matched_sha256"]),
         )
+
+
+class IndexedKeyReadinessTests(unittest.TestCase):
+    def test_wait_indexed_keys_tolerates_stale_cache_and_stays_bounded(self):
+        ready = ["idp.auth_session_id", "oauth.authorization_code", "user_id"]
+        with (
+            mock.patch.object(
+                verifier, "json_request", side_effect=[(200, {}, ["user_id"]), (200, {}, ready)]
+            ) as request,
+            mock.patch.object(verifier.time, "sleep", return_value=None),
+        ):
+            self.assertEqual(ready, verifier.wait_indexed_keys("token", timeout=1))
+        self.assertEqual(2, request.call_count)
+
+        with (
+            mock.patch.object(verifier, "json_request", return_value=(200, {}, ["user_id"])),
+            mock.patch.object(verifier.time, "monotonic", side_effect=[0.0, 0.0, 2.0]),
+            mock.patch.object(verifier.time, "sleep", return_value=None),
+        ):
+            with self.assertRaisesRegex(verifier.VerificationError, "indexed keys are not ready"):
+                verifier.wait_indexed_keys("token", timeout=1)
+
+
+class ImportantOperationReadinessTests(unittest.TestCase):
+    SESSION = "as-ready-user-000"
+    OPERATION_ID = "f71d6b6f-25b8-4ef0-9c0f-123456789abc"
+
+    def setUp(self):
+        self.trace_ids = [f"{index:032x}" for index in (1, 2, 3)]
+        traces = []
+        for index, services in enumerate(verifier.EXPECTED_SERVICES):
+            linking = (
+                [{"key": "idp.auth_session_id", "value": self.SESSION, "spanId": f"{index + 1:016x}"}]
+                if index < 2
+                else []
+            )
+            traces.append({
+                "summary": {
+                    "traceId": self.trace_ids[index],
+                    "start": f"2026-12-08T00:00:0{index}Z",
+                    "serviceNames": sorted(services),
+                    "rootServiceName": "idp-service",
+                    "rootSpanFound": True,
+                    "errorCount": 0,
+                    "important": True,
+                    "expiresAt": "2026-12-09T00:00:00Z",
+                    "matchedRules": [{"ruleId": "rule-success", "ruleName": "Demo: successful user-000"}],
+                },
+                "linkingValues": linking,
+            })
+        self.view = {
+            "important": True,
+            "partial": False,
+            "hasErrors": False,
+            "truncated": False,
+            "primaryValues": [self.SESSION],
+            "traces": traces,
+        }
+        self.listed = {
+            "id": self.OPERATION_ID,
+            "important": True,
+            "partial": False,
+            "hasErrors": False,
+            "availableTraceCount": 3,
+            "errorTraceCount": 0,
+            "primaryValues": [self.SESSION],
+        }
+
+    def test_wait_requires_linked_operation_and_matched_important_metadata(self):
+        evidence = verifier._important_operation_evidence(self.SESSION, self.view, self.listed, 3)
+        self.assertEqual(self.SESSION, evidence["session_id"])
+        self.assertEqual(3, evidence["trace_count"])
+        self.assertEqual(["Demo: successful user-000"], evidence["matched_rules"])
+
+        ordinary = dict(self.view, important=False)
+        self.assertIsNone(verifier._important_operation_evidence(self.SESSION, ordinary, self.listed, 3))
+        missing_rules = json.loads(json.dumps(self.view))
+        missing_rules["traces"][0]["summary"]["matchedRules"] = []
+        self.assertIsNone(verifier._important_operation_evidence(self.SESSION, missing_rules, self.listed, 3))
+        partial_list = dict(self.listed, availableTraceCount=0)
+        self.assertIsNone(verifier._important_operation_evidence(self.SESSION, self.view, partial_list, 3))
+
+    def test_wait_important_operation_is_bounded(self):
+        with (
+            mock.patch.dict(os.environ, {"DEMO_USER_PASSWORD": "test-password"}),
+            mock.patch.object(verifier, "keycloak_token", return_value="token"),
+            mock.patch.object(verifier, "operation", return_value=(200, {}, self.view)),
+            mock.patch.object(
+                verifier, "json_request", return_value=(200, {}, {"operations": [self.listed]})
+            ) as request,
+            mock.patch.object(verifier.time, "sleep", return_value=None),
+        ):
+            evidence = verifier.wait_important_operation(self.SESSION, timeout=1)
+            self.assertEqual(self.OPERATION_ID, evidence["operation_id"])
+            self.assertEqual(
+                verifier.api_url("/api/v2/important-operations", {"definition": "idp.login", "limit": "100"}),
+                request.call_args.args[1],
+            )
+
+        with (
+            mock.patch.dict(os.environ, {"DEMO_USER_PASSWORD": "test-password"}),
+            mock.patch.object(verifier, "keycloak_token", return_value="token"),
+            mock.patch.object(verifier, "operation", return_value=(200, {}, dict(self.view, important=False))),
+            mock.patch.object(verifier, "json_request", return_value=(200, {}, {"operations": []})),
+            mock.patch.object(verifier.time, "monotonic", side_effect=[0.0, 0.0, 2.0]),
+            mock.patch.object(verifier.time, "sleep", return_value=None),
+        ):
+            with self.assertRaisesRegex(verifier.VerificationError, "linked important traces"):
+                verifier.wait_important_operation(self.SESSION, timeout=1)
+
+    def test_demo_readiness_uses_user_000_and_exposes_operation_evidence(self):
+        analytics = {
+            "dataAsOf": "2026-12-08T00:00:00Z",
+            "results": [
+                {"name": name, "traceCount": 5, "operationCount": 2}
+                for name in (
+                    "Demo: all traces",
+                    "Demo: bookstore traces",
+                    "Demo: all operations",
+                    "Demo: idp.login operations",
+                    "Demo: traces by client",
+                )
+            ],
+        }
+        with (
+            mock.patch.dict(os.environ, {"DEMO_USER_PASSWORD": "test-password"}),
+            mock.patch.object(verifier, "keycloak_token", return_value="token"),
+            mock.patch.object(verifier, "_analytics", return_value=analytics),
+            mock.patch.object(
+                verifier, "json_request", return_value=(200, {}, {"total": 5, "errors": 2})
+            ),
+            mock.patch.object(verifier, "custom_workflow", return_value={"session_id": self.SESSION}) as workflow,
+            mock.patch.object(
+                verifier, "wait_important_operation", return_value={"session_id": self.SESSION, "trace_count": 3}
+            ) as wait,
+        ):
+            result = verifier.demo_readiness()
+        workflow.assert_called_once_with("user-000", "bookstore-web", "success")
+        wait.assert_called_once_with(self.SESSION)
+        self.assertEqual(self.SESSION, result["important_session_id"])
+        self.assertEqual(1, result["important_operation_count"])
+        self.assertEqual(3, result["important_operation"]["trace_count"])
 
 
 class SourceProvenanceTests(unittest.TestCase):

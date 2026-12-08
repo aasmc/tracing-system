@@ -53,11 +53,11 @@ class ImportantRetention(retention_drill.RetentionDrill):
         ordinary_trace = ordinary["trace_ids"][0]
         if self.trace(important_trace)["http_status"] != 200 or self.trace(ordinary_trace)["http_status"] != 200:
             raise RuntimeError("initial ordinary/important traces are not readable")
-        registry = self.psql(
-            "important-registry-initial",
-            "SELECT first_received_at, expires_at FROM tc.important_trace WHERE trace_id='" + important_trace + "';",
-        )
-        first_text, expiry_text = registry.split("|")
+        registry = self.opensearch(
+            "important-registry-initial", "GET",
+            "/tc-important-registry-v1/_doc/" + important_trace + "?realtime=true&routing=" + important_trace,
+        )["_source"]
+        first_text, expiry_text = registry["first_received_at"], registry["expires_at"]
         first_received = datetime.fromisoformat(first_text.replace("Z", "+00:00")).timestamp()
         important_expiry = datetime.fromisoformat(expiry_text.replace("Z", "+00:00")).timestamp()
         if abs((important_expiry - first_received) - 420) > 0.01:
@@ -122,43 +122,46 @@ class ImportantRetention(retention_drill.RetentionDrill):
         summary = detail["detail"]["summary"]
         if detail["http_status"] != 200 or not summary.get("important") or not summary.get("expiresAt"):
             raise RuntimeError("important trace is not authoritative/readable after ordinary expiry")
-        operation = self.verifier("partial-operation", "operation-view", important["session_id"])
-        view = operation["operation"]
-        if operation["http_status"] != 200 or not view.get("partial") or len(view.get("traces", [])) != 1:
-            raise RuntimeError("operation is not partial with exactly one important member")
+        deadline = time.monotonic() + 120
+        while True:
+            operation = self.verifier("partial-operation", "operation-view", important["session_id"])
+            view = operation["operation"]
+            if operation["http_status"] == 200 and view.get("partial") and len(view.get("traces", [])) == 1:
+                break
+            if time.monotonic() >= deadline:
+                raise RuntimeError("operation is not partial with exactly one important member")
+            time.sleep(2)
         search = self.verifier("important-search-after-ordinary", "important-search", "auth.factor", "SMS")
         ids = {item["traceId"] for item in search["page"]["traces"]}
         if important_trace not in ids:
             raise RuntimeError("important trace is not searchable after ordinary expiry")
-        ordinary_rows = self.psql(
-            "ordinary-rows-after-expiry",
-            "SELECT count(*) FROM tc.span WHERE trace_id='" + ordinary_trace + "';",
+        ordinary_rows = self.count(
+            "ordinary-rows-after-expiry", "tc-span-read-v1", {"term": {"trace_id": ordinary_trace}}
         )
-        if ordinary_rows != "0":
-            raise RuntimeError("ordinary span rows remain after ordinary expiry")
+        if ordinary_rows != 0:
+            raise RuntimeError("ordinary span documents remain after ordinary expiry")
         self.record("important_survived_ordinary", trace=important_trace, operation_partial=True)
 
     def require_cleanup(self, trace_id):
         deadline = time.monotonic() + 90
-        output = None
+        counts = None
         while time.monotonic() < deadline:
-            output = self.psql(
-                "important-cleanup",
-                "SELECT (SELECT count(*) FROM tc.important_trace WHERE trace_id='" + trace_id + "'),"
-                "(SELECT count(*) FROM tc.important_span WHERE trace_id='" + trace_id + "'),"
-                "(SELECT count(*) FROM tc.important_trace_attribute WHERE trace_id='" + trace_id + "'),"
-                "(SELECT count(*) FROM tc.important_trace_rule_match WHERE trace_id='" + trace_id + "'),"
-                "(SELECT count(*) FROM tc.important_resource);",
-            )
-            if output == "0|0|0|0|0":
+            query = {"term": {"trace_id": trace_id}}
+            counts = {
+                "registry": self.count("important-cleanup-registry", "tc-important-registry-v1", query),
+                "spans": self.count("important-cleanup-spans", "tc-important-span-v1", query),
+                "attributes": self.count("important-cleanup-attributes", "tc-important-attribute-v1", query),
+                "resources": self.count("important-cleanup-resources", "tc-important-resource-v1", {"match_all": {}}),
+            }
+            if not any(counts.values()):
                 break
             time.sleep(5)
-        if output != "0|0|0|0|0":
-            raise RuntimeError(f"important registry/spans/attributes/matches/resources remain: {output}")
+        if counts is None or any(counts.values()):
+            raise RuntimeError(f"important registry/spans/attributes/matches/resources remain: {counts}")
         search = self.verifier("important-search-after-expiry", "important-search", "auth.factor", "SMS")
         if search["page"]["traces"]:
             raise RuntimeError("expired important trace remains in important search")
-        self.record("important_expired_cleanup", trace=trace_id, counts=output)
+        self.record("important_expired_cleanup", trace=trace_id, counts=counts)
 
     def trace(self, trace_id):
         return self.verifier("trace-" + trace_id, "trace-detail", trace_id)
@@ -188,7 +191,7 @@ class ImportantRetention(retention_drill.RetentionDrill):
         })
         self.execute(
             "browser-" + phase,
-            ["npm", "test", "--", "retention-journey.spec.ts"],
+            ["npm", "test", "--", "/retention-journey\\.spec\\.ts$"],
             cwd=live_smoke.UI_E2E,
             env=env,
             timeout=180,

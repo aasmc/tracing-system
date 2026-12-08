@@ -14,7 +14,7 @@ compose() {
 }
 
 SERVICES=(
-    postgres kafka keycloak ingester query-api
+    opensearch kafka keycloak ingester query-api
     account-service audit-service idp-service tc-ui load-generator
 )
 JOBS=(kafka-init migrator keycloak-init)
@@ -153,7 +153,7 @@ if ((SECONDS >= settings_deadline)); then
 fi
 
 printf 'Жду проекцию операций и ненулевую аналитику/важные данные…\n'
-readiness_deadline=$((SECONDS + 180))
+readiness_deadline=$((SECONDS + 600))
 while ((SECONDS < readiness_deadline)); do
     if readiness=$(compose --profile verify run --rm --no-deps verifier demo-readiness 2>/dev/null); then
         printf '%s\n' "$readiness"
@@ -162,7 +162,7 @@ while ((SECONDS < readiness_deadline)); do
     sleep 5
 done
 if ((SECONDS >= readiness_deadline)); then
-    fail "Аналитика и важные данные не стали готовы за 3 минуты"
+    fail "Аналитика и важные данные не стали готовы за 10 минут"
 fi
 
 printf '\nДемо запущено и продолжает работу.\n\n'

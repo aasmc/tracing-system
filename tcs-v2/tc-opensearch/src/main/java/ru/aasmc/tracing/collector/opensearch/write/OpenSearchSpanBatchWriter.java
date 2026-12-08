@@ -35,11 +35,10 @@ import ru.aasmc.tracing.collector.persistence.SpanRow;
  * ограничивает sub-bulk по bytes/actions,
  * использует routing и deterministic create IDs, поэтому повтор пакета не создаёт дублей.
  *
- * <p>Writer не обещает атомарность OpenSearch и PostgreSQL. Сначала полностью завершается ordinary Bulk-запись, затем
- * существующий JDBC work request фиксирует trace IDs. Только после этого управление возвращается в ingest, где
- * выполняется important processing. Если important/work шаг упал, Kafka повторяет весь пакет: ordinary документы
- * подтверждаются по content hash, а JDBC обработчики сохраняют свою прежнюю идемпотентность. JDBC transaction может
- * откатить свои изменения, но не откатывает уже принятые OpenSearch documents.
+ * <p>Сначала полностью завершается ordinary Bulk-запись, затем OpenSearch work request фиксирует trace IDs. Только
+ * после этого управление возвращается в ingest, где выполняется important processing. Если important/work шаг упал,
+ * Kafka повторяет весь пакет: ordinary документы подтверждаются по content hash, а versioned work сохраняет
+ * идемпотентность. OpenSearch не откатывает уже принятые documents при ошибке последующего шага.
  */
 public final class OpenSearchSpanBatchWriter implements SpanBatchWriter {
 
@@ -53,6 +52,7 @@ public final class OpenSearchSpanBatchWriter implements SpanBatchWriter {
     private final OpenSearchBulkExecutor executor;
     private final OperationWorkRequestRepository workRequests;
     private final String prefix;
+    private final Duration bucketDuration;
     private final BiPredicate<Long, Instant> resourceWriteFilter;
     private final OpenSearchDocumentMapper mapper = new OpenSearchDocumentMapper();
 
@@ -60,7 +60,7 @@ public final class OpenSearchSpanBatchWriter implements SpanBatchWriter {
      * Создаёт production writer с консервативными стартовыми пределами Bulk и bounded retry.
      *
      * @param client client текущего приложения
-     * @param workRequests существующий JDBC repository; перенос operation work в OpenSearch не входит в эту фазу
+     * @param workRequests versioned OpenSearch operation work repository
      * @param prefix безопасный префикс versioned ordinary indices, например {@code tc}
      * @param registry registry для Bulk-метрик без payload
      */
@@ -77,7 +77,7 @@ public final class OpenSearchSpanBatchWriter implements SpanBatchWriter {
      * content hash: fresh pair не попадает в Bulk, тогда как stale pair записывается ровно один раз.
      *
      * @param client client текущего приложения
-     * @param workRequests существующий JDBC work request port
+     * @param workRequests OpenSearch work request port
      * @param prefix префикс ordinary indices
      * @param registry registry для Bulk-метрик без payload
      * @param resourceWriteFilter {@code true} только для bucket/resource пары, которую требуется записать
@@ -88,12 +88,24 @@ public final class OpenSearchSpanBatchWriter implements SpanBatchWriter {
             String prefix,
             MeterRegistry registry,
             BiPredicate<Long, Instant> resourceWriteFilter) {
+        this(client, workRequests, prefix, registry, resourceWriteFilter, IndexNames.BUCKET_DURATION);
+    }
+
+    /** Создаёт writer с той же bucket-сеткой, которую обслуживают migrator и retention. */
+    public OpenSearchSpanBatchWriter(
+            OpenSearchClient client,
+            OperationWorkRequestRepository workRequests,
+            String prefix,
+            MeterRegistry registry,
+            BiPredicate<Long, Instant> resourceWriteFilter,
+            Duration bucketDuration) {
         this(
                 new OpenSearchBulkExecutor(
                         client, registry, MAX_ACTIONS, MAX_BYTES, MAX_ATTEMPTS, INITIAL_BACKOFF, MAX_BACKOFF),
                 workRequests,
                 prefix,
-                resourceWriteFilter);
+                resourceWriteFilter,
+                bucketDuration);
     }
 
     /**
@@ -102,7 +114,7 @@ public final class OpenSearchSpanBatchWriter implements SpanBatchWriter {
      * приложения.
      *
      * @param executor executor с выбранными пределами split/retry
-     * @param workRequests существующий JDBC work request port
+     * @param workRequests OpenSearch work request port
      * @param prefix префикс ordinary indices
      */
     OpenSearchSpanBatchWriter(
@@ -114,7 +126,7 @@ public final class OpenSearchSpanBatchWriter implements SpanBatchWriter {
      * Собирает writer с фильтром и отдельным executor.
      *
      * @param executor executor с выбранными пределами split/retry
-     * @param workRequests существующий JDBC work request port
+     * @param workRequests OpenSearch work request port
      * @param prefix префикс ordinary indices
      * @param resourceWriteFilter фильтр записываемых bucket/resource пар
      */
@@ -123,15 +135,26 @@ public final class OpenSearchSpanBatchWriter implements SpanBatchWriter {
             OperationWorkRequestRepository workRequests,
             String prefix,
             BiPredicate<Long, Instant> resourceWriteFilter) {
+        this(executor, workRequests, prefix, resourceWriteFilter, IndexNames.BUCKET_DURATION);
+    }
+
+    OpenSearchSpanBatchWriter(
+            OpenSearchBulkExecutor executor,
+            OperationWorkRequestRepository workRequests,
+            String prefix,
+            BiPredicate<Long, Instant> resourceWriteFilter,
+            Duration bucketDuration) {
         this.executor = executor;
         this.workRequests = workRequests;
         this.prefix = prefix;
+        this.bucketDuration = bucketDuration;
         this.resourceWriteFilter = resourceWriteFilter;
+        IndexNames.bucket(prefix + "-span-v1-", Instant.EPOCH, bucketDuration);
     }
 
     /**
      * Полностью записывает ordinary пакет и лишь затем публикует operation work request. Пустой пакет не вызывает
-     * OpenSearch или JDBC. Missing bucket пробрасывается как {@link BulkFailure.Category#EXPIRED_BUCKET}; writer
+     * OpenSearch. Missing bucket пробрасывается как {@link BulkFailure.Category#EXPIRED_BUCKET}; writer
      * никогда не создаёт его сам и потому не может воскресить expired retention bucket.
      *
      * @param batch неизменяемый persistence batch, возможно пустой
@@ -214,12 +237,14 @@ public final class OpenSearchSpanBatchWriter implements SpanBatchWriter {
     }
 
     private String index(String family, Instant receivedAt) {
-        return IndexNames.bucket(prefix + "-" + family + "-v1-", receivedAt).name();
+        return IndexNames.bucket(prefix + "-" + family + "-v1-", receivedAt, bucketDuration)
+                .name();
     }
 
     /** Возвращает нижнюю границу concrete bucket для дедупликации resource fan-out. */
     private Instant bucketStart(Instant receivedAt) {
-        return IndexNames.bucket(prefix + "-resource-v1-", receivedAt).lowerBound();
+        return IndexNames.bucket(prefix + "-resource-v1-", receivedAt, bucketDuration)
+                .lowerBound();
     }
 
     /** Изменяемый accumulator только на этапе prepare; executor получает неизменяемые split-списки. */

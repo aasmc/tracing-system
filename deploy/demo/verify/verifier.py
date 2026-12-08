@@ -276,6 +276,108 @@ def wait_operation(session_id, timeout=120, expected_traces=3):
     raise VerificationError(f"operation did not reach {expected_traces} complete traces; last HTTP status {last_status}")
 
 
+def _important_operation_evidence(session_id, view, listed, expected_traces):
+    if expected_traces != len(EXPECTED_SERVICES):
+        raise VerificationError("important operation readiness requires the three-trace idp.login workflow")
+    traces = sorted(view.get("traces", []), key=lambda item: item["summary"]["start"])
+    if (
+        not view.get("important")
+        or view.get("partial")
+        or view.get("hasErrors")
+        or view.get("truncated")
+        or session_id not in view.get("primaryValues", [])
+        or len(traces) != expected_traces
+    ):
+        return None
+    if (
+        not listed.get("important")
+        or listed.get("partial")
+        or listed.get("hasErrors")
+        or listed.get("availableTraceCount") != expected_traces
+        or listed.get("errorTraceCount") != 0
+        or session_id not in listed.get("primaryValues", [])
+    ):
+        return None
+    matched_rules = set()
+    for index, linked in enumerate(traces):
+        summary = linked["summary"]
+        if (
+            set(summary.get("serviceNames", [])) != EXPECTED_SERVICES[index]
+            or summary.get("rootServiceName") != "idp-service"
+            or not summary.get("rootSpanFound")
+            or summary.get("errorCount") != 0
+            or not summary.get("important")
+            or not summary.get("expiresAt")
+            or not summary.get("matchedRules")
+        ):
+            return None
+        for rule in summary["matchedRules"]:
+            if not rule.get("ruleId") or not rule.get("ruleName"):
+                return None
+            matched_rules.add(rule["ruleName"])
+        has_session = any(
+            item.get("key") == "idp.auth_session_id" and item.get("value") == session_id
+            for item in linked.get("linkingValues", [])
+        )
+        if has_session != (index < 2):
+            return None
+    return {
+        "operation_id": listed.get("id"),
+        "session_id": session_id,
+        "trace_ids": [item["summary"]["traceId"] for item in traces],
+        "trace_count": len(traces),
+        "important": True,
+        "partial": False,
+        "matched_rules": sorted(matched_rules),
+        "services": [sorted(names) for names in EXPECTED_SERVICES],
+    }
+
+
+def wait_important_operation(session_id, timeout=120, expected_traces=3):
+    # Projection eventually consistent: important records могут появиться раньше flags/linked operation.
+    token = keycloak_token("demo", os.environ["DEMO_USER_PASSWORD"])
+    deadline = time.monotonic() + timeout
+    last_status = None
+    while time.monotonic() < deadline:
+        try:
+            status, _, view = operation(session_id, token)
+            list_status, _, page = json_request(
+                "GET", api_url("/api/v2/important-operations", {"definition": "idp.login", "limit": "100"}), token
+            )
+            last_status = (status, list_status)
+            if status == 200 and list_status == 200:
+                listed = next(
+                    (
+                        item
+                        for item in page.get("operations", [])
+                        if session_id in item.get("primaryValues", [])
+                    ),
+                    None,
+                )
+                if listed is not None:
+                    evidence = _important_operation_evidence(session_id, view, listed, expected_traces)
+                    if evidence is not None:
+                        return evidence
+        except VerificationError:
+            pass
+        time.sleep(1)
+    raise VerificationError(
+        f"important operation did not reach {expected_traces} linked important traces; last HTTP statuses {last_status}"
+    )
+
+
+def wait_indexed_keys(token, timeout=60):
+    required = {"idp.auth_session_id", "oauth.authorization_code", "user_id"}
+    deadline = time.monotonic() + timeout
+    keys = []
+    while time.monotonic() < deadline:
+        status, _, keys = json_request("GET", api_url("/api/v2/attribute-keys"), token)
+        if status == 200 and required.issubset(keys) and "otp.attempt" not in keys:
+            return keys
+        time.sleep(1)
+    raise VerificationError(f"indexed keys are not ready: required={sorted(required)}, actual={sorted(keys)}")
+
+
 def verify_operation(session_id, view, token, code, business_token):
     if view.get("definition") != "idp.login" or view.get("hasErrors") or view.get("truncated"):
         raise VerificationError("operation header has an unexpected definition/error/truncation state")
@@ -331,12 +433,7 @@ def verify_operation(session_id, view, token, code, business_token):
                 raise VerificationError("an indexed authorization-code value is not the expected SHA-256 hash")
     if otp_span is None:
         raise VerificationError("otp.attempt is absent from T2 details")
-    status, _, keys = json_request("GET", api_url("/api/v2/attribute-keys"), token)
-    if status != 200 or "otp.attempt" in keys:
-        raise VerificationError("otp.attempt leaked into indexed keys")
-    for expected in ("idp.auth_session_id", "oauth.authorization_code", "user_id"):
-        if expected not in keys:
-            raise VerificationError(f"indexed key {expected} is missing")
+    keys = wait_indexed_keys(token)
     status, _, search = json_request(
         "GET", api_url("/api/v2/traces", [("attr.idp.auth_session_id", session_id), ("limit", "100")]), token
     )
@@ -445,6 +542,8 @@ def demo_readiness():
     status, _, important = json_request("GET", api_url("/api/v2/important-traces/stats"), token)
     if status != 200 or important.get("total", 0) <= 0 or important.get("errors", 0) <= 0:
         raise VerificationError("important success/error data is not ready")
+    workflow = custom_workflow("user-000", "bookstore-web", "success")
+    important_operation = wait_important_operation(workflow["session_id"])
     return {
         "status": "PASS",
         "trace_count": _analytics_widget(analytics, "Demo: all traces")["traceCount"],
@@ -453,6 +552,9 @@ def demo_readiness():
         "idp_operation_count": _analytics_widget(analytics, "Demo: idp.login operations")["operationCount"],
         "important_total": important["total"],
         "important_errors": important["errors"],
+        "important_session_id": workflow["session_id"],
+        "important_operation_count": 1,
+        "important_operation": important_operation,
         "dataAsOf": analytics["dataAsOf"],
     }
 
@@ -632,7 +734,7 @@ def main():
     elif command == "login":
         session_id, code, business_token = business_login()
         result = {
-            "check": "L-11 login while PostgreSQL paused",
+            "check": "L-11 login while OpenSearch paused",
             "session_id": session_id,
             "generated_secret_fingerprints": business_secret_fingerprints(code, business_token),
         }
@@ -645,7 +747,7 @@ def main():
             try:
                 status, _, view = operation(session_id, token)
             except VerificationError as error:
-                if str(error) != "HTTP request failed: TimeoutError":
+                if "reason=TimeoutError" not in str(error):
                     raise
                 result = {"check": "L-11 absent", "session_id": session_id, "http_status": "timeout"}
             else:

@@ -28,7 +28,7 @@ import ru.aasmc.tracing.collector.persistence.TraceSummaryRepository;
 
 /**
  * Регистрирует все production OpenSearch adapters, включая versioned work/projection/lease и exact analytics.
- * JDBC остаётся только вне этой конфигурации для partition infrastructure; dual write и DelegatingAnalytics нет.
+ * Production JDBC infrastructure, dual write и DelegatingAnalytics отсутствуют.
  */
 @Configuration(proxyBeanMethods = false)
 class OpenSearchAdaptersConfiguration {
@@ -79,7 +79,8 @@ class OpenSearchAdaptersConfiguration {
                 "tc",
                 operationProjectionOwner,
                 clock,
-                properties.pollInterval().multipliedBy(5),
+                // Пять минут покрывают bounded batch начального backlog без refresh=wait_for на каждый trace.
+                Duration.ofMinutes(5),
                 Duration.ofMinutes(1));
     }
 
@@ -104,8 +105,9 @@ class OpenSearchAdaptersConfiguration {
     }
 
     @Bean
-    OpenSearchTraceReader ordinaryTraceReader(OpenSearchClient client, OpenSearchQueryExecutor executor) {
-        return new OpenSearchTraceReader(client, executor, "tc");
+    OpenSearchTraceReader ordinaryTraceReader(
+            OpenSearchClient client, OpenSearchQueryExecutor executor, RetentionSettings retention) {
+        return new OpenSearchTraceReader(client, executor, "tc", retention.partitionWidth());
     }
 
     @Bean

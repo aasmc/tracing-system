@@ -9,17 +9,13 @@ import unittest
 ROOT = Path(__file__).resolve().parents[3]
 COMPOSE = ROOT / "docker-compose.yml"
 REQUIRED_PASSWORDS = (
-    "POSTGRES_PASSWORD",
-    "TC_MIGRATOR_PASSWORD",
-    "TC_INGESTER_PASSWORD",
-    "TC_QUERY_PASSWORD",
     "KEYCLOAK_ADMIN_PASSWORD",
     "DEMO_USER_PASSWORD",
     "NOACCESS_USER_PASSWORD",
     "ADMIN_USER_PASSWORD",
 )
 LONG_RUNNING = (
-    "postgres",
+    "opensearch",
     "kafka",
     "ingester",
     "query-api",
@@ -32,7 +28,7 @@ LONG_RUNNING = (
 )
 APPLICATIONS = ("migrator", "ingester", "query-api", "idp-service", "account-service", "audit-service")
 EXPECTED_SERVICES = {
-    "postgres",
+    "opensearch",
     "kafka",
     "kafka-init",
     "migrator",
@@ -92,11 +88,11 @@ class ComposeContract(unittest.TestCase):
         self.assertEqual({"idp-service", "account-service", "audit-service"}, business)
 
     def test_required_images_and_parameterized_builds(self):
-        self.assertEqual("postgres:18.7", self.services["postgres"]["image"])
+        self.assertEqual("opensearchproject/opensearch:3.10.1", self.services["opensearch"]["image"])
         self.assertEqual("apache/kafka:4.2.2", self.services["kafka"]["image"])
         self.assertEqual("apache/kafka:4.2.2", self.services["kafka-init"]["image"])
         for name, module in (
-            ("migrator", "tc-schema-migrator"),
+            ("migrator", "tc-opensearch-migrator"),
             ("ingester", "tc-ingester"),
             ("query-api", "tc-query-api"),
             ("idp-service", "idp-service"),
@@ -143,7 +139,7 @@ class ComposeContract(unittest.TestCase):
                 self.assertLessEqual(deadline, 5 * 60 * 1_000_000_000)
 
     def test_health_and_exit_gated_startup_order(self):
-        self.assertEqual("service_healthy", self.services["migrator"]["depends_on"]["postgres"]["condition"])
+        self.assertEqual("service_healthy", self.services["migrator"]["depends_on"]["opensearch"]["condition"])
         self.assertEqual(
             "service_healthy", self.services["kafka-init"]["depends_on"]["kafka"]["condition"]
         )
@@ -184,7 +180,7 @@ class ComposeContract(unittest.TestCase):
         self.assertIn("ADMIN_USER_PASSWORD", settings["environment"])
 
     def test_least_privilege_networks_and_no_docker_socket(self):
-        self.assertEqual({"backend"}, set(self.services["postgres"]["networks"]))
+        self.assertEqual({"backend"}, set(self.services["opensearch"]["networks"]))
         self.assertEqual({"backend"}, set(self.services["kafka"]["networks"]))
         self.assertEqual({"backend"}, set(self.services["ingester"]["networks"]))
         self.assertEqual({"backend"}, set(self.services["account-service"]["networks"]))
@@ -198,15 +194,18 @@ class ComposeContract(unittest.TestCase):
                 self.assertIn("no-new-privileges:true", service.get("security_opt", []))
                 for mount in service.get("volumes", []):
                     self.assertNotIn("docker.sock", mount.get("source", ""))
-        for name, role in (
-            ("migrator", "tc_migrator"),
-            ("ingester", "tc_ingester"),
-            ("query-api", "tc_query"),
-        ):
+        for name in ("migrator", "ingester", "query-api"):
             environment = self.services[name]["environment"]
-            self.assertEqual(role, environment["SPRING_DATASOURCE_USERNAME"])
-            self.assertNotIn("POSTGRES_USER", environment)
-            self.assertNotIn("POSTGRES_PASSWORD", environment)
+            self.assertEqual("http://opensearch:9200", environment["TCS_OPENSEARCH_URIS"])
+            self.assertEqual("true", environment["TCS_OPENSEARCH_INSECURE"])
+            self.assertFalse(any(key.startswith("SPRING_DATASOURCE") for key in environment))
+        for name in ("migrator", "ingester"):
+            self.assertEqual("100ms", self.services[name]["environment"]["TCS_OPENSEARCH_SCHEMA_REFRESH_INTERVAL"])
+        self.assertEqual(
+            ["opensearch-data:/usr/share/opensearch/data"],
+            [f"{mount['source']}:{mount['target']}" for mount in self.services["opensearch"]["volumes"]
+             if mount["type"] == "volume"],
+        )
 
     def test_kafka_contract(self):
         kafka = self.services["kafka"]["environment"]
@@ -273,8 +272,9 @@ class ComposeContract(unittest.TestCase):
             self.assertIn("-Duser.timezone=UTC", environment["JAVA_TOOL_OPTIONS"])
             self.assertIn("MaxRAMPercentage", environment["JAVA_TOOL_OPTIONS"])
         for name in ("ingester", "query-api"):
-            self.assertLessEqual(int(self.services[name]["environment"]["SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE"]), 4)
+            self.assertEqual("true", self.services[name]["environment"]["TCS_OPENSEARCH_INSECURE"])
         self.assertEqual("3", self.services["ingester"]["environment"]["SPRING_KAFKA_LISTENER_CONCURRENCY"])
+        self.assertEqual("1", self.services["ingester"]["environment"]["SPRING_KAFKA_CONSUMER_PROPERTIES_FETCH_MIN_BYTES"])
         self.assertEqual(
             "http://localhost:8080",
             self.services["query-api"]["environment"]["TCS_SECURITY_CORS_ALLOWED_ORIGINS"],

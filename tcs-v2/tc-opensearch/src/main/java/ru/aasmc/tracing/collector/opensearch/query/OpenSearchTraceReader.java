@@ -1,6 +1,7 @@
 package ru.aasmc.tracing.collector.opensearch.query;
 
 import java.io.IOException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -40,12 +41,20 @@ public final class OpenSearchTraceReader implements TraceReader {
     private final OpenSearchQueryExecutor executor;
     private final OpenSearchQueryExceptionTranslator translator = new OpenSearchQueryExceptionTranslator();
     private final String prefix;
+    private final Duration bucketDuration;
 
     /** Создаёт reader для versioned ordinary aliases с общим префиксом. */
     public OpenSearchTraceReader(OpenSearchClient client, OpenSearchQueryExecutor executor, String prefix) {
+        this(client, executor, prefix, IndexNames.BUCKET_DURATION);
+    }
+
+    /** Создаёт reader с bucket-сеткой, совпадающей с ordinary writer. */
+    public OpenSearchTraceReader(
+            OpenSearchClient client, OpenSearchQueryExecutor executor, String prefix, Duration bucketDuration) {
         this.client = client;
         this.executor = executor;
         this.prefix = prefix;
+        this.bucketDuration = bucketDuration;
     }
 
     /** Читает трейс в отдельной сессии; сборщик использует перегрузку с общей сессией для спанов и ресурсов. */
@@ -122,7 +131,7 @@ public final class OpenSearchTraceReader implements TraceReader {
                 .distinct()
                 .sorted()
                 .toList();
-        List<String> indices = OpenSearchQueries.concreteBuckets(prefix, "resource", receivedAt);
+        List<String> indices = OpenSearchQueries.concreteBuckets(prefix, "resource", receivedAt, bucketDuration);
         Map<String, ResourceRow> found = new LinkedHashMap<>();
         List<FieldValue> after = null;
         while (found.size() < hashValues.size()) {
@@ -161,8 +170,8 @@ public final class OpenSearchTraceReader implements TraceReader {
         for (ResourceHash hash : hashes) {
             String id = DocumentIds.resourceHash(hash.value());
             for (Instant bucket : receivedAt) {
-                String index =
-                        IndexNames.bucket(prefix + "-resource-v1-", bucket).name();
+                String index = IndexNames.bucket(prefix + "-resource-v1-", bucket, bucketDuration)
+                        .name();
                 try {
                     var response = client.get(
                             get -> get.index(index).id(id).routing(id).realtime(true), JsonNode.class);

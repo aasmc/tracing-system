@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /**
- * Переводит таймаут OpenSearch в тот же RFC 9457 ответ, что JDBC {@link QueryTransactions}. Частичные документы в
+ * Переводит таймаут OpenSearch в RFC 9457 ответ {@link QueryTransactions}. Частичные документы в
  * обработчик не попадают: strict read session отклоняет их до формирования доменного результата.
  */
 @RestControllerAdvice

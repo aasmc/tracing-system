@@ -1,0 +1,9 @@
+# Единственный узел для локальной функциональной приёмки; HA и sharding не входят в Phase 7.
+cluster.name: tcs-demo
+node.name: tcs-opensearch-1
+network.host: 0.0.0.0
+discovery.type: single-node
+
+# Security plugin отключён только в изолированном demo без публикации порта наружу.
+# Для любой другой среды нужны TLS, credentials и отдельная least-privilege настройка.
+plugins.security.disabled: true

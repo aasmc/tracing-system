@@ -6,7 +6,8 @@ WORKDIR /workspace
 COPY tcs-v2/ tcs-v2/
 COPY opentelemetry-demo/ opentelemetry-demo/
 ARG MODULE
-RUN --mount=type=cache,target=/root/.m2 test -n "${MODULE}" \
+RUN --mount=type=cache,target=/root/.m2,sharing=locked test -n "${MODULE}" \
+    && rm -f /root/.m2/repository/ru/aasmc/*/0.1.0-SNAPSHOT/maven-metadata-local.xml \
     && mvn -f tcs-v2/pom.xml -pl otlp-kafka-export-tracing-starter,tc-ingester,tc-query-api,tc-test-infra -am install -DskipTests \
     && mvn -f opentelemetry-demo/pom.xml -pl "${MODULE}" -am package -DskipTests
 

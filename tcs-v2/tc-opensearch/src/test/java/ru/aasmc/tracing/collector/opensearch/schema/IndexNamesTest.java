@@ -3,6 +3,7 @@ package ru.aasmc.tracing.collector.opensearch.schema;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Duration;
 import java.time.Instant;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -36,6 +37,21 @@ class IndexNamesTest {
         assertThat(boundary.upperBound()).isEqualTo(Instant.parse("2026-12-07T21:50:00Z"));
         assertThat(preEpoch.name()).isEqualTo("tc-test-span-v1-19691231t235000z");
         assertThat(preEpoch.upperBound()).isEqualTo(Instant.EPOCH);
+    }
+
+    @Test
+    @DisplayName("Demo retention использует согласованную одноминутную bucket-сетку")
+    void given_customWidth_when_roundTripped_then_sameGridIsUsed() {
+        Instant input = Instant.parse("2026-03-08T02:09:59.999999999Z");
+
+        IndexNames.Bucket bucket = IndexNames.bucket(PREFIX, input, Duration.ofMinutes(1));
+
+        assertThat(bucket.name()).isEqualTo("tc-test-span-v1-20260308t020900z");
+        assertThat(bucket.upperBound()).isEqualTo(Instant.parse("2026-03-08T02:10:00Z"));
+        assertThat(IndexNames.parseBucket(PREFIX, bucket.name(), Duration.ofMinutes(1)))
+                .isEqualTo(bucket);
+        assertThatThrownBy(() -> IndexNames.bucket(PREFIX, input, Duration.ofMillis(1)))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @ParameterizedTest

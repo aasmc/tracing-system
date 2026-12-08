@@ -59,28 +59,45 @@ class AnalyticsDemo(live_smoke.LiveSmoke):
         view = analytics["analytics"]
         from_value = view["from"]
         to_value = view["to"]
-        counts = self.psql(
-            "11-sql-operation-counts",
-            "SELECT (SELECT count(*) FROM tc.operation_instance WHERE started_at >= '" + from_value + "' AND started_at < '" + to_value + "'),"
-            "(SELECT count(*) FROM tc.operation_instance WHERE definition_name='idp.login' AND started_at >= '" + from_value + "' AND started_at < '" + to_value + "');",
+        operation_range = {"range": {"started_at": {"gte": from_value, "lt": to_value}}}
+        all_stored = self.opensearch_count("11-opensearch-all-operation-count", "tc-operation-v1", operation_range)
+        idp_stored = self.opensearch_count(
+            "11-opensearch-idp-operation-count", "tc-operation-v1",
+            {"bool": {"filter": [operation_range, {"term": {"definition_name": "idp.login"}}]}},
         )
-        all_sql, idp_sql = (int(value) for value in counts.split("|"))
         all_widget = self.widget(view, "Demo: all operations")["operationCount"]
         idp_widget = self.widget(view, "Demo: idp.login operations")["operationCount"]
-        if (all_widget, idp_widget) != (all_sql, idp_sql):
+        if (all_widget, idp_widget) != (all_stored, idp_stored):
             raise live_smoke.SmokeFailure(
-                f"operation counts API/SQL differ: all {all_widget}/{all_sql}, idp {idp_widget}/{idp_sql}"
+                f"operation counts API/OpenSearch differ: all {all_widget}/{all_stored}, idp {idp_widget}/{idp_stored}"
             )
-        trace_counts = self.psql(
-            "12-sql-trace-counts",
-            "SELECT (SELECT count(DISTINCT trace_id) FROM tc.span WHERE start_time >= '" + from_value + "' AND start_time < '" + to_value + "'),"
-            "(SELECT count(DISTINCT trace_id) FROM tc.trace_attribute WHERE key='client_id' AND value='bookstore-web' AND start_time >= '" + from_value + "' AND start_time < '" + to_value + "');",
+
+        def distinct_traces(name, index, query):
+            response = self.opensearch_search(
+                name, index,
+                {"size": 0, "query": query,
+                 "aggs": {"trace_ids": {"terms": {"field": "trace_id", "size": 10000}}}},
+            )
+            buckets = response["aggregations"]["trace_ids"]["buckets"]
+            if len(buckets) == 10000:
+                raise live_smoke.SmokeFailure("exact trace count reached the bounded aggregation limit")
+            return len(buckets)
+
+        all_traces_stored = distinct_traces(
+            "12-opensearch-all-trace-count", "tc-span-read-v1",
+            {"range": {"start_time": {"gte": from_value, "lt": to_value}}},
         )
-        all_traces_sql, bookstore_sql = (int(value) for value in trace_counts.split("|"))
+        bookstore_stored = distinct_traces(
+            "12-opensearch-bookstore-trace-count", "tc-attribute-read-v1",
+            {"bool": {"filter": [
+                {"range": {"start_time": {"gte": from_value, "lt": to_value}}},
+                {"term": {"key": "client_id"}}, {"term": {"value": "bookstore-web"}},
+            ]}},
+        )
         all_traces = self.widget(view, "Demo: all traces")["traceCount"]
         bookstore = self.widget(view, "Demo: bookstore traces")["traceCount"]
-        if (all_traces, bookstore) != (all_traces_sql, bookstore_sql):
-            raise live_smoke.SmokeFailure("trace counts API/SQL differ")
+        if (all_traces, bookstore) != (all_traces_stored, bookstore_stored):
+            raise live_smoke.SmokeFailure("trace counts API/OpenSearch differ")
         if self.widget(view, "Demo: idp.login operations")["operationCount"] < 2:
             raise live_smoke.SmokeFailure("three-trace workflows were not counted as operations")
         success_trace = success["trace_ids"][-1]
@@ -96,7 +113,7 @@ class AnalyticsDemo(live_smoke.LiveSmoke):
             "idp_operations": idp_widget,
             "all_traces": all_traces,
             "bookstore_traces": bookstore,
-            "sql_matches": True,
+            "opensearch_matches": True,
             "important_success_error": True,
             "errors_only": True,
         }
@@ -115,7 +132,7 @@ class AnalyticsDemo(live_smoke.LiveSmoke):
         self.execute("14-browser-install", ["npx", "playwright", "install", "chromium"], cwd=live_smoke.UI_E2E, timeout=300)
         self.execute(
             "15-browser",
-            ["npm", "test", "--", "analytics-journey.spec.ts"],
+            ["npm", "test", "--", "/analytics-journey\\.spec\\.ts$"],
             cwd=live_smoke.UI_E2E,
             env=browser_env,
             timeout=240,

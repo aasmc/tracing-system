@@ -1,7 +1,6 @@
 package ru.aasmc.tracing.collector.ingest;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -105,10 +104,12 @@ class ResourceWriteCacheIT {
     }
 
     @Test
-    @DisplayName("запоминание вне транзакции падает сразу: нет коммита, к которому привязать запись")
-    void given_noTransaction_when_recordOnCommit_then_illegalState() {
-        assertThatThrownBy(() -> cache.recordOnCommit(Map.of(4_200_000_003L, T0)))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("transaction");
+    @DisplayName("OpenSearch путь вне JDBC транзакции запоминает подтверждённый ресурс сразу")
+    void given_noTransaction_when_recordOnCommit_then_entryIsImmediatelyVisible() {
+        long hash = 4_200_000_003L;
+
+        cache.recordOnCommit(Map.of(hash, T0));
+
+        assertThat(cache.isStale(hash, T0)).isFalse();
     }
 }

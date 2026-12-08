@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -62,6 +63,8 @@ public final class OpenSearchSchemaProvisioner {
     private final OpenSearchClient client;
     private final String prefix;
     private final Clock clock;
+    private final Duration bucketDuration;
+    private final String searchRefreshInterval;
     private final Map<String, JsonNode> templates;
 
     /**
@@ -77,11 +80,37 @@ public final class OpenSearchSchemaProvisioner {
      * @throws UncheckedIOException если template resource невозможно прочитать
      */
     public OpenSearchSchemaProvisioner(OpenSearchClient client, String prefix, Clock clock) {
+        this(client, prefix, clock, IndexNames.BUCKET_DURATION);
+    }
+
+    /** Создаёт provisioner с явной UTC bucket-сеткой ordinary indices. */
+    public OpenSearchSchemaProvisioner(OpenSearchClient client, String prefix, Clock clock, Duration bucketDuration) {
+        this(client, prefix, clock, bucketDuration, Duration.ofSeconds(1));
+    }
+
+    /** Позволяет demo выбрать более короткий search refresh, сохраняя одну секунду по умолчанию. */
+    public OpenSearchSchemaProvisioner(
+            OpenSearchClient client,
+            String prefix,
+            Clock clock,
+            Duration bucketDuration,
+            Duration searchRefreshInterval) {
         this.client = Objects.requireNonNull(client, "client");
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.bucketDuration = Objects.requireNonNull(bucketDuration, "bucketDuration");
+        Objects.requireNonNull(searchRefreshInterval, "searchRefreshInterval");
+        if (searchRefreshInterval.isNegative()
+                || searchRefreshInterval.isZero()
+                || searchRefreshInterval.toMillis() < 1) {
+            throw new IllegalArgumentException("OpenSearch search refresh interval must be at least 1 ms");
+        }
+        this.searchRefreshInterval = searchRefreshInterval.toMillis() % 1_000 == 0
+                ? searchRefreshInterval.toSeconds() + "s"
+                : searchRefreshInterval.toMillis() + "ms";
         if (prefix == null || !PREFIX.matcher(prefix).matches()) {
             throw new IllegalArgumentException("Invalid OpenSearch resource prefix: " + prefix);
         }
+        IndexNames.bucket(prefix + "-span-v1-", Instant.EPOCH, bucketDuration);
         this.prefix = prefix;
         this.templates = loadTemplates();
     }
@@ -110,8 +139,9 @@ public final class OpenSearchSchemaProvisioner {
         for (String family : ORDINARY) {
             String indexPrefix = prefix + "-" + family + "-v1-";
             Set<String> indices = discoverOrdinaryIndices(family, indexPrefix);
-            for (Instant instant : List.of(now, now.plus(IndexNames.BUCKET_DURATION))) {
-                String bucket = IndexNames.bucket(indexPrefix, instant).name();
+            for (Instant instant : List.of(now, now.plus(bucketDuration))) {
+                String bucket =
+                        IndexNames.bucket(indexPrefix, instant, bucketDuration).name();
                 ensureIndex(bucket, family);
                 indices.add(bucket);
             }
@@ -216,7 +246,7 @@ public final class OpenSearchSchemaProvisioner {
                 .get("index");
         validateSetting(index, "number_of_shards", settings.get("number_of_shards"), "1");
         validateSetting(index, "number_of_replicas", settings.get("number_of_replicas"), "0");
-        validateSetting(index, "refresh_interval", settings.get("refresh_interval"), "1s");
+        validateSetting(index, "refresh_interval", settings.get("refresh_interval"), searchRefreshInterval);
         validateSetting(index, "codec", settings.get("codec"), "best_compression");
         validateSetting(index, "translog.durability", settings.path("translog").get("durability"), "request");
     }
@@ -275,7 +305,7 @@ public final class OpenSearchSchemaProvisioner {
         Set<String> indices = new TreeSet<>();
         for (JsonNode item : response) {
             String index = item.get("index").stringValue();
-            IndexNames.parseBucket(indexPrefix, index);
+            IndexNames.parseBucket(indexPrefix, index, bucketDuration);
             indices.add(index);
         }
         return indices;
@@ -337,7 +367,9 @@ public final class OpenSearchSchemaProvisioner {
                     throw new IllegalStateException("Missing OpenSearch template resource: " + resource);
                 }
                 String source = new String(input.readAllBytes(), StandardCharsets.UTF_8).replace("__PREFIX__", prefix);
-                loaded.put(name, JSON.readTree(source));
+                ObjectNode template = (ObjectNode) JSON.readTree(source);
+                ((ObjectNode) template.get("template").get("settings")).put("refresh_interval", searchRefreshInterval);
+                loaded.put(name, template);
             } catch (IOException exception) {
                 throw new UncheckedIOException("Cannot read OpenSearch template: " + resource, exception);
             }

@@ -23,7 +23,8 @@ import ru.aasmc.tracing.collector.opensearch.schema.OpenSearchIndexRepository;
 import ru.aasmc.tracing.collector.opensearch.schema.OpenSearchSchemaProvisioner;
 
 /**
- * Ordinary retention поверх десятиминутных OpenSearch buckets. Инициализация схемы выполняется один раз, затем каждый
+ * Ordinary retention поверх OpenSearch buckets с общей для writer/migrator шириной. Инициализация схемы выполняется
+ * один раз, затем каждый
  * цикл обеспечивает {@code expiryBoundary..coverUntil} и reconciles read aliases. Expired indices сначала удаляются
  * из всех aliases, после чего каждый concrete delete получает отдельную realtime fencing-проверку. Потерянный lease
  * останавливает destructive шаг; повтор продолжает с оставшихся indices и не пересоздаёт удалённые старые buckets.
@@ -48,7 +49,7 @@ public final class OpenSearchIndexMaintainer implements OrdinaryIndexMaintainer 
     private volatile boolean initialized;
 
     /**
-     * Собирает maintenance с фиксированной десятиминутной сеткой Phase 1.
+     * Собирает maintenance с сеткой {@link RetentionWindow#partitionWidth()}.
      *
      * @param schema provisioner templates/permanent resources; вызывается лениво один раз перед первым ensure
      * @param indices repository canonical buckets
@@ -68,9 +69,7 @@ public final class OpenSearchIndexMaintainer implements OrdinaryIndexMaintainer 
             MeterRegistry registry,
             String owner,
             Duration leaseDuration) {
-        if (!window.partitionWidth().equals(IndexNames.BUCKET_DURATION)) {
-            throw new IllegalArgumentException("OpenSearch ordinary retention requires a 10-minute partition width");
-        }
+        IndexNames.bucket("tc-span-v1-", Instant.EPOCH, window.partitionWidth());
         if (leaseDuration.isZero() || leaseDuration.isNegative()) {
             throw new IllegalArgumentException("OpenSearch retention lease duration must be positive");
         }

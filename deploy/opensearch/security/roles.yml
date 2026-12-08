@@ -1,0 +1,28 @@
+# Пример для будущего hardened-контура. Этот файл НЕ монтируется в demo и не включает TLS.
+# Здесь нет production credentials: пользователи и секреты должны создаваться отдельно.
+_meta:
+  type: "roles"
+  config_version: 2
+
+tcs_ingester:
+  cluster_permissions:
+    - "cluster:monitor/health"
+  index_permissions:
+    - index_patterns:
+        - "tc-*"
+      allowed_actions:
+        - "read"
+        - "write"
+        - "create_index"
+        - "indices:admin/aliases"
+        - "indices:admin/delete"
+        - "indices:admin/template/*"
+
+tcs_query:
+  cluster_permissions:
+    - "cluster:monitor/health"
+  index_permissions:
+    - index_patterns:
+        - "tc-*"
+      allowed_actions:
+        - "read"

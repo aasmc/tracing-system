@@ -19,6 +19,7 @@ services:
   query-api:
     environment:
       TCS_RETENTION_WINDOW: 5m
+      TCS_RETENTION_PARTITION_WIDTH: 1m
     ports: !reset []
 
   idp-service:

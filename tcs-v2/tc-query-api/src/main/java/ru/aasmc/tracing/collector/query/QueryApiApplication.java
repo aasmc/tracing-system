@@ -4,16 +4,17 @@ import java.time.Clock;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import ru.aasmc.tracing.collector.opensearch.OpenSearchClientConfiguration;
 
 /**
- * Точка входа {@code tc-query-api}: чтение трейсов, поиск, глобальные настройки аналитики и правил важности.
- * JDBC-адаптеры персистентности регистрирует {@link PersistenceAdaptersConfiguration}.
+ * Точка входа {@code tc-query-api}: чтение трейсов, поиск, настройки аналитики и правил важности в OpenSearch.
+ * JDBC fixtures прежних контрактных тестов регистрируют собственный DataSource явно, production его не создаёт.
  */
-@SpringBootApplication
+@SpringBootApplication(exclude = DataSourceAutoConfiguration.class)
 @EnableScheduling
 @ConfigurationPropertiesScan
 @Import({OpenSearchClientConfiguration.class, OpenSearchAdaptersConfiguration.class})

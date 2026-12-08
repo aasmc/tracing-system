@@ -7,15 +7,14 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
 
 /**
  * Отказоустойчивое подключение чтений: основной {@code spring.datasource} — реплика, а
  * {@code tcs.query.fallback-datasource} — primary, куда чтения уходят при недоступности реплики
- * ({@link ReplicaFirstDataSource}). Без настроенного fallback работает одиночный datasource автоконфигурации.
+ * ({@link ReplicaFirstDataSource}). Класс сохранён для прежнего JDBC contract test и подключается там явно;
+ * production component scan его не регистрирует.
  */
-@Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty("tcs.query.fallback-datasource.url")
 class QueryFallbackDataSourceConfiguration {
 

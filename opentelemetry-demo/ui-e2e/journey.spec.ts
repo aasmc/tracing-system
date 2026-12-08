@@ -20,8 +20,9 @@ test('real Keycloak login, attribute search, operation, traces and deep-linked s
   await page.locator('#username').fill('demo');
   await page.locator('#password').fill(password);
   await page.locator('#kc-login').click();
-  await expect(page.getByRole('heading', { name: 'Найдите цепочку вызовов' })).toBeVisible();
   await expect(page.locator('.account')).toContainText('demo');
+  await page.getByRole('link', { name: 'Поиск', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Найдите цепочку вызовов' })).toBeVisible();
 
   await page.locator('#criterion-key-1').fill('idp.auth_session_id');
   await page.locator('#criterion-value-1').fill(sessionId);

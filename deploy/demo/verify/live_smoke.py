@@ -12,12 +12,12 @@ import uuid
 ROOT = Path(__file__).resolve().parents[3]
 UI_E2E = ROOT / "opentelemetry-demo/ui-e2e"
 LONG_RUNNING = (
-    "postgres", "kafka", "ingester", "query-api", "keycloak", "idp-service",
+    "opensearch", "kafka", "ingester", "query-api", "keycloak", "idp-service",
     "account-service", "audit-service", "tc-ui", "load-generator",
 )
 JOBS = ("kafka-init", "migrator", "keycloak-init", "demo-settings-init")
 IMAGES = (
-    "tcs-schema-migrator:local", "tcs-ingester:local", "tcs-query-api:local",
+    "tcs-opensearch-migrator:local", "tcs-ingester:local", "tcs-query-api:local",
     "tcs-account-service:local", "tcs-audit-service:local", "tcs-idp-service:local",
     "tcs-ui:local", "tcs-load-generator:local", "tcs-demo-verifier:local", "tcs-demo-settings-init:local",
 )
@@ -246,48 +246,64 @@ class LiveSmoke:
             time.sleep(3)
         raise SmokeFailure(f"consumer lag did not return to zero; last value {latest}")
 
-    def psql(self, name, sql):
-        return self.execute(
-            name,
-            self.compose(
-                "exec", "-T", "postgres", "psql", "-U", os.environ.get("POSTGRES_USER", "tcs_admin"),
-                "-d", os.environ.get("POSTGRES_DB", "tracing"), "-v", "ON_ERROR_STOP=1", "-At", "-c", sql,
-            ),
-        ).decode().strip()
+    def opensearch(self, name, method, path, payload=None):
+        command = self.compose(
+            "exec", "-T", "opensearch", "curl", "-fsS", "-X", method,
+            "-H", "Content-Type: application/json", "--data-binary", "@-",
+            "http://127.0.0.1:9200" + path,
+        )
+        body = json.dumps(payload if payload is not None else {}, separators=(",", ":")).encode()
+        output = self.execute(name, command, input_bytes=body, timeout=120)
+        return json.loads(output) if output.strip() else {}
+
+    def opensearch_count(self, name, index, query):
+        response = self.opensearch(name, "POST", "/" + index + "/_count", {"query": query})
+        return int(response["count"])
+
+    def opensearch_search(self, name, index, body):
+        return self.opensearch(name, "POST", "/" + index + "/_search", body)
+
+    def read_all_documents(self):
+        indices = (
+            "tc-span-read-v1,tc-attribute-read-v1,tc-resource-read-v1,"
+            "tc-important-span-v1,tc-important-attribute-v1,tc-important-resource-v1"
+        )
+        response = self.opensearch(
+            "14-l12-opensearch-first-page", "POST", "/" + indices + "/_search?scroll=1m",
+            {"size": 1000, "sort": ["_doc"], "query": {"match_all": {}}},
+        )
+        documents = []
+        while True:
+            hits = response.get("hits", {}).get("hits", [])
+            documents.extend(hit.get("_source", {}) for hit in hits)
+            if not hits:
+                break
+            response = self.opensearch(
+                "14-l12-opensearch-scroll", "POST", "/_search/scroll",
+                {"scroll": "1m", "scroll_id": response["_scroll_id"]},
+            )
+        scroll_id = response.get("_scroll_id")
+        if scroll_id:
+            self.opensearch("14-l12-opensearch-clear-scroll", "DELETE", "/_search/scroll", {"scroll_id": [scroll_id]})
+        return documents
+
+    @staticmethod
+    def textual_values(value):
+        if isinstance(value, str):
+            yield value
+        elif isinstance(value, dict):
+            for nested in value.values():
+                yield from LiveSmoke.textual_values(nested)
+        elif isinstance(value, list):
+            for nested in value:
+                yield from LiveSmoke.textual_values(nested)
 
     def read_all_textual_values(self):
-        sql = """
-            SELECT value FROM (
-                SELECT jsonb_path_query(attributes, '$.** ? (@.type() == "string")') #>> '{}' AS value FROM tc.span
-                UNION ALL
-                SELECT jsonb_path_query(events, '$.** ? (@.type() == "string")') #>> '{}' FROM tc.span
-                UNION ALL
-                SELECT jsonb_path_query(links, '$.** ? (@.type() == "string")') #>> '{}' FROM tc.span
-                UNION ALL
-                SELECT jsonb_path_query(scope_attributes, '$.** ? (@.type() == "string")') #>> '{}' FROM tc.span
-                UNION ALL
-                SELECT jsonb_path_query(dropped_counts, '$.** ? (@.type() == "string")') #>> '{}' FROM tc.span
-                UNION ALL
-                SELECT jsonb_path_query(attributes, '$.** ? (@.type() == "string")') #>> '{}' FROM tc.resource
-                UNION ALL
-                SELECT status_message FROM tc.span WHERE status_message IS NOT NULL
-                UNION ALL
-                SELECT trace_state FROM tc.span WHERE trace_state IS NOT NULL
-                UNION ALL
-                SELECT value FROM tc.trace_attribute
-            ) textual_values
-        """
-        completed = subprocess.run(
-            self.compose(
-                "exec", "-T", "postgres", "psql", "-U", os.environ.get("POSTGRES_USER", "tcs_admin"),
-                "-d", os.environ.get("POSTGRES_DB", "tracing"), "-v", "ON_ERROR_STOP=1", "-At", "-c", sql,
-            ),
-            cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False, timeout=120,
+        return "\n".join(
+            value
+            for document in self.read_all_documents()
+            for value in self.textual_values(document)
         )
-        if completed.returncode:
-            (self.evidence / "14-l12-text-scan.stderr").write_bytes(completed.stderr)
-            raise SmokeFailure("textual JSON/attribute extraction failed")
-        return completed.stdout.decode()
 
 
     def run(self):
@@ -356,7 +372,7 @@ class LiveSmoke:
         })
         self.execute("11-npm-ci", ["npm", "ci"], cwd=UI_E2E, timeout=300)
         self.execute("11-browser-install", ["npx", "playwright", "install", "chromium"], cwd=UI_E2E, timeout=300)
-        self.execute("11-l09-playwright", ["npm", "test", "--", "journey.spec.ts"], cwd=UI_E2E, env=browser_env, timeout=180)
+        self.execute("11-l09-playwright", ["npm", "test", "--", "/journey\\.spec\\.ts$"], cwd=UI_E2E, env=browser_env, timeout=180)
         self.result["checks"]["L-09"] = {
             "status": "PASS", "real_browser": "Chromium 140 / Playwright 1.55.0",
             "trace_ids_opened": l08["trace_ids"], "otp_span": l08["otp_span_id"],
@@ -407,7 +423,7 @@ class LiveSmoke:
         }
 
         self.wait_lag_zero("13-l11-lag-baseline")
-        self.execute("13-l11-pause", self.compose("pause", "postgres"))
+        self.execute("13-l11-pause", self.compose("pause", "opensearch"))
         paused_session = None
         try:
             paused = self.verifier("13-l11-login-paused", "login")
@@ -420,21 +436,22 @@ class LiveSmoke:
                     break
                 time.sleep(2)
             if paused_lag <= 0:
-                raise SmokeFailure("consumer lag did not increase while PostgreSQL was paused")
+                raise SmokeFailure("consumer lag did not increase while OpenSearch was paused")
             self.verifier("13-l11-absent-1", "assert-absent", paused_session)
             time.sleep(3)
             self.verifier("13-l11-absent-2", "assert-absent", paused_session)
         finally:
-            self.execute("13-l11-unpause", self.compose("unpause", "postgres"))
+            self.execute("13-l11-unpause", self.compose("unpause", "opensearch"))
         recovered = self.verifier("13-l11-recovered", "wait", paused_session)
         if recovered["trace_count"] != 3:
             raise SmokeFailure("recovery did not produce exactly three traces")
-        quoted = ",".join(f"'{trace_id}'" for trace_id in recovered["trace_ids"])
-        duplicate_result = self.psql(
-            "13-l11-span-identities",
-            f"SELECT count(*), count(DISTINCT (trace_id, span_id)) FROM tc.span WHERE trace_id IN ({quoted});",
-        )
-        rows, distinct = (int(item) for item in duplicate_result.split("|"))
+        spans = self.opensearch_search(
+            "13-l11-span-identities", "tc-span-read-v1",
+            {"size": 1000, "_source": ["trace_id", "span_id"],
+             "query": {"terms": {"trace_id": recovered["trace_ids"]}}},
+        )["hits"]["hits"]
+        identities = {(hit["_source"]["trace_id"], hit["_source"]["span_id"]) for hit in spans}
+        rows, distinct = len(spans), len(identities)
         if rows != distinct:
             raise SmokeFailure("duplicate logical span identities found after recovery")
         self.wait_lag_zero("13-l11-lag-recovered")
@@ -489,8 +506,7 @@ class LiveSmoke:
                     "oom_killed": item["State"]["OOMKilled"], "health": item["State"].get("Health", {}).get("Status"),
                 })
         password_keys = (
-            "POSTGRES_PASSWORD", "TC_MIGRATOR_PASSWORD", "TC_INGESTER_PASSWORD", "TC_QUERY_PASSWORD",
-            "KEYCLOAK_ADMIN_PASSWORD", "DEMO_USER_PASSWORD", "NOACCESS_USER_PASSWORD",
+            "KEYCLOAK_ADMIN_PASSWORD", "DEMO_USER_PASSWORD", "NOACCESS_USER_PASSWORD", "ADMIN_USER_PASSWORD",
         )
         logs = self.execute("14-l12-all-logs", self.compose("logs", "--no-color"), timeout=60)
         leaked = [name for name in password_keys if os.environ[name].encode() in logs]
@@ -510,12 +526,19 @@ class LiveSmoke:
             raise SmokeFailure("raw secret fingerprints matched textual JSON/attribute values")
         if textual_scan["scanned_values"] == 0:
             raise SmokeFailure("no textual JSON/attribute values were scanned")
-        attribute_scan = self.psql(
-            "14-l12-attribute-scan",
-            "SELECT (SELECT count(*) FROM tc.span WHERE attributes::text ~ '\\\"(password|otp|access_token|accessToken)\\\"[[:space:]]*:'), "
-            "(SELECT count(*) FROM tc.trace_attribute WHERE key = 'oauth.authorization_code' AND value !~ '^[0-9a-f]{64}$');",
+        documents = self.read_all_documents()
+        secret_attributes = sum(
+            1
+            for document in documents
+            if isinstance(document.get("attributes"), dict)
+            and any(key in document["attributes"] for key in ("password", "otp", "access_token", "accessToken"))
         )
-        secret_attributes, malformed_hashes = (int(item) for item in attribute_scan.split("|"))
+        malformed_hashes = sum(
+            1
+            for document in documents
+            if document.get("key") == "oauth.authorization_code"
+            and not re.fullmatch(r"[0-9a-f]{64}", str(document.get("value", "")))
+        )
         if secret_attributes or malformed_hashes:
             raise SmokeFailure("secret-like attributes or unhashed authorization codes found")
         self.result["checks"]["L-12"] = {

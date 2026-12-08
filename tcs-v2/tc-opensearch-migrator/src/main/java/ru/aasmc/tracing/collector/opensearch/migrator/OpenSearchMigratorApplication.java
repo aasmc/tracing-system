@@ -1,7 +1,9 @@
 package ru.aasmc.tracing.collector.opensearch.migrator;
 
 import java.time.Clock;
+import java.time.Duration;
 import org.opensearch.client.opensearch.OpenSearchClient;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -70,7 +72,12 @@ public class OpenSearchMigratorApplication {
      */
     @Bean
     OpenSearchSchemaProvisioner openSearchSchemaProvisioner(
-            OpenSearchClient client, OpenSearchMigratorProperties properties, Clock clock) {
-        return new OpenSearchSchemaProvisioner(client, properties.prefix(), clock);
+            OpenSearchClient client,
+            OpenSearchMigratorProperties properties,
+            Clock clock,
+            @Value("${tcs.retention.partition-width:10m}") Duration bucketDuration,
+            @Value("${tcs.opensearch.schema.refresh-interval:1s}") Duration searchRefreshInterval) {
+        return new OpenSearchSchemaProvisioner(
+                client, properties.prefix(), clock, bucketDuration, searchRefreshInterval);
     }
 }

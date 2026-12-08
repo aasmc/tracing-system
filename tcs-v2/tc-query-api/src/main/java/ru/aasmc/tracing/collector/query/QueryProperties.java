@@ -7,8 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * Настройки чтения в {@code tcs.query}: каждый размер, счётчик и таймаут прикладного API. Нечисловые значения
  * проверяются при связывании, поэтому недопустимая настройка роняет старт контекста, а не первый запрос.
  *
- * @param statementTimeout таймаут одного запроса к базе, устанавливаемый на транзакцию; превышение — это
- *     {@link QueryTimeoutException}
+ * @param statementTimeout server-side timeout OpenSearch read session; превышение — это {@link QueryTimeoutException}
  * @param maxSpansPerTrace наибольшее число спанов одного трейса в представлении; более ранние по времени начала
  *     остаются, представление помечается обрезанным
  * @param maxSpanMatches наибольшее число трейсов, возвращаемых при поиске трейсов по идентификатору спана
@@ -69,7 +68,7 @@ public record QueryProperties(
         }
     }
 
-    /** PostgreSQL хранит таймауты в миллисекундах: меньшая положительная настройка стала бы нулём. */
+    /** OpenSearch timeout передаётся в миллисекундах: меньшая положительная настройка стала бы нулём. */
     private static void requireMillisecondResolution(Duration value, String name) {
         if (value.toMillis() < 1) {
             throw new IllegalArgumentException(name + " must be at least 1 ms, got " + value);

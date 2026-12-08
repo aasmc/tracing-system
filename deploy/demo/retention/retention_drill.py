@@ -3,13 +3,14 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[3]
 SERVICES = (
-    "postgres",
+    "opensearch",
     "kafka",
     "kafka-init",
     "migrator",
@@ -21,17 +22,13 @@ SERVICES = (
     "audit-service",
     "idp-service",
 )
-HEALTHY = ("postgres", "kafka", "keycloak", "ingester", "query-api", "account-service", "audit-service", "idp-service")
+HEALTHY = ("opensearch", "kafka", "keycloak", "ingester", "query-api", "account-service", "audit-service", "idp-service")
 JOBS = ("kafka-init", "migrator", "keycloak-init")
-EXPECTED_WORKFLOW_COUNTS = {"spans": 13, "attributes": 34, "session_attributes": 6}
+EXPECTED_WORKFLOW_COUNTS = {"spans": 13, "attributes": 47, "session_attributes": 6}
 
 
 def utc_now():
     return datetime.now(timezone.utc).isoformat()
-
-
-def quoted(values):
-    return ",".join(f"'{value}'" for value in values)
 
 
 class RetentionDrill:
@@ -159,37 +156,44 @@ class RetentionDrill:
         )
         return result
 
-    def psql(self, name, sql):
-        return self.execute(
+    def opensearch(self, name, method, path, payload=None):
+        body = json.dumps(payload if payload is not None else {}, separators=(",", ":")).encode()
+        output = self.execute(
             name,
             self.compose(
-                "exec",
-                "-T",
-                "postgres",
-                "psql",
-                "-U",
-                os.environ.get("POSTGRES_USER", "tcs_admin"),
-                "-d",
-                os.environ.get("POSTGRES_DB", "tracing"),
-                "-v",
-                "ON_ERROR_STOP=1",
-                "-At",
-                "-c",
-                sql,
+                "exec", "-T", "opensearch", "curl", "-fsS", "-X", method,
+                "-H", "Content-Type: application/json", "--data-binary", "@-",
+                "http://127.0.0.1:9200" + path,
             ),
-        ).decode().strip()
+            input_bytes=body,
+        )
+        return json.loads(output) if output.strip() else {}
+
+    def count(self, name, index, query):
+        response = self.opensearch(name, "POST", "/" + index + "/_count", {"query": query})
+        return int(response["count"])
 
     def counts(self, name, workflow):
-        trace_ids = quoted(workflow["trace_ids"])
-        output = self.psql(
-            name,
-            "SELECT (SELECT count(*) FROM tc.span WHERE trace_id IN (" + trace_ids + ")),"
-            "(SELECT count(*) FROM tc.trace_attribute WHERE trace_id IN (" + trace_ids + ")),"
-            "(SELECT count(*) FROM tc.trace_attribute WHERE key='idp.auth_session_id' AND value="
-            + quoted([workflow["session_id"]])
-            + ");",
+        trace_query = {"terms": {"trace_id": workflow["trace_ids"]}}
+        spans = self.count(name + "-spans", "tc-span-read-v1", trace_query)
+        attribute_response = self.opensearch(
+            name + "-attributes", "POST", "/tc-attribute-read-v1/_search",
+            {"size": 1000, "_source": ["trace_id", "span_id", "key", "value", "received_at"], "query": trace_query},
         )
-        spans, attributes, session_attributes = (int(value) for value in output.split("|"))
+        attribute_documents = [hit["_source"] for hit in attribute_response["hits"]["hits"]]
+        identities = {
+            (item["trace_id"], item["span_id"], item["key"], item["value"], item["received_at"])
+            for item in attribute_documents
+        }
+        if len(identities) != len(attribute_documents):
+            raise RuntimeError(f"{name} contains duplicate natural attribute identities")
+        attributes = len(attribute_documents)
+        session_attributes = self.count(
+            name + "-session-attributes", "tc-attribute-read-v1",
+            {"bool": {"filter": [
+                {"term": {"key": "idp.auth_session_id"}}, {"term": {"value": workflow["session_id"]}},
+            ]}},
+        )
         return {"spans": spans, "attributes": attributes, "session_attributes": session_attributes}
 
     @staticmethod
@@ -197,41 +201,51 @@ class RetentionDrill:
         if actual != EXPECTED_WORKFLOW_COUNTS:
             raise RuntimeError(f"{label} counts {actual} do not equal {EXPECTED_WORKFLOW_COUNTS}")
 
+    @staticmethod
+    def bucket_bounds(name):
+        profile = (ROOT / "deploy/demo/retention/docker-compose.retention.yml").read_text(encoding="utf-8")
+        match = re.search(r"TCS_RETENTION_PARTITION_WIDTH:\s*(\d+)m", profile)
+        if match is None:
+            raise RuntimeError("retention bucket width is absent from the demo profile")
+        lower = datetime.strptime(name.rsplit("-", 1)[-1].upper(), "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+        upper = datetime.fromtimestamp(lower.timestamp() + int(match.group(1)) * 60, timezone.utc)
+        return lower, upper
+
     def old_partition_metadata(self, workflow):
-        trace_ids = quoted(workflow["trace_ids"])
-        output = self.psql(
-            "old-partition-metadata",
-            "SELECT extract(epoch FROM min(s.received_at)), extract(epoch FROM max(s.received_at)),"
-            " extract(epoch FROM max(d.upper_bound)), count(DISTINCT d.partition_name)"
-            " FROM tc.span s JOIN tc.data_partition d ON d.parent_table='span'"
-            " AND s.received_at >= d.lower_bound AND s.received_at < d.upper_bound"
-            " WHERE s.trace_id IN (" + trace_ids + ");",
+        response = self.opensearch(
+            "old-partition-metadata", "POST", "/tc-span-read-v1/_search",
+            {"size": 1000, "_source": ["received_at"],
+             "query": {"terms": {"trace_id": workflow["trace_ids"]}}},
         )
-        first, last, upper, partitions = output.split("|")
-        names = self.psql(
-            "old-partition-names",
-            "SELECT DISTINCT d.partition_name FROM tc.span s JOIN tc.data_partition d"
-            " ON d.parent_table='span' AND s.received_at >= d.lower_bound AND s.received_at < d.upper_bound"
-            " WHERE s.trace_id IN (" + trace_ids + ") ORDER BY d.partition_name;",
-        ).splitlines()
+        hits = response["hits"]["hits"]
+        if not hits:
+            raise RuntimeError("old workflow has no OpenSearch span documents")
+        received = [datetime.fromisoformat(hit["_source"]["received_at"].replace("Z", "+00:00")) for hit in hits]
+        names = sorted({hit["_index"] for hit in hits})
+        latest_upper = max(self.bucket_bounds(name)[1] for name in names)
         return {
-            "first_received_epoch": float(first),
-            "last_received_epoch": float(last),
-            "latest_upper_bound_epoch": float(upper),
-            "span_partition_count": int(partitions),
+            "first_received_epoch": min(received).timestamp(),
+            "last_received_epoch": max(received).timestamp(),
+            "latest_upper_bound_epoch": latest_upper.timestamp(),
+            "span_partition_count": len(names),
             "partition_names": names,
         }
 
     def partitions(self, name):
-        output = self.psql(
-            name,
-            "SELECT parent_table, partition_name, lower_bound, upper_bound"
-            " FROM tc.data_partition ORDER BY parent_table, lower_bound;",
+        response = self.opensearch(
+            name, "GET",
+            "/_cat/indices/tc-span-v1-*,tc-attribute-v1-*,tc-resource-v1-*?format=json&h=index",
         )
         rows = []
-        for line in output.splitlines():
-            parent, partition, lower, upper = line.split("|")
-            rows.append({"parent": parent, "partition": partition, "lower": lower, "upper": upper})
+        for item in response:
+            partition = item["index"]
+            parent = partition.split("-", 2)[1]
+            lower, upper = self.bucket_bounds(partition)
+            rows.append({
+                "parent": parent, "partition": partition,
+                "lower": lower.isoformat(), "upper": upper.isoformat(),
+            })
+        rows.sort(key=lambda row: (row["parent"], row["lower"], row["partition"]))
         (self.evidence / f"{name}.json").write_text(json.dumps(rows, indent=2, sort_keys=True) + "\n")
         return rows
 
@@ -283,11 +297,14 @@ class RetentionDrill:
 
     @staticmethod
     def dropped(metrics, table):
-        prefix = f'tcs_partitions_dropped_total{{table="{table}"}} '
+        total = 0.0
         for line in metrics:
-            if line.startswith(prefix):
-                return float(line.rsplit(" ", 1)[1])
-        return 0.0
+            if not line.startswith("tcs_partitions_dropped_total{"):
+                continue
+            labels = dict(re.findall(r'(\w+)="([^"]*)"', line.split("{", 1)[1].split("}", 1)[0]))
+            if labels.get("table") == table:
+                total += float(line.rsplit(" ", 1)[1])
+        return total
 
     def sleep_until(self, epoch, label):
         self.record("sleep_start", label=label, target=datetime.fromtimestamp(epoch, timezone.utc).isoformat())

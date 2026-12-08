@@ -4,6 +4,8 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.kafka.annotation.KafkaListener;
 import ru.aasmc.tracing.collector.ingest.IngestMetrics;
@@ -26,6 +28,8 @@ import ru.aasmc.tracing.collector.opensearch.write.BulkFailure;
  * ошибок контейнера. Все прочие сбои уходят ему без дополнительных действий.
  */
 public class OtlpRecordListener {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(OtlpRecordListener.class);
 
     private final IngestService ingestService;
     private final OrdinaryIndexMaintainer maintainer;
@@ -54,6 +58,10 @@ public class OtlpRecordListener {
                 maintainer.ensureNow();
             }
             throw failure;
+        } catch (RuntimeException | Error exception) {
+            // Сохраняем исходный failure перед retry: offsets по-прежнему не подтверждаются.
+            LOGGER.error("OTLP batch failed before Kafka acknowledgement", exception);
+            throw exception;
         }
     }
 
