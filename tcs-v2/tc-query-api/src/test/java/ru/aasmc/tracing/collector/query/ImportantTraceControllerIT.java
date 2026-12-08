@@ -55,6 +55,7 @@ class ImportantTraceControllerIT {
     private final ObjectMapper mapper;
     private final SpanBatchWriter spans;
     private final ImportantTraceWriter importantWriter;
+    private final OpenSearchOrdinaryFixture ordinary;
     private final PartitionRepository partitions;
     private final MutableClock clock;
     private final NamedParameterJdbcTemplate jdbc;
@@ -68,6 +69,7 @@ class ImportantTraceControllerIT {
             ObjectMapper mapper,
             SpanBatchWriter spans,
             ImportantTraceWriter importantWriter,
+            OpenSearchOrdinaryFixture ordinary,
             PartitionRepository partitions,
             MutableClock clock,
             NamedParameterJdbcTemplate jdbc) {
@@ -76,6 +78,7 @@ class ImportantTraceControllerIT {
         this.mapper = mapper;
         this.spans = spans;
         this.importantWriter = importantWriter;
+        this.ordinary = ordinary;
         this.partitions = partitions;
         this.clock = clock;
         this.jdbc = jdbc;
@@ -98,8 +101,6 @@ class ImportantTraceControllerIT {
         if (!seeded.isEmpty()) {
             List<UUID> ids = seeded.stream().map(TraceId::toUuid).toList();
             jdbc.update("DELETE FROM tc.important_trace WHERE trace_id IN (:ids)", Map.of("ids", ids));
-            jdbc.update("DELETE FROM tc.trace_attribute WHERE trace_id IN (:ids)", Map.of("ids", ids));
-            jdbc.update("DELETE FROM tc.span WHERE trace_id IN (:ids)", Map.of("ids", ids));
         }
         importantWriter.deleteOrphanedResources(100);
         clock.reset();
@@ -293,12 +294,7 @@ class ImportantTraceControllerIT {
 
     private void dropOrdinary(TraceId traceId) {
         TestRoles.clear();
-        jdbc.update("DELETE FROM tc.trace_attribute WHERE trace_id = :id", Map.of("id", traceId.toUuid()));
-        jdbc.update("DELETE FROM tc.span WHERE trace_id = :id", Map.of("id", traceId.toUuid()));
-        List<Long> resourceHashes = List.of(
-                IngestBatchBuilder.resourceHashOf("important-resource", null),
-                IngestBatchBuilder.resourceHashOf("ordinary-resource", null));
-        jdbc.update("DELETE FROM tc.resource WHERE resource_hash IN (:hashes)", Map.of("hashes", resourceHashes));
+        ordinary.delete(traceId);
         TestRoles.asQuery();
     }
 

@@ -16,7 +16,7 @@ import ru.aasmc.tracing.collector.opensearch.OpenSearchClientConfiguration;
 @SpringBootApplication
 @EnableScheduling
 @ConfigurationPropertiesScan
-@Import(OpenSearchClientConfiguration.class)
+@Import({OpenSearchClientConfiguration.class, OpenSearchAdaptersConfiguration.class})
 public class QueryApiApplication {
 
     public static void main(String[] args) {

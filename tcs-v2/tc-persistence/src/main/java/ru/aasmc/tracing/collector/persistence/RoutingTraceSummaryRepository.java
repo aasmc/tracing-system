@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Repository;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
@@ -15,13 +16,13 @@ import ru.aasmc.tracing.collector.domain.trace.TraceSummary;
 @Repository
 public class RoutingTraceSummaryRepository implements TraceSummaryRepository {
 
-    private final JdbcTraceSummaryRepository ordinary;
+    private final TraceSummaryRepository ordinary;
     private final JdbcImportantTraceSummaryRepository important;
     private final ImportantTraceMetadataRepository registry;
     private final Clock clock;
 
     public RoutingTraceSummaryRepository(
-            JdbcTraceSummaryRepository ordinary,
+            @Qualifier("ordinaryTraceSummaryRepository") TraceSummaryRepository ordinary,
             JdbcImportantTraceSummaryRepository important,
             ImportantTraceMetadataRepository registry,
             Clock clock) {

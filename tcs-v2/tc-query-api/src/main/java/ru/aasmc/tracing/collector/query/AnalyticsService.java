@@ -9,42 +9,51 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import ru.aasmc.tracing.collector.domain.analytics.AnalyticsMetricType;
 import ru.aasmc.tracing.collector.domain.analytics.AnalyticsWidget;
+import ru.aasmc.tracing.collector.opensearch.query.OpenSearchAnalyticsRepository;
+import ru.aasmc.tracing.collector.opensearch.query.OpenSearchAttributeKeyRepository;
+import ru.aasmc.tracing.collector.opensearch.query.OpenSearchQueryExecutor;
+import ru.aasmc.tracing.collector.opensearch.query.OpenSearchReadSession;
 import ru.aasmc.tracing.collector.persistence.AnalyticsAggregate;
 import ru.aasmc.tracing.collector.persistence.AnalyticsGroup;
-import ru.aasmc.tracing.collector.persistence.AnalyticsRepository;
 import ru.aasmc.tracing.collector.persistence.AnalyticsWidgetRepository;
 import ru.aasmc.tracing.collector.persistence.AnalyticsWindow;
 
-/** Вычисляет все виджеты в одном REPEATABLE READ snapshot и никогда не вызывает graph linker. */
+/** Вычисляет все виджеты в одной PIT на attribute+span aliases и никогда не вызывает graph linker. */
 @Service
 class AnalyticsService {
 
     private static final int MAX_GROUPS = 20;
     private static final int DEFAULT_VALUE_LIMIT = 20;
 
-    private final AnalyticsRepository repository;
+    private final OpenSearchAnalyticsRepository repository;
+    private final OpenSearchAttributeKeyRepository attributeKeys;
     private final AnalyticsWidgetRepository widgets;
     private final AnalyticsQueryProperties analytics;
     private final QueryProperties query;
     private final SettingsValidation validation;
     private final Clock clock;
     private final QueryTransactions transactions;
+    private final OpenSearchQueryExecutor queryExecutor;
 
     AnalyticsService(
-            AnalyticsRepository repository,
+            OpenSearchAnalyticsRepository repository,
+            OpenSearchAttributeKeyRepository attributeKeys,
             AnalyticsWidgetRepository widgets,
             AnalyticsQueryProperties analytics,
             QueryProperties query,
             SettingsValidation validation,
             Clock clock,
-            QueryTransactions transactions) {
+            QueryTransactions transactions,
+            OpenSearchQueryExecutor queryExecutor) {
         this.repository = repository;
+        this.attributeKeys = attributeKeys;
         this.widgets = widgets;
         this.analytics = analytics;
         this.query = query;
         this.validation = validation;
         this.clock = clock;
         this.transactions = transactions;
+        this.queryExecutor = queryExecutor;
     }
 
     AnalyticsResponse aggregate(@Nullable String window) {
@@ -52,14 +61,16 @@ class AnalyticsService {
         Instant to = clock.instant();
         Instant from = to.minus(selected);
         AnalyticsWindow actual = new AnalyticsWindow(from.minus(query.clockSkewAllowance()), from, to);
-        return transactions.read(() -> {
-            List<AnalyticsWidgetResult> results = widgets.findAll().stream()
-                    .filter(AnalyticsWidget::enabled)
-                    .peek(validation::validate)
-                    .map(widget -> execute(widget, actual))
-                    .toList();
-            return new AnalyticsResponse(selected.toString(), from, to, to, List.of(), results);
-        });
+        try (OpenSearchReadSession session = queryExecutor.open("tc-attribute-read-v1", "tc-span-read-v1")) {
+            return transactions.read(() -> {
+                List<AnalyticsWidgetResult> results = widgets.findAll().stream()
+                        .filter(AnalyticsWidget::enabled)
+                        .peek(validation::validate)
+                        .map(widget -> execute(widget, actual, session))
+                        .toList();
+                return new AnalyticsResponse(selected.toString(), from, to, to, List.of(), results);
+            });
+        }
     }
 
     List<String> attributeValues(String key, @Nullable String prefix, @Nullable Integer limit) {
@@ -73,15 +84,16 @@ class AnalyticsService {
                     QueryErrorCode.INVALID_REQUEST_PARAMETER, "limit must be between 1 and " + query.maxPageSize());
         }
         String actualPrefix = prefix == null ? "" : prefix;
-        return transactions.read(() -> repository.attributeValues(key, actualPrefix, actualLimit));
+        return attributeKeys.attributeValues(key, actualPrefix, actualLimit);
     }
 
-    private AnalyticsWidgetResult execute(AnalyticsWidget widget, AnalyticsWindow window) {
+    private AnalyticsWidgetResult execute(
+            AnalyticsWidget widget, AnalyticsWindow window, OpenSearchReadSession session) {
         if (widget.groupByKey() != null) {
             List<AnalyticsGroup> groups = widget.metricType() == AnalyticsMetricType.TRACES
-                    ? repository.traceGroups(window, widget.criteria(), widget.groupByKey())
+                    ? repository.traceGroups(session, window, widget.criteria(), widget.groupByKey())
                     : repository.operationGroups(
-                            window, widget.criteria(), widget.definitionName(), widget.groupByKey());
+                            session, window, widget.criteria(), widget.definitionName(), widget.groupByKey());
             boolean truncated = groups.size() > MAX_GROUPS;
             List<AnalyticsGroupView> page = groups.stream()
                     .limit(MAX_GROUPS)
@@ -100,8 +112,8 @@ class AnalyticsService {
                     truncated);
         }
         AnalyticsAggregate aggregate = widget.metricType() == AnalyticsMetricType.TRACES
-                ? repository.traces(window, widget.criteria())
-                : repository.operations(window, widget.criteria(), widget.definitionName());
+                ? repository.traces(session, window, widget.criteria())
+                : repository.operations(session, window, widget.criteria(), widget.definitionName());
         return new AnalyticsWidgetResult(
                 widget.id(),
                 widget.name(),

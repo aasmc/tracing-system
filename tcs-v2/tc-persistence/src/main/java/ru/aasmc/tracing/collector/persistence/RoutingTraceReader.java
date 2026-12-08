@@ -6,6 +6,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Repository;
 import ru.aasmc.tracing.collector.domain.trace.ResourceHash;
@@ -22,13 +23,13 @@ import ru.aasmc.tracing.collector.domain.trace.TraceId;
 @Repository
 public class RoutingTraceReader implements TraceReader {
 
-    private final JdbcTraceReader ordinary;
+    private final TraceReader ordinary;
     private final JdbcImportantTraceReader important;
     private final ImportantTraceMetadataRepository registry;
     private final Clock clock;
 
     public RoutingTraceReader(
-            JdbcTraceReader ordinary,
+            @Qualifier("ordinaryTraceReader") TraceReader ordinary,
             JdbcImportantTraceReader important,
             ImportantTraceMetadataRepository registry,
             Clock clock) {

@@ -9,27 +9,21 @@ import ru.aasmc.tracing.collector.persistence.AttributeKeyRepository;
 
 /**
  * Список ключей атрибутов, закэшированный на {@code tcs.query.attribute-keys-cache-ttl}: автодополнение и
- * пометка {@code seenInWindow} спрашивают его на каждый запрос, а skip scan по индексу — самый дорогой из
- * небольших запросов модуля. Время читается из бина {@code Clock}, поэтому тесты управляют сроком кэша.
+ * пометка {@code seenInWindow} спрашивают его на каждый запрос, а полный composite key stream не нужно повторять
+ * без необходимости. Время читается из бина {@code Clock}, поэтому тесты управляют сроком кэша.
  */
 @Component
 class AttributeKeysCache {
 
     private final AttributeKeyRepository repository;
-    private final QueryTransactions transactions;
     private final Duration ttl;
     private final Clock clock;
 
     private List<String> cached = List.of();
     private Instant expiresAt = Instant.MIN;
 
-    AttributeKeysCache(
-            AttributeKeyRepository repository,
-            QueryTransactions transactions,
-            QueryProperties properties,
-            Clock clock) {
+    AttributeKeysCache(AttributeKeyRepository repository, QueryProperties properties, Clock clock) {
         this.repository = repository;
-        this.transactions = transactions;
         this.ttl = properties.attributeKeysCacheTtl();
         this.clock = clock;
     }
@@ -40,7 +34,7 @@ class AttributeKeysCache {
         if (now.isBefore(expiresAt)) {
             return cached;
         }
-        cached = transactions.read(repository::keysSeen);
+        cached = repository.keysSeen();
         expiresAt = now.plus(ttl);
         return cached;
     }

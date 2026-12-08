@@ -142,6 +142,46 @@ public record SpanDocument(
     }
 
     /**
+     * Восстанавливает документ из snake_case _source. Явный mapping обязателен: record-компоненты camelCase не
+     * десериализуются автоматически из имён OpenSearch и не должны молча превращаться в нулевые значения.
+     *
+     * @param json исходный _source без технических метаданных
+     * @return проверенный документ со всеми scalar-полями и исходными JSON-типами
+     */
+    public static SpanDocument fromJson(JsonNode json) {
+        return new SpanDocument(
+                json.get("schema_version").intValue(),
+                json.get("content_hash").stringValue(),
+                json.get("trace_id").stringValue(),
+                json.get("span_id").stringValue(),
+                optional(json, "parent_span_id"),
+                json.get("resource_hash").stringValue(),
+                Instant.parse(json.get("received_at").stringValue()),
+                Instant.parse(json.get("start_time").stringValue()),
+                Instant.parse(json.get("end_time").stringValue()),
+                json.get("duration_ns").longValue(),
+                json.get("flags").intValue(),
+                json.get("kind").intValue(),
+                json.get("status_code").intValue(),
+                json.get("service_name").stringValue(),
+                json.get("name").stringValue(),
+                json.get("scope_name").stringValue(),
+                optional(json, "scope_version"),
+                optional(json, "status_message"),
+                optional(json, "trace_state"),
+                json.get("dropped_counts"),
+                json.get("scope_attributes"),
+                json.get("attributes"),
+                json.get("events"),
+                json.get("links"));
+    }
+
+    private static @Nullable String optional(JsonNode json, String field) {
+        JsonNode value = json.get(field);
+        return value == null || value.isNull() ? null : value.stringValue();
+    }
+
+    /**
      * Возвращает копию документа с вычисленным content_hash, не изменяя остальные компоненты.
      *
      * @return документ с теми же данными и SHA-256 канонического содержимого

@@ -67,6 +67,25 @@ public record ResourceDocument(
     }
 
     /**
+     * Восстанавливает bucket-local ресурс из snake_case _source без автоматического преобразования атрибутов.
+     * Отсутствующие optional schema_url/seen_at остаются null, обязательные поля проверяются конструктором.
+     *
+     * @param json исходный _source ресурса
+     * @return проверенный resource document
+     */
+    public static ResourceDocument fromJson(JsonNode json) {
+        JsonNode schemaUrl = json.get("schema_url");
+        JsonNode seenAt = json.get("seen_at");
+        return new ResourceDocument(
+                json.get("schema_version").intValue(),
+                json.get("content_hash").stringValue(),
+                json.get("resource_hash").stringValue(),
+                schemaUrl == null || schemaUrl.isNull() ? null : schemaUrl.stringValue(),
+                json.get("attributes"),
+                seenAt == null || seenAt.isNull() ? null : Instant.parse(seenAt.stringValue()));
+    }
+
+    /**
      * Возвращает копию ресурса с вычисленным content_hash.
      *
      * @return документ с теми же данными и SHA-256 содержимого

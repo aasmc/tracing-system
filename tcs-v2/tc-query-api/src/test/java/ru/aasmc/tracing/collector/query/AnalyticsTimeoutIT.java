@@ -31,7 +31,7 @@ import tools.jackson.databind.ObjectMapper;
 
 @QueryApiIT(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "tcs.query.statement-timeout=500ms")
+        properties = {"tcs.query.statement-timeout=500ms", "tc.test.opensearch-timeout=true"})
 @AutoConfigureTestRestTemplate
 class AnalyticsTimeoutIT {
 
@@ -74,15 +74,14 @@ class AnalyticsTimeoutIT {
     }
 
     @Test
-    @DisplayName("таймаут analytics на настоящей блокировке возвращает 503 и подсказку сузить окно")
-    void analyticsTimeout() throws Exception {
-        try (Connection blocker = lockConnection();
-                Statement lock = blocker.createStatement()) {
-            lock.execute("LOCK TABLE tc.span IN ACCESS EXCLUSIVE MODE");
-
+    @DisplayName("таймаут OpenSearch analytics возвращает 503 и подсказку сузить окно")
+    void analyticsTimeout() {
+        TimeoutOpenSearchClient.timeoutSearches();
+        try {
             ResponseEntity<String> response = get("/api/v2/analytics");
-
             assertTimeout(response);
+        } finally {
+            TimeoutOpenSearchClient.reset();
         }
     }
 

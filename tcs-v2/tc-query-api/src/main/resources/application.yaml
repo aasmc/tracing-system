@@ -46,6 +46,9 @@ tcs:
     max-page-size: 100
     clock-skew-allowance: 1m
     attribute-keys-cache-ttl: 30s
+    # один permit на бизнес-запрос; criterion streams внутри него выполняются последовательно
+    query-permits: 4
+    aggregation-page-size: 1000
     # как долго результат проверки здоровья реплики считается свежим, прежде чем чтения уйдут на primary
     fallback-health-cache-ttl: 5s
   business-operations:

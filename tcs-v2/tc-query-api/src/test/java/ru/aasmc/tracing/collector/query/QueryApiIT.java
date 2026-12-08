@@ -5,6 +5,7 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.annotation.AliasFor;
@@ -24,6 +25,7 @@ import ru.aasmc.tracing.testinfra.TcIntegrationTest;
 @TcIntegrationTest
 @ContextConfiguration(initializers = OpenSearchTestContextInitializer.class)
 @Import({QueryApiTestDataSourceConfiguration.class, QueryApiSecurityTestConfiguration.class})
+@ExtendWith(OpenSearchFixtureCleanupExtension.class)
 public @interface QueryApiIT {
 
     /** Свойства на один тестовый класс, например свой лимит спанов; см. {@link TcIntegrationTest#properties()}. */

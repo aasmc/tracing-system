@@ -2,6 +2,7 @@ package ru.aasmc.tracing.collector.query;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -16,46 +17,59 @@ import ru.aasmc.tracing.collector.domain.operation.Correlation;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 import ru.aasmc.tracing.collector.domain.trace.TraceSummary;
+import ru.aasmc.tracing.collector.opensearch.query.OpenSearchQueryExecutor;
+import ru.aasmc.tracing.collector.opensearch.query.OpenSearchReadSession;
+import ru.aasmc.tracing.collector.opensearch.query.OpenSearchTraceAttributeLinks;
+import ru.aasmc.tracing.collector.opensearch.query.OpenSearchTraceSummaryRepository;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceMetadata;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceMetadataRepository;
+import ru.aasmc.tracing.collector.persistence.JdbcImportantTraceAttributeLinks;
+import ru.aasmc.tracing.collector.persistence.JdbcImportantTraceSummaryRepository;
 import ru.aasmc.tracing.collector.persistence.OperationProjectionRepository;
 import ru.aasmc.tracing.collector.persistence.ProjectionCheckpoint;
 import ru.aasmc.tracing.collector.persistence.StoredOperation;
-import ru.aasmc.tracing.collector.persistence.TraceAttributeLinks;
-import ru.aasmc.tracing.collector.persistence.TraceSummaryRepository;
 
 /**
- * Читает сохранённую проекцию без обхода графа. Current summaries маршрутизируются между ordinary/important;
- * отсутствующие expired members пропускаются, а наличие таких записей отражается в partial. Linking values — один
- * плоский valuesOf для доступных members, не OperationLinker и не повторный поиск операции.
+ * Читает сохранённую проекцию без обхода графа. Current summaries маршрутизируются между ordinary/important в одной
+ * PIT; отсутствующие expired members пропускаются, а наличие таких записей отражается в partial. Linking values —
+ * один плоский valuesOf для доступных members, не OperationLinker и не повторный поиск операции.
  */
 @Service
 class BusinessOperationServiceImpl implements BusinessOperationService {
 
     private final BusinessOperationProperties properties;
     private final OperationProjectionRepository projection;
-    private final TraceSummaryRepository summaries;
-    private final TraceAttributeLinks links;
+    private final OpenSearchTraceSummaryRepository ordinarySummaries;
+    private final JdbcImportantTraceSummaryRepository importantSummaries;
+    private final OpenSearchTraceAttributeLinks ordinaryLinks;
+    private final JdbcImportantTraceAttributeLinks importantLinks;
     private final AttributeKeysCache keysCache;
     private final QueryTransactions transactions;
+    private final OpenSearchQueryExecutor queryExecutor;
     private final ImportantTraceMetadataRepository importantMetadata;
     private final Clock clock;
 
     BusinessOperationServiceImpl(
             BusinessOperationProperties properties,
             OperationProjectionRepository projection,
-            TraceSummaryRepository summaries,
-            TraceAttributeLinks links,
+            OpenSearchTraceSummaryRepository ordinarySummaries,
+            JdbcImportantTraceSummaryRepository importantSummaries,
+            OpenSearchTraceAttributeLinks ordinaryLinks,
+            JdbcImportantTraceAttributeLinks importantLinks,
             AttributeKeysCache keysCache,
             QueryTransactions transactions,
+            OpenSearchQueryExecutor queryExecutor,
             ImportantTraceMetadataRepository importantMetadata,
             Clock clock) {
         this.properties = properties;
         this.projection = projection;
-        this.summaries = summaries;
-        this.links = links;
+        this.ordinarySummaries = ordinarySummaries;
+        this.importantSummaries = importantSummaries;
+        this.ordinaryLinks = ordinaryLinks;
+        this.importantLinks = importantLinks;
         this.keysCache = keysCache;
         this.transactions = transactions;
+        this.queryExecutor = queryExecutor;
         this.importantMetadata = importantMetadata;
         this.clock = clock;
     }
@@ -85,39 +99,53 @@ class BusinessOperationServiceImpl implements BusinessOperationService {
                     ru.aasmc.tracing.collector.domain.ViolationCode.KEY_NOT_IN_DEFINITION,
                     start.key() + " is not a key of " + definition);
         }
-        return transactions.read(() -> {
-            Instant dataAsOf = dataAsOf(definition);
-            return projection
-                    .findByCorrelation(definition, start)
-                    .map(operation -> view(operation, found, dataAsOf))
-                    .orElseGet(() -> empty(definition, dataAsOf));
-        });
+        try (OpenSearchReadSession session = queryExecutor.open("tc-attribute-read-v1", "tc-span-read-v1")) {
+            return transactions.read(() -> {
+                Instant dataAsOf = dataAsOf(definition);
+                return projection
+                        .findByCorrelation(definition, start)
+                        .map(operation -> view(operation, found, dataAsOf, session))
+                        .orElseGet(() -> empty(definition, dataAsOf));
+            });
+        }
     }
 
     @Override
     public List<BusinessOperationView> operationsOf(TraceId traceId) {
         Objects.requireNonNull(traceId, "traceId");
-        return transactions.read(() -> properties.operationDefinitions().stream()
-                .sorted(Comparator.comparing(BusinessOperationDefinition::name))
-                .flatMap(definition -> projection.findByTrace(traceId).stream()
-                        .filter(operation -> operation.definitionName().equals(definition.name()))
-                        .map(operation -> view(operation, definition, dataAsOf(definition.name()))))
-                .filter(view -> !view.traces().isEmpty())
-                .toList());
+        try (OpenSearchReadSession session = queryExecutor.open("tc-attribute-read-v1", "tc-span-read-v1")) {
+            return transactions.read(() -> properties.operationDefinitions().stream()
+                    .sorted(Comparator.comparing(BusinessOperationDefinition::name))
+                    .flatMap(definition -> projection.findByTrace(traceId).stream()
+                            .filter(operation -> operation.definitionName().equals(definition.name()))
+                            .map(operation -> view(operation, definition, dataAsOf(definition.name()), session)))
+                    .filter(view -> !view.traces().isEmpty())
+                    .toList());
+        }
     }
 
     private BusinessOperationView view(
-            StoredOperation operation, BusinessOperationDefinition definition, @Nullable Instant dataAsOf) {
-        List<TraceSummary> found = summaries.summaries(operation.memberIds()).stream()
-                .sorted(Comparator.comparing(TraceSummary::start).thenComparing(TraceSummary::traceId))
+            StoredOperation operation,
+            BusinessOperationDefinition definition,
+            @Nullable Instant dataAsOf,
+            OpenSearchReadSession session) {
+        List<TraceSummary> found = new ArrayList<>();
+        Map<TraceId, ImportantTraceMetadata> important =
+                importantMetadata.unexpired(operation.memberIds(), clock.instant());
+        List<TraceId> ordinaryIds = operation.memberIds().stream()
+                .filter(traceId -> !important.containsKey(traceId))
                 .toList();
+        found.addAll(ordinarySummaries.summaries(session, ordinaryIds));
+        found.addAll(importantSummaries.summaries(important.keySet()));
+        found.sort(Comparator.comparing(TraceSummary::start).thenComparing(TraceSummary::traceId));
         if (found.isEmpty()) {
             return empty(definition.name(), dataAsOf);
         }
         Map<TraceId, TraceSummary> byId =
                 found.stream().collect(Collectors.toMap(TraceSummary::traceId, Function.identity()));
-        Map<TraceId, ImportantTraceMetadata> important = importantMetadata.unexpired(byId.keySet(), clock.instant());
-        List<Correlation> correlations = links.valuesOf(byId.keySet(), definition.keys());
+        List<Correlation> correlations =
+                new ArrayList<>(ordinaryLinks.valuesOf(session, ordinaryIds, definition.keys()));
+        correlations.addAll(importantLinks.valuesOf(important.keySet(), definition.keys()));
         List<BusinessOperationView.OperationTraceView> traces = found.stream()
                 .map(summary -> new BusinessOperationView.OperationTraceView(
                         summaryView(summary, important.get(summary.traceId())),

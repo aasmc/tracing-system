@@ -6,6 +6,7 @@ import static ru.aasmc.tracing.collector.testmodel.domain.SpanBuilder.aSpan;
 
 import io.micrometer.core.instrument.MeterRegistry;
 import java.sql.Connection;
+import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -20,15 +21,15 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.opensearch.client.opensearch.OpenSearchClient;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
+import ru.aasmc.tracing.collector.opensearch.query.OpenSearchTraceReader;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceCopy;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceWriter;
-import ru.aasmc.tracing.collector.persistence.JdbcImportantTraceWriter;
 import ru.aasmc.tracing.collector.persistence.JdbcOperationWorkRequestRepository;
-import ru.aasmc.tracing.collector.persistence.JdbcSpanBatchWriter;
 import ru.aasmc.tracing.collector.persistence.OperationProjectionRepository;
 import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.ProjectionCheckpoint;
@@ -58,6 +59,9 @@ class OperationProjectorIT {
     private final SpanBatchWriter spans;
     private final PartitionRepository partitions;
     private final ImportantTraceWriter importantWriter;
+    private final OpenSearchOrdinaryFixture ordinary;
+    private final OpenSearchClient openSearch;
+    private final OpenSearchTraceReader ordinaryReader;
     private final NamedParameterJdbcTemplate jdbc;
     private final DataSource dataSource;
     private final MeterRegistry metrics;
@@ -72,6 +76,9 @@ class OperationProjectorIT {
             SpanBatchWriter spans,
             PartitionRepository partitions,
             ImportantTraceWriter importantWriter,
+            OpenSearchOrdinaryFixture ordinary,
+            OpenSearchClient openSearch,
+            OpenSearchTraceReader ordinaryReader,
             NamedParameterJdbcTemplate jdbc,
             DataSource dataSource,
             MeterRegistry metrics,
@@ -82,6 +89,9 @@ class OperationProjectorIT {
         this.spans = spans;
         this.partitions = partitions;
         this.importantWriter = importantWriter;
+        this.ordinary = ordinary;
+        this.openSearch = openSearch;
+        this.ordinaryReader = ordinaryReader;
         this.jdbc = jdbc;
         this.dataSource = dataSource;
         this.metrics = metrics;
@@ -277,46 +287,42 @@ class OperationProjectorIT {
     }
 
     @Test
-    @DisplayName("ранний received_at, закоммиченный после другого trace, остаётся pending и проецируется")
-    void earlyWriterCommittedAfterCheckpointIsProcessed() throws Exception {
+    @DisplayName("ранний received_at, опубликованный после другого trace, остаётся pending и проецируется")
+    void earlyWriterCommittedAfterCheckpointIsProcessed() {
         TraceId early = TestTraces.traceId();
         seeded.add(early);
         TestRoles.asIngester();
-        try (Connection connection = dataSource.getConnection()) {
-            TestRoles.asQuery();
-            connection.setAutoCommit(false);
-            NamedParameterJdbcTemplate connectionJdbc = connectionJdbc(connection);
-            JdbcSpanBatchWriter writer =
-                    new JdbcSpanBatchWriter(connectionJdbc, new JdbcOperationWorkRequestRepository(connectionJdbc));
-            writer.write(IngestBatchBuilder.aBatch()
-                    .receivedAt(DAY.plus(Duration.ofMinutes(5)))
-                    .searchableKeys(IdpScenario.SESSION_KEY)
-                    .span(
-                            aSpan().traceId(early)
-                                    .spanId(TestTraces.spanId().toHex())
-                                    .start(DAY)
-                                    .attributes(attributes()
-                                            .put(IdpScenario.SESSION_KEY, "early-commit")
-                                            .build())
-                                    .build(),
-                            "early-projection-test")
-                    .build());
+        jdbc.update("""
+                INSERT INTO tc.operation_work_request
+                    (trace_id, request_version, processed_version, last_requested_at)
+                VALUES (:traceId, 1, NULL, :receivedAt)
+                """, Map.of("traceId", early.toUuid(), "receivedAt", Timestamp.from(DAY)));
+        seed(Map.of(IdpScenario.SESSION_KEY, "later-commit"), DAY.plusSeconds(30));
+        assertThat(projector.runOnce()).isGreaterThanOrEqualTo(1);
+        assertThat(repository.findByCorrelation(
+                        "projection.idp.login", new KeyValue(IdpScenario.SESSION_KEY, "early-commit")))
+                .isEmpty();
 
-            seed(Map.of(IdpScenario.SESSION_KEY, "later-commit"), DAY.plusSeconds(30));
-            assertThat(projector.runOnce()).isGreaterThanOrEqualTo(1);
-            assertThat(repository.findByCorrelation(
-                            "projection.idp.login", new KeyValue(IdpScenario.SESSION_KEY, "early-commit")))
-                    .isEmpty();
-            connection.commit();
+        spans.write(IngestBatchBuilder.aBatch()
+                .receivedAt(DAY.plus(Duration.ofMinutes(5)))
+                .searchableKeys(IdpScenario.SESSION_KEY)
+                .span(
+                        aSpan().traceId(early)
+                                .spanId(TestTraces.spanId().toHex())
+                                .start(DAY)
+                                .attributes(attributes()
+                                        .put(IdpScenario.SESSION_KEY, "early-commit")
+                                        .build())
+                                .build(),
+                        "early-projection-test")
+                .build());
+        TestRoles.asQuery();
 
-            assertThat(projector.runOnce()).isGreaterThanOrEqualTo(1);
-            assertThat(repository.findByCorrelation(
-                            "projection.idp.login", new KeyValue(IdpScenario.SESSION_KEY, "early-commit")))
-                    .hasValueSatisfying(
-                            operation -> assertThat(operation.memberIds()).containsExactly(early));
-        } finally {
-            TestRoles.asQuery();
-        }
+        assertThat(projector.runOnce()).isGreaterThanOrEqualTo(1);
+        assertThat(repository.findByCorrelation(
+                        "projection.idp.login", new KeyValue(IdpScenario.SESSION_KEY, "early-commit")))
+                .hasValueSatisfying(
+                        operation -> assertThat(operation.memberIds()).containsExactly(early));
     }
 
     @Test
@@ -365,8 +371,8 @@ class OperationProjectorIT {
             TestRoles.asQuery();
             connection.setAutoCommit(false);
             NamedParameterJdbcTemplate connectionJdbc = connectionJdbc(connection);
-            JdbcImportantTraceWriter writer = new JdbcImportantTraceWriter(
-                    connectionJdbc, new JdbcOperationWorkRequestRepository(connectionJdbc));
+            OpenSearchImportantFixtureWriter writer = new OpenSearchImportantFixtureWriter(
+                    connectionJdbc, new JdbcOperationWorkRequestRepository(connectionJdbc), ordinaryReader, openSearch);
             copyImportant(writer, traceId);
 
             CompletableFuture<Integer> cleanup = CompletableFuture.supplyAsync(() -> {
@@ -470,8 +476,7 @@ class OperationProjectorIT {
 
     private void dropOrdinary(TraceId traceId) {
         TestRoles.clear();
-        jdbc.update("DELETE FROM tc.trace_attribute WHERE trace_id = :id", Map.of("id", traceId.toUuid()));
-        jdbc.update("DELETE FROM tc.span WHERE trace_id = :id", Map.of("id", traceId.toUuid()));
+        ordinary.delete(traceId);
         TestRoles.asQuery();
     }
 
@@ -485,8 +490,6 @@ class OperationProjectorIT {
         if (!seeded.isEmpty()) {
             List<UUID> ids = seeded.stream().map(TraceId::toUuid).toList();
             jdbc.update("DELETE FROM tc.important_trace WHERE trace_id IN (:ids)", Map.of("ids", ids));
-            jdbc.update("DELETE FROM tc.trace_attribute WHERE trace_id IN (:ids)", Map.of("ids", ids));
-            jdbc.update("DELETE FROM tc.span WHERE trace_id IN (:ids)", Map.of("ids", ids));
             importantWriter.deleteOrphanedResources(100);
             seeded.clear();
         }

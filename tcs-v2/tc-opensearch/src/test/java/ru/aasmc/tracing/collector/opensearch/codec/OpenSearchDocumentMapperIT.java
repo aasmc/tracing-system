@@ -47,6 +47,8 @@ class OpenSearchDocumentMapperIT {
         ResourceDocument resourceDocument = mapper.resource(resource);
 
         assertThat(normalize(span.toRow())).isEqualTo(normalize(row));
+        assertThat(SpanDocument.fromJson(span.toJson())).isEqualTo(span);
+        assertThat(ResourceDocument.fromJson(resourceDocument.toJson())).isEqualTo(resourceDocument);
         assertThat(attributeDocument.toRow()).isEqualTo(attribute);
         assertThat(normalize(resourceDocument.toRow())).isEqualTo(normalize(resource));
         assertThat(span.schemaVersion()).isEqualTo(1);

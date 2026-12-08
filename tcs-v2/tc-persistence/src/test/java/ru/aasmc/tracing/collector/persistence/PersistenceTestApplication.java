@@ -5,6 +5,7 @@ import com.zaxxer.hikari.HikariDataSource;
 import javax.sql.DataSource;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import ru.aasmc.tracing.testinfra.RoleSwitchingDataSource;
 import ru.aasmc.tracing.testinfra.TcContainers;
 
@@ -16,6 +17,21 @@ import ru.aasmc.tracing.testinfra.TcContainers;
  */
 @SpringBootApplication
 public class PersistenceTestApplication {
+
+    @Bean
+    JdbcTraceReader ordinaryTraceReader(NamedParameterJdbcTemplate jdbc) {
+        return new JdbcTraceReader(jdbc);
+    }
+
+    @Bean
+    JdbcTraceSummaryRepository ordinaryTraceSummaryRepository(NamedParameterJdbcTemplate jdbc) {
+        return new JdbcTraceSummaryRepository(jdbc);
+    }
+
+    @Bean
+    JdbcTraceAttributeLinks ordinaryTraceAttributeLinks(NamedParameterJdbcTemplate jdbc) {
+        return new JdbcTraceAttributeLinks(jdbc);
+    }
 
     @Bean(destroyMethod = "")
     DataSource dataSource() {

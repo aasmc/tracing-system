@@ -2,22 +2,31 @@ package ru.aasmc.tracing.collector.query;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.time.Clock;
 import javax.sql.DataSource;
+import org.opensearch.client.opensearch.OpenSearchClient;
+import org.opensearch.client.transport.OpenSearchTransport;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.core.Ordered;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.web.filter.OncePerRequestFilter;
-import ru.aasmc.tracing.collector.persistence.JdbcImportantTraceWriter;
+import ru.aasmc.tracing.collector.opensearch.query.OpenSearchTraceReader;
+import ru.aasmc.tracing.collector.opensearch.schema.OpenSearchIndexRepository;
+import ru.aasmc.tracing.collector.opensearch.schema.OpenSearchSchemaProvisioner;
 import ru.aasmc.tracing.collector.persistence.JdbcPartitionRepository;
-import ru.aasmc.tracing.collector.persistence.JdbcSpanBatchWriter;
+import ru.aasmc.tracing.collector.persistence.OperationWorkRequestRepository;
 import ru.aasmc.tracing.testinfra.RoleSwitchingDataSource;
 import ru.aasmc.tracing.testinfra.TcContainers;
 import ru.aasmc.tracing.testinfra.TestRoles;
@@ -29,8 +38,52 @@ import ru.aasmc.tracing.testinfra.TestRoles;
  * адаптеры нужны только фикстурам, поэтому регистрируются здесь, а не в боевой конфигурации.
  */
 @TestConfiguration(proxyBeanMethods = false)
-@Import({JdbcSpanBatchWriter.class, JdbcPartitionRepository.class, JdbcImportantTraceWriter.class})
+@Import(JdbcPartitionRepository.class)
 class QueryApiTestDataSourceConfiguration {
+
+    @Bean
+    @Primary
+    @ConditionalOnProperty("tc.test.opensearch-timeout")
+    OpenSearchClient timeoutOpenSearchClient(OpenSearchTransport transport) {
+        return new TimeoutOpenSearchClient(transport);
+    }
+
+    @Bean
+    @Primary
+    @ConditionalOnProperty("tc.test.mutating-client")
+    OpenSearchClient mutatingOpenSearchClient(OpenSearchTransport transport) {
+        return new MutatingOpenSearchClient(transport);
+    }
+
+    @Bean
+    OpenSearchQueryFixtureWriter spanBatchWriter(
+            OpenSearchClient client, OperationWorkRequestRepository workRequests, MeterRegistry registry, Clock clock) {
+        return new OpenSearchQueryFixtureWriter(client, workRequests, registry, clock);
+    }
+
+    @Bean
+    OpenSearchImportantFixtureWriter importantTraceWriter(
+            NamedParameterJdbcTemplate jdbc,
+            OperationWorkRequestRepository workRequests,
+            OpenSearchTraceReader reader,
+            OpenSearchClient client) {
+        return new OpenSearchImportantFixtureWriter(jdbc, workRequests, reader, client);
+    }
+
+    @Bean
+    OpenSearchOrdinaryFixture openSearchOrdinaryFixture(OpenSearchClient client) {
+        return new OpenSearchOrdinaryFixture(client);
+    }
+
+    @Bean
+    OpenSearchIndexRepository openSearchIndexRepository(OpenSearchClient client) {
+        return new OpenSearchIndexRepository(client, "tc");
+    }
+
+    @Bean
+    OpenSearchSchemaProvisioner openSearchSchemaProvisioner(OpenSearchClient client, Clock clock) {
+        return new OpenSearchSchemaProvisioner(client, "tc", clock);
+    }
 
     /**
      * Уступает дорогу боевой маршрутизации {@code QueryFallbackDataSourceConfiguration}, когда тест задаёт

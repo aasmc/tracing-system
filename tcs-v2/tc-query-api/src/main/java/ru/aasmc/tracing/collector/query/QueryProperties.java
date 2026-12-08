@@ -20,6 +20,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param attributeKeysCacheTtl как долго кэшируется список ключей атрибутов
  * @param fallbackHealthCacheTtl как долго кэшируется результат проверки здоровья реплики, прежде чем чтения
  *     пойдут на primary
+ * @param queryPermits число одновременных коротких OpenSearch read sessions; по умолчанию 4
+ * @param aggregationPageSize размер одной composite-страницы criterion stream; по умолчанию 1000
  */
 @ConfigurationProperties("tcs.query")
 public record QueryProperties(
@@ -31,9 +33,17 @@ public record QueryProperties(
         int maxPageSize,
         Duration clockSkewAllowance,
         Duration attributeKeysCacheTtl,
-        Duration fallbackHealthCacheTtl) {
+        Duration fallbackHealthCacheTtl,
+        Integer queryPermits,
+        Integer aggregationPageSize) {
 
     public QueryProperties {
+        if (queryPermits == null) {
+            queryPermits = 4;
+        }
+        if (aggregationPageSize == null) {
+            aggregationPageSize = 1_000;
+        }
         requirePositive(statementTimeout, "statementTimeout");
         requireMillisecondResolution(statementTimeout, "statementTimeout");
         requirePositive(clockSkewAllowance, "clockSkewAllowance");
@@ -48,6 +58,9 @@ public record QueryProperties(
         if (defaultPageSize > maxPageSize) {
             throw new IllegalArgumentException(
                     "default page size " + defaultPageSize + " exceeds max page size " + maxPageSize);
+        }
+        if (queryPermits < 1 || aggregationPageSize < 1) {
+            throw new IllegalArgumentException("query permits and aggregation page size must be positive");
         }
         // выборки читают на одну строку больше лимита, поэтому наибольший int переполнил бы limit + 1
         if (maxSpansPerTrace == Integer.MAX_VALUE || maxPageSize == Integer.MAX_VALUE) {

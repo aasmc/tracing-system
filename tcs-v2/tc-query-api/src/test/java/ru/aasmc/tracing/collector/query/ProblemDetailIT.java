@@ -2,9 +2,6 @@ package ru.aasmc.tracing.collector.query;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.sql.Connection;
-import java.sql.Statement;
-import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.resttestclient.TestRestTemplate;
@@ -24,13 +21,14 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * Каталог ошибок API: каждый код доходит до HTTP со статусом, типом {@code application/problem+json},
- * свойством {@code code}, заголовком и описанием. Таймаут запроса вызывается настоящей блокировкой таблиц —
- * поиск честно упирается в {@code statement-timeout} базы, без подмен сервисов.
+ * свойством {@code code}, заголовком и описанием. Таймаут OpenSearch преобразуется в тот же ProblemDetail без
+ * частичных документов.
  */
 @QueryApiIT(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
             "tcs.query.statement-timeout=500ms",
+            "tc.test.opensearch-timeout=true",
             "tcs.business-operations.definitions[0].name=idp.login",
             "tcs.business-operations.definitions[0].keys[0]=" + IdpScenario.SESSION_KEY,
             "tcs.business-operations.definitions[0].keys[1]=" + IdpScenario.CODE_KEY
@@ -41,13 +39,11 @@ class ProblemDetailIT {
     private final TestRestTemplate rest;
     private final TestJwtIssuer issuer;
     private final ObjectMapper mapper;
-    private final DataSource dataSource;
 
-    ProblemDetailIT(TestRestTemplate rest, TestJwtIssuer issuer, ObjectMapper mapper, DataSource dataSource) {
+    ProblemDetailIT(TestRestTemplate rest, TestJwtIssuer issuer, ObjectMapper mapper) {
         this.rest = rest;
         this.issuer = issuer;
         this.mapper = mapper;
-        this.dataSource = dataSource;
     }
 
     @Test
@@ -85,23 +81,17 @@ class ProblemDetailIT {
     }
 
     @Test
-    @DisplayName("заблокированный дольше таймаута оператора поиск отвечает 503 QUERY_TIMEOUT")
-    void given_lockedTables_when_searched_then_queryTimeout() throws Exception {
+    @DisplayName("OpenSearch timed_out возвращает 503 QUERY_TIMEOUT")
+    void given_openSearchTimeout_when_searched_then_queryTimeout() {
         TestRoles.clear();
-        try (Connection blocker = dataSource.getConnection();
-                Statement statement = blocker.createStatement()) {
-            TestRoles.asQuery();
-            blocker.setAutoCommit(false);
-            statement.execute("LOCK TABLE tc.span IN ACCESS EXCLUSIVE MODE");
-            statement.execute("LOCK TABLE tc.trace_attribute IN ACCESS EXCLUSIVE MODE");
-            try {
-                assertProblem(
-                        get("/api/v2/traces?attr.tcs.test.search-key=" + TestIds.name("v")),
-                        HttpStatus.SERVICE_UNAVAILABLE,
-                        "QUERY_TIMEOUT");
-            } finally {
-                blocker.rollback();
-            }
+        TimeoutOpenSearchClient.timeoutSearches();
+        try {
+            assertProblem(
+                    get("/api/v2/traces?attr.tcs.test.search-key=" + TestIds.name("v")),
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "QUERY_TIMEOUT");
+        } finally {
+            TimeoutOpenSearchClient.reset();
         }
     }
 

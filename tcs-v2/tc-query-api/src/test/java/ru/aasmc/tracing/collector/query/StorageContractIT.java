@@ -7,8 +7,6 @@ import static ru.aasmc.tracing.collector.testmodel.domain.SpanBuilder.aSpan;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.sql.Connection;
-import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -20,12 +18,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.opensearch.client.opensearch.OpenSearchClient;
+import org.opensearch.client.opensearch._types.Conflicts;
+import org.opensearch.client.opensearch._types.FieldValue;
+import org.opensearch.client.opensearch._types.Refresh;
 import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -52,6 +53,7 @@ import ru.aasmc.tracing.collector.domain.operation.WalkStart;
 import ru.aasmc.tracing.collector.domain.trace.Span;
 import ru.aasmc.tracing.collector.domain.trace.SpanKind;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
+import ru.aasmc.tracing.collector.opensearch.codec.DocumentIds;
 import ru.aasmc.tracing.collector.persistence.AnalyticsWidgetRepository;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceCopy;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceWriter;
@@ -76,6 +78,7 @@ import tools.jackson.databind.node.ObjectNode;
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
             "tcs.query.statement-timeout=500ms",
+            "tc.test.opensearch-timeout=true",
             "tcs.business-operations.definitions[0].name=contract.login",
             "tcs.business-operations.definitions[0].description=Golden merged login",
             "tcs.business-operations.definitions[0].keys[0]=contract.session",
@@ -101,6 +104,7 @@ class StorageContractIT {
 
     private final TestRestTemplate rest;
     private final TestJwtIssuer issuer;
+    private final OpenSearchClient openSearch;
     private final ObjectMapper mapper;
     private final SpanBatchWriter writer;
     private final ImportantTraceWriter importantWriter;
@@ -112,7 +116,6 @@ class StorageContractIT {
     private final AnalyticsWidgetRepository widgets;
     private final MutableClock clock;
     private final NamedParameterJdbcTemplate jdbc;
-    private final DataSource dataSource;
     private final JsonNode dataset;
     private final JsonNode expected;
     private final Instant day;
@@ -124,6 +127,7 @@ class StorageContractIT {
     StorageContractIT(
             TestRestTemplate rest,
             TestJwtIssuer issuer,
+            OpenSearchClient openSearch,
             ObjectMapper mapper,
             SpanBatchWriter writer,
             ImportantTraceWriter importantWriter,
@@ -134,10 +138,10 @@ class StorageContractIT {
             PlatformTransactionManager transactionManager,
             AnalyticsWidgetRepository widgets,
             MutableClock clock,
-            NamedParameterJdbcTemplate jdbc,
-            DataSource dataSource) {
+            NamedParameterJdbcTemplate jdbc) {
         this.rest = rest;
         this.issuer = issuer;
+        this.openSearch = openSearch;
         this.mapper = mapper;
         this.writer = writer;
         this.importantWriter = importantWriter;
@@ -150,7 +154,6 @@ class StorageContractIT {
         this.widgets = widgets;
         this.clock = clock;
         this.jdbc = jdbc;
-        this.dataSource = dataSource;
         dataset = resource(mapper, "golden-dataset.json");
         expected = resource(mapper, "expected/rest.json");
         day = instant("day");
@@ -453,24 +456,18 @@ class StorageContractIT {
     }
 
     @Test
-    @DisplayName("заблокированное хранилище возвращает точный ответ таймаута без частичных данных")
-    void given_lockedTables_when_searched_then_queryTimeoutProblem() throws Exception {
+    @DisplayName("OpenSearch timed_out возвращает точный ответ таймаута без частичных данных")
+    void given_openSearchTimeout_when_searched_then_queryTimeoutProblem() {
         TestRoles.clear();
-        try (Connection blocker = dataSource.getConnection();
-                Statement statement = blocker.createStatement()) {
-            TestRoles.asQuery();
-            blocker.setAutoCommit(false);
-            statement.execute("LOCK TABLE tc.span IN ACCESS EXCLUSIVE MODE");
-            statement.execute("LOCK TABLE tc.trace_attribute IN ACCESS EXCLUSIVE MODE");
-            try {
-                assertResponse(
-                        "queryTimeout",
-                        exchange("/api/v2/traces?attr.contract.page=visible", HttpMethod.GET, issuer.reader(), null),
-                        HttpStatus.SERVICE_UNAVAILABLE,
-                        Map.of());
-            } finally {
-                blocker.rollback();
-            }
+        TimeoutOpenSearchClient.timeoutSearches();
+        try {
+            assertResponse(
+                    "queryTimeout",
+                    exchange("/api/v2/traces?attr.contract.page=visible", HttpMethod.GET, issuer.reader(), null),
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    Map.of());
+        } finally {
+            TimeoutOpenSearchClient.reset();
         }
     }
 
@@ -747,8 +744,22 @@ class StorageContractIT {
                         TraceId.parse(span(item.asString()).get("traceId").asString())
                                 .toUuid()));
         TestRoles.clear();
-        jdbc.update("DELETE FROM tc.trace_attribute WHERE trace_id IN (:ids)", Map.of("ids", ids));
-        jdbc.update("DELETE FROM tc.span WHERE trace_id IN (:ids)", Map.of("ids", ids));
+        try {
+            var response = openSearch.deleteByQuery(delete -> delete.index("tc-span-read-v1", "tc-attribute-read-v1")
+                    .query(query -> query.terms(terms -> terms.field("trace_id")
+                            .terms(values -> values.value(ids.stream()
+                                    .map(TraceId::fromUuid)
+                                    .map(TraceId::toHex)
+                                    .map(FieldValue::of)
+                                    .toList()))))
+                    .conflicts(Conflicts.Abort)
+                    .refresh(Refresh.True));
+            if (!response.failures().isEmpty()) {
+                throw new IllegalStateException("OpenSearch fixture delete failed");
+            }
+        } catch (IOException exception) {
+            throw new IllegalStateException("OpenSearch fixture delete failed", exception);
+        }
         TestRoles.asQuery();
     }
 
@@ -767,18 +778,55 @@ class StorageContractIT {
     }
 
     private long count(String table, List<UUID> ids) {
+        if (table.equals("tc.span") || table.equals("tc.trace_attribute")) {
+            String family = table.equals("tc.span") ? "span" : "attribute";
+            return openSearchCount(family, ids.stream().map(TraceId::fromUuid).toList());
+        }
         String condition = ids.isEmpty() ? "" : " WHERE trace_id IN (:ids)";
         Map<String, ?> parameters = ids.isEmpty() ? Map.of() : Map.of("ids", ids);
         Long count = jdbc.queryForObject("SELECT count(*) FROM " + table + condition, parameters, Long.class);
         return Objects.requireNonNull(count, "count returned no row");
     }
 
+    private long openSearchCount(String family, List<TraceId> traceIds) {
+        try {
+            var response = openSearch.search(
+                    search -> search.index("tc-" + family + "-read-v1")
+                            .size(0)
+                            .trackTotalHits(total -> total.enabled(true))
+                            .query(query -> {
+                                if (traceIds.isEmpty()) {
+                                    return query.matchAll(all -> all);
+                                }
+                                return query.terms(terms -> terms.field("trace_id")
+                                        .terms(values -> values.value(traceIds.stream()
+                                                .map(TraceId::toHex)
+                                                .map(FieldValue::of)
+                                                .toList())));
+                            }),
+                    JsonNode.class);
+            return response.hits().total().value();
+        } catch (IOException exception) {
+            throw new IllegalStateException("OpenSearch fixture count failed", exception);
+        }
+    }
+
     private long countResources(List<Long> hashes) {
-        Long count = jdbc.queryForObject(
-                "SELECT count(*) FROM tc.resource WHERE resource_hash IN (:hashes)",
-                Map.of("hashes", hashes),
-                Long.class);
-        return Objects.requireNonNull(count, "resource count returned no row");
+        try {
+            var response = openSearch.search(
+                    search -> search.index("tc-resource-read-v1")
+                            .size(0)
+                            .trackTotalHits(total -> total.enabled(true))
+                            .query(query -> query.terms(terms -> terms.field("resource_hash")
+                                    .terms(values -> values.value(hashes.stream()
+                                            .map(DocumentIds::resourceHash)
+                                            .map(FieldValue::of)
+                                            .toList())))),
+                    JsonNode.class);
+            return response.hits().total().value();
+        } catch (IOException exception) {
+            throw new IllegalStateException("OpenSearch resource count failed", exception);
+        }
     }
 
     private static List<Long> initialResourceHashes() {
@@ -944,8 +992,6 @@ class StorageContractIT {
         jdbc.update(
                 "DELETE FROM tc.operation_work_request WHERE trace_id = :traceId", Map.of("traceId", FOREIGN_TRACE));
         jdbc.update("DELETE FROM tc.important_trace WHERE trace_id IN (:ids)", Map.of("ids", ids));
-        jdbc.update("DELETE FROM tc.trace_attribute WHERE trace_id IN (:ids)", Map.of("ids", ids));
-        jdbc.update("DELETE FROM tc.span WHERE trace_id IN (:ids)", Map.of("ids", ids));
         jdbc.update("DELETE FROM tc.analytics_widget WHERE id IN (:ids)", Map.of("ids", widgetIds()));
         jdbc.update("DELETE FROM tc.analytics_widget WHERE id = :id", Map.of("id", FOREIGN_WIDGET));
         jdbc.update("DELETE FROM tc.analytics_widget WHERE name LIKE 'contract-settings-%'", Map.of());

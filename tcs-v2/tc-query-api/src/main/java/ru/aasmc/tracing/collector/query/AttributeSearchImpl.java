@@ -15,40 +15,42 @@ import org.springframework.stereotype.Service;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 import ru.aasmc.tracing.collector.domain.trace.TraceSummary;
-import ru.aasmc.tracing.collector.persistence.AttributeSearchRepository;
-import ru.aasmc.tracing.collector.persistence.TraceSummaryRepository;
+import ru.aasmc.tracing.collector.opensearch.query.OpenSearchAttributeSearchRepository;
+import ru.aasmc.tracing.collector.opensearch.query.OpenSearchQueryExecutor;
+import ru.aasmc.tracing.collector.opensearch.query.OpenSearchReadSession;
+import ru.aasmc.tracing.collector.opensearch.query.OpenSearchTraceSummaryRepository;
 
 /**
- * Реализация {@link AttributeSearch}: разбор критериев с обрезанием по окну хранения и предупреждениями, поиск
- * страницами через {@link AttributeSearchRepository} (запрашивается на одну строку больше страницы, чтобы
- * узнать о следующей) и сводки страницы одним группирующим запросом.
+ * Реализация {@link AttributeSearch}: разбор критериев с обрезанием по окну хранения и предупреждениями, bounded
+ * k-way поиск через {@link OpenSearchAttributeSearchRepository} и точные сводки страницы. Поиск и streaming summaries
+ * выполняются в одной короткой PIT; наружу по-прежнему выходит только публичный trace ID cursor.
  */
 @Service
 class AttributeSearchImpl implements AttributeSearch {
 
-    private final AttributeSearchRepository searchRepository;
-    private final TraceSummaryRepository summaryRepository;
+    private final OpenSearchAttributeSearchRepository searchRepository;
+    private final OpenSearchTraceSummaryRepository summaryRepository;
     private final AttributeKeysCache keysCache;
     private final QueryProperties properties;
     private final RetentionSettings retention;
     private final Clock clock;
-    private final QueryTransactions transactions;
+    private final OpenSearchQueryExecutor queryExecutor;
 
     AttributeSearchImpl(
-            AttributeSearchRepository searchRepository,
-            TraceSummaryRepository summaryRepository,
+            OpenSearchAttributeSearchRepository searchRepository,
+            OpenSearchTraceSummaryRepository summaryRepository,
             AttributeKeysCache keysCache,
             QueryProperties properties,
             RetentionSettings retention,
             Clock clock,
-            QueryTransactions transactions) {
+            OpenSearchQueryExecutor queryExecutor) {
         this.searchRepository = searchRepository;
         this.summaryRepository = summaryRepository;
         this.keysCache = keysCache;
         this.properties = properties;
         this.retention = retention;
         this.clock = clock;
-        this.transactions = transactions;
+        this.queryExecutor = queryExecutor;
     }
 
     @Override
@@ -105,20 +107,13 @@ class AttributeSearchImpl implements AttributeSearch {
         Instant receivedFrom = criteria.from().minus(properties.clockSkewAllowance());
         // запрашивается на одну строку больше страницы, чтобы отличить последнюю страницу от промежуточной
         int fetchLimit = criteria.limit() + 1;
-        return transactions.read(() -> {
-            List<TraceId> matches = criteria.cursor() == null
-                    ? searchRepository.matchingTraces(
-                            criteria.criteria(), receivedFrom, criteria.from(), criteria.to(), fetchLimit)
-                    : searchRepository.matchingTraces(
-                            criteria.criteria(),
-                            receivedFrom,
-                            criteria.from(),
-                            criteria.to(),
-                            criteria.cursor().traceId(),
-                            fetchLimit);
+        try (OpenSearchReadSession session = queryExecutor.open("tc-attribute-read-v1", "tc-span-read-v1")) {
+            TraceId after = criteria.cursor() == null ? null : criteria.cursor().traceId();
+            List<TraceId> matches = searchRepository.matchingTraces(
+                    session, criteria.criteria(), receivedFrom, criteria.from(), criteria.to(), after, fetchLimit);
             boolean hasNext = matches.size() > criteria.limit();
             List<TraceId> page = hasNext ? matches.subList(0, criteria.limit()) : matches;
-            Map<TraceId, TraceSummary> summaries = summaryRepository.summaries(page).stream()
+            Map<TraceId, TraceSummary> summaries = summaryRepository.summaries(session, page).stream()
                     .collect(Collectors.toMap(TraceSummary::traceId, Function.identity()));
             // трейс, чьи спаны успели истечь между поиском и чтением сводок, пропускается
             List<TraceSummaryView> traces = page.stream()
@@ -128,7 +123,7 @@ class AttributeSearchImpl implements AttributeSearch {
                     .toList();
             String nextCursor = hasNext ? new Cursor(page.getLast()).encode() : null;
             return new TraceSearchPage(traces, nextCursor);
-        });
+        }
     }
 
     @Override

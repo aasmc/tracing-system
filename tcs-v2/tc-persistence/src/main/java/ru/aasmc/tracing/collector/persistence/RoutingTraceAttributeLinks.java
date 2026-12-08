@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Repository;
 import ru.aasmc.tracing.collector.domain.operation.Correlation;
@@ -20,13 +21,13 @@ import ru.aasmc.tracing.collector.domain.trace.TraceId;
 @Repository
 public class RoutingTraceAttributeLinks implements TraceAttributeLinks {
 
-    private final JdbcTraceAttributeLinks ordinary;
+    private final TraceAttributeLinks ordinary;
     private final JdbcImportantTraceAttributeLinks important;
     private final ImportantTraceMetadataRepository registry;
     private final Clock clock;
 
     public RoutingTraceAttributeLinks(
-            JdbcTraceAttributeLinks ordinary,
+            @Qualifier("ordinaryTraceAttributeLinks") TraceAttributeLinks ordinary,
             JdbcImportantTraceAttributeLinks important,
             ImportantTraceMetadataRepository registry,
             Clock clock) {

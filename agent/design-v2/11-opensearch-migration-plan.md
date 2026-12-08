@@ -1,7 +1,7 @@
 # 11 — Пошаговый план первоначального внедрения OpenSearch в TCS v2
 
 **Дата:** 2026-12-07  
-**Статус:** MVP для функционального демо; Phase 2 принята, выполняется Phase 3 — чтение трейсов и поиск. Нагрузочные и production-HA проверки отложены по указанию пользователя.
+**Статус:** MVP для функционального демо; Phase 3 принята, выполняется Phase 4 — важные трейсы. Нагрузочные и production-HA проверки отложены по указанию пользователя.
 **Целевая версия:** OpenSearch 3.10.1, `opensearch-java` 3.11.0. При выборе зависимостей всегда проверяется последняя стабильная версия на текущий момент; после проверки совместимости её точный номер фиксируется в Maven/Docker. Плавающий `latest` в эксплуатационных манифестах запрещён.  
 **Топология MVP:** один экземпляр OpenSearch, `number_of_shards=1`, `number_of_replicas=0`, `wait_for_active_shards=1`. Главный критерий — корректная логика приложения и функциональное демо, а не ёмкость или отказоустойчивость кластера.
 
@@ -404,11 +404,11 @@ Advisory lock заменяется lease-документом: CAS на захв
 - Create: `tcs-v2/tc-opensearch/src/test/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchQueryExecutorIT.java`
 - Modify: `tcs-v2/tc-query-api/src/main/java/ru/aasmc/tracing/collector/query/QueryTransactions.java`
 
-- [ ] Реализовать PIT lifecycle, server/client timeout и строгую проверку ответа по ADR-OS-06.
-- [ ] Убрать обязательный JDBC из OpenSearch-контекста: query services зависят только от нового execution/read-session API.
-- [ ] Проверить закрытие PIT при успехе, ошибке и timeout; запретить partial pit/search и незавершённые shard’ы.
-- [ ] Проверить преобразование в текущие `ProblemDetail` и отсутствие изменения OpenAPI.
-- [ ] Запустить `QueryTimeoutIT`, `ProblemDetailIT` и новые OpenSearch failure tests.
+- [x] Реализовать PIT lifecycle, server/client timeout и строгую проверку ответа по ADR-OS-06.
+- [x] Убрать обязательный JDBC из OpenSearch-контекста: ordinary query services зависят от нового execution/read-session API; оставшиеся JDBC-срезы переводятся в своих фазах.
+- [x] Проверить закрытие PIT при успехе, ошибке и timeout; запретить partial pit/search и незавершённые shard’ы.
+- [x] Проверить преобразование в текущие `ProblemDetail` и отсутствие изменения OpenAPI.
+- [x] Запустить `QueryTimeoutIT`, `ProblemDetailIT` и новые OpenSearch failure tests.
 
 #### Task 3.2 — Перенести trace/span readers и summaries
 
@@ -419,11 +419,11 @@ Advisory lock заменяется lease-документом: CAS на захв
 - Create: `tcs-v2/tc-opensearch/src/test/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchTraceReaderIT.java`
 - Create: `tcs-v2/tc-opensearch/src/test/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchTraceSummaryRepositoryIT.java`
 
-- [ ] Trace by id: search по `trace_id`, `received_at >= receivedFrom`, routing, sort `(start_time,span_id)` и search_after до лимита 10 000; ресурсы читать только из бакетов найденных спанов.
-- [ ] Span by id: exact keyword query, `(start_time DESC,trace_id DESC)` tie-break и существующий limit.
-- [ ] Summary: точные агрегации по странице ID, root selection «сначала без родителя, затем start/unsigned span id», count/errors/services/end без приближений.
-- [ ] Attribute links: exact pairs и trace ID для `OperationLinker`, source filtering только нужных полей, отсутствие N+1 по страницам.
-- [ ] Прогнать общие `TraceReaderIT`, `TraceSummaryRepositoryIT`, `TraceAttributeLinksIT` и golden trace assembly на OpenSearch.
+- [x] Trace by id: search по `trace_id`, `received_at >= receivedFrom`, sort `(start_time,span_id)` и search_after до лимита 10 000; ресурсы читать только из бакетов найденных спанов. В PIT не сериализуется routing (ограничение OpenSearch 3.10), realtime GET/write/CAS routing сохраняется.
+- [x] Span by id: exact keyword query, `(start_time DESC,trace_id DESC)` tie-break и существующий limit.
+- [x] Summary: точные агрегации по странице ID, root selection «сначала без родителя, затем start/unsigned span id», count/errors/services/end без приближений.
+- [x] Attribute links: exact pairs и trace ID для `OperationLinker`, source filtering только нужных полей, отсутствие N+1 по страницам.
+- [x] Прогнать общие `TraceReaderIT`, `TraceSummaryRepositoryIT`, `TraceAttributeLinksIT` и golden trace assembly на OpenSearch.
 
 #### Task 3.3 — Перенести attribute search и autocomplete
 
@@ -435,11 +435,11 @@ Advisory lock заменяется lease-документом: CAS на захв
 - Create: `tcs-v2/tc-opensearch/src/test/java/ru/aasmc/tracing/collector/opensearch/query/IntersectingTraceIdStreamIT.java`
 - Create: `tcs-v2/tc-opensearch/src/test/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchAttributeSearchRepositoryIT.java`
 
-- [ ] Реализовать алгоритм ADR-OS-05, включая границы `[from,to)`, `receivedFrom`, повторные критерии и cursor из API.
-- [ ] Ограничить concurrency числом доступных query permits, не открывая до восьми неограниченных запросов на каждый пользовательский поиск.
-- [ ] Реализовать exact composite keys/values, prefix autocomplete и определение переполнения лимита через `limit+1`.
-- [ ] Проверить непересекающиеся потоки, истощение одного потока, страницу ровно `size`, 8 критериев, одинаковые пары, late spans и 100 страниц без дублей.
-- [ ] Прогнать общие `AttributeSearchRepositoryIT`, `AttributeKeyRepositoryIT`, `AttributeSearchIT` и storage contract.
+- [x] Реализовать алгоритм ADR-OS-05, включая границы `[from,to)`, `receivedFrom`, повторные критерии и cursor из API.
+- [x] Ограничить concurrency числом доступных query permits, не открывая до восьми неограниченных запросов на каждый пользовательский поиск.
+- [x] Реализовать exact composite keys/values, prefix autocomplete и определение переполнения лимита через `limit+1`.
+- [x] Проверить непересекающиеся потоки, истощение одного потока, страницу ровно `size`, 8 критериев, одинаковые пары, late spans и 100 страниц без дублей.
+- [x] Прогнать общие `AttributeSearchRepositoryIT`, `AttributeKeyRepositoryIT`, `AttributeSearchIT` и storage contract.
 
 ### Phase 4 — Важные трейсы
 

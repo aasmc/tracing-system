@@ -55,6 +55,7 @@ class ImportantOperationControllerIT {
     private final SpanBatchWriter writer;
     private final PartitionRepository partitions;
     private final ImportantTraceWriter importantWriter;
+    private final OpenSearchOrdinaryFixture ordinary;
     private final OperationProjector projector;
     private final ru.aasmc.tracing.collector.persistence.OperationProjectionRepository projection;
     private final MutableClock clock;
@@ -69,6 +70,7 @@ class ImportantOperationControllerIT {
             SpanBatchWriter writer,
             PartitionRepository partitions,
             ImportantTraceWriter importantWriter,
+            OpenSearchOrdinaryFixture ordinary,
             OperationProjector projector,
             ru.aasmc.tracing.collector.persistence.OperationProjectionRepository projection,
             MutableClock clock,
@@ -79,6 +81,7 @@ class ImportantOperationControllerIT {
         this.writer = writer;
         this.partitions = partitions;
         this.importantWriter = importantWriter;
+        this.ordinary = ordinary;
         this.projector = projector;
         this.projection = projection;
         this.clock = clock;
@@ -94,8 +97,6 @@ class ImportantOperationControllerIT {
             List<UUID> ids = traceIds.stream().map(TraceId::toUuid).toList();
             jdbc.update("DELETE FROM tc.operation_work_request WHERE trace_id IN (:ids)", Map.of("ids", ids));
             jdbc.update("DELETE FROM tc.important_trace WHERE trace_id IN (:ids)", Map.of("ids", ids));
-            jdbc.update("DELETE FROM tc.trace_attribute WHERE trace_id IN (:ids)", Map.of("ids", ids));
-            jdbc.update("DELETE FROM tc.span WHERE trace_id IN (:ids)", Map.of("ids", ids));
         }
         importantWriter.deleteOrphanedResources(100);
         clock.reset();
@@ -207,8 +208,7 @@ class ImportantOperationControllerIT {
 
     private void dropOrdinary(TraceId traceId) {
         TestRoles.clear();
-        jdbc.update("DELETE FROM tc.trace_attribute WHERE trace_id = :id", Map.of("id", traceId.toUuid()));
-        jdbc.update("DELETE FROM tc.span WHERE trace_id = :id", Map.of("id", traceId.toUuid()));
+        ordinary.delete(traceId);
         TestRoles.asQuery();
     }
 

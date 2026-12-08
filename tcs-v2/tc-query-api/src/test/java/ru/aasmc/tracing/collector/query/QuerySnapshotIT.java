@@ -1,6 +1,7 @@
 package ru.aasmc.tracing.collector.query;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static ru.aasmc.tracing.collector.testmodel.domain.SpanBuilder.aSpan;
 
 import java.sql.Connection;
@@ -22,11 +23,16 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.opensearch.client.opensearch.OpenSearchClient;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 import ru.aasmc.tracing.collector.domain.trace.TraceSummary;
+import ru.aasmc.tracing.collector.opensearch.query.OpenSearchQueryExecutor;
+import ru.aasmc.tracing.collector.opensearch.query.OpenSearchReadSession;
+import ru.aasmc.tracing.collector.opensearch.query.OpenSearchTraceReader;
+import ru.aasmc.tracing.collector.opensearch.schema.IndexNames;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceCopy;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceWriter;
 import ru.aasmc.tracing.collector.persistence.PartitionRepository;
@@ -47,6 +53,9 @@ class QuerySnapshotIT {
     private static final Instant EXPIRES = NOW.plus(Duration.ofDays(1));
 
     private final TraceAssembler assembler;
+    private final OpenSearchClient openSearch;
+    private final OpenSearchQueryExecutor queryExecutor;
+    private final OpenSearchTraceReader ordinaryReader;
     private final TraceSummaryRepository summaries;
     private final QueryTransactions transactions;
     private final SpanBatchWriter spans;
@@ -60,6 +69,9 @@ class QuerySnapshotIT {
 
     QuerySnapshotIT(
             TraceAssembler assembler,
+            OpenSearchClient openSearch,
+            OpenSearchQueryExecutor queryExecutor,
+            OpenSearchTraceReader ordinaryReader,
             TraceSummaryRepository summaries,
             QueryTransactions transactions,
             SpanBatchWriter spans,
@@ -69,6 +81,9 @@ class QuerySnapshotIT {
             NamedParameterJdbcTemplate jdbc,
             MutableClock clock) {
         this.assembler = assembler;
+        this.openSearch = openSearch;
+        this.queryExecutor = queryExecutor;
+        this.ordinaryReader = ordinaryReader;
         this.summaries = summaries;
         this.transactions = transactions;
         this.spans = spans;
@@ -135,26 +150,15 @@ class QuerySnapshotIT {
     }
 
     @Test
-    @DisplayName("ordinary drop и important commit после routing не создают ложный 404")
-    void ordinaryDropAndImportantCommitKeepInitialSnapshot() throws Exception {
+    @DisplayName("удаление ordinary bucket после создания PIT отклоняется без частичного view")
+    void ordinaryDropDuringReadIsRejectedWithoutPartialView() throws Exception {
         TraceId traceId = TestTraces.traceId();
         seedOrdinary(traceId);
+        String index = IndexNames.bucket("tc-span-v1-", RECEIVED).name();
 
-        try (Connection blocker = dataSource.getConnection();
-                Statement lock = blocker.createStatement()) {
-            blocker.setAutoCommit(false);
-            NamedParameterJdbcTemplate blockerJdbc = connectionJdbc(blocker);
-            commitImportantCopy(traceId, blockerJdbc);
-            dropOrdinary(traceId, blockerJdbc);
-            lock.execute("LOCK TABLE tc.span IN ACCESS EXCLUSIVE MODE");
-            Future<TraceView> reading = readTrace(traceId);
-            awaitLock("tc.span");
-            blocker.commit();
-
-            TraceView view = reading.get(5, TimeUnit.SECONDS);
-            assertThat(view.spans()).hasSize(1);
-            assertThat(view.summary().spanCount()).isEqualTo(1);
-            assertThat(view.summary().important()).isFalse();
+        try (OpenSearchReadSession session = queryExecutor.open("tc-span-read-v1")) {
+            openSearch.indices().delete(delete -> delete.index(index));
+            assertThatThrownBy(() -> ordinaryReader.spans(session, traceId, 10)).isInstanceOf(RuntimeException.class);
         } finally {
             TestRoles.clear();
         }
