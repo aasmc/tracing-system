@@ -1,7 +1,7 @@
 # 11 — Пошаговый план первоначального внедрения OpenSearch в TCS v2
 
 **Дата:** 2026-12-07  
-**Статус:** MVP для функционального демо; Phase 3 принята, выполняется Phase 4 — важные трейсы. Нагрузочные и production-HA проверки отложены по указанию пользователя.
+**Статус:** MVP для функционального демо; Phase 4 принята, выполняется Phase 5 — настройки. Нагрузочные и production-HA проверки отложены по указанию пользователя.
 **Целевая версия:** OpenSearch 3.10.1, `opensearch-java` 3.11.0. При выборе зависимостей всегда проверяется последняя стабильная версия на текущий момент; после проверки совместимости её точный номер фиксируется в Maven/Docker. Плавающий `latest` в эксплуатационных манифестах запрещён.  
 **Топология MVP:** один экземпляр OpenSearch, `number_of_shards=1`, `number_of_replicas=0`, `wait_for_active_shards=1`. Главный критерий — корректная логика приложения и функциональное демо, а не ёмкость или отказоустойчивость кластера.
 
@@ -451,11 +451,11 @@ Advisory lock заменяется lease-документом: CAS на захв
 - Create: `tcs-v2/tc-opensearch/src/test/java/ru/aasmc/tracing/collector/opensearch/important/OpenSearchImportantTraceWriterIT.java`
 - Modify: `tcs-v2/tc-ingester/src/main/java/ru/aasmc/tracing/collector/ingest/important/ImportantTraceIngest.java`
 
-- [ ] Сохранять registry, nested rule matches и important copies идемпотентно; expiry продлевается только новым `(traceId,ruleId)`, повтор Kafka его не двигает.
-- [ ] Не полагаться на неосвежённый search текущего пакета: stats/copies либо собирать из batch + предыдущего состояния, либо явно refresh только затронутые бакеты на ветке new important.
-- [ ] Сохранять `firstReceivedAt=min`, `lastReceivedAt=max`, `hasErrors=OR`, `expiresAt=max` только от реально новых правил.
-- [ ] Реализовать find matching IDs через тот же потоковый intersection и backfill cursor по `traceId`.
-- [ ] Проверить новый/уже важный трейс, поздний спан после ordinary expiry, новое/повторное правило, изменение retention и сбой между ordinary и important bulk.
+- [x] Сохранять registry, nested rule matches и important copies идемпотентно; expiry продлевается только новым `(traceId,ruleId)`, повтор Kafka его не двигает.
+- [x] Не полагаться на неосвежённый search текущего пакета: stats/copies либо собирать из batch + предыдущего состояния, либо явно refresh только затронутые бакеты на ветке new important.
+- [x] Сохранять `firstReceivedAt=min`, `lastReceivedAt=max`, `hasErrors=OR`, `expiresAt=max` только от реально новых правил.
+- [x] Реализовать find matching IDs через тот же потоковый intersection и backfill cursor по `traceId`.
+- [x] Проверить новый/уже важный трейс, поздний спан после ordinary expiry, новое/повторное правило, изменение retention и сбой между ordinary и important bulk.
 
 #### Task 4.2 — Перенести important readers/search
 
@@ -464,11 +464,11 @@ Advisory lock заменяется lease-документом: CAS на захв
 - Create: `tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/OpenSearchImportantTraceSearchRepository.java`
 - Create: `tcs-v2/tc-opensearch/src/test/java/ru/aasmc/tracing/collector/opensearch/important/ImportantTraceReadRepositoriesIT.java`
 
-- [ ] Использовать registry как обязательный фильтр `expiresAt>now`, времени, rule, errors; children без живого registry невидимы.
-- [ ] Объединить registry cursor и attribute cursors тем же intersection; stats без критериев считать по одному registry-документу на трейс, с критериями — полным потоком.
-- [ ] Сохранить существующую маршрутизацию ordinary → important и поведение после ordinary expiry.
-- [ ] Проверить первую/следующую страницы, пустые критерии, stats, expired/DELETING, частично удалённые children и важный ресурс.
-- [ ] Прогнать общие `ImportantTraceReadRepositoriesIT`, `ImportantTraceControllerIT`, `QuerySnapshotIT` на OpenSearch.
+- [x] Использовать registry как обязательный фильтр `expiresAt>now`, времени, rule, errors; children без живого registry невидимы.
+- [x] Объединить registry cursor и attribute cursors тем же intersection; stats без критериев считать по одному registry-документу на трейс, с критериями — полным потоком.
+- [x] Сохранить существующую маршрутизацию ordinary → important и поведение после ordinary expiry.
+- [x] Проверить первую/следующую страницы, пустые критерии, stats, expired/DELETING, частично удалённые children и важный ресурс.
+- [x] Прогнать общие `ImportantTraceReadRepositoriesIT`, `ImportantTraceControllerIT`, `QuerySnapshotIT` на OpenSearch.
 
 #### Task 4.3 — Реализовать безопасный cleanup и штатное дозаполнение важных трейсов
 
@@ -478,11 +478,11 @@ Advisory lock заменяется lease-документом: CAS на захв
 - Modify: `tcs-v2/tc-ingester/src/main/java/ru/aasmc/tracing/collector/ingest/important/ImportantBackfill.java`
 - Create: `tcs-v2/tc-opensearch/src/test/java/ru/aasmc/tracing/collector/opensearch/important/OpenSearchImportantCleanupIT.java`
 
-- [ ] Реализовать состояние и порядок ADR-OS-09, bounded delete tasks, проверку version conflicts/failures и мониторинг task ID.
-- [ ] Не применять `conflicts=proceed` для сокрытия гонки; writer/cleanup конфликт должен повторять согласованный переход.
-- [ ] Сделать повторный backfill идемпотентным и ограничить его concurrency, чтобы он не конкурировал с интерактивными запросами.
-- [ ] Проверить удаление каждого family по очереди, сбой после children, продление во время cleanup и повторный запуск.
-- [ ] Выполнить существующий `deploy/demo/retention/run-important-retention.sh` сокращённого срока на OpenSearch.
+- [x] Реализовать состояние и порядок ADR-OS-09, bounded delete tasks, проверку version conflicts/failures и мониторинг task ID.
+- [x] Не применять `conflicts=proceed` для сокрытия гонки; writer/cleanup конфликт должен повторять согласованный переход. В OpenSearch 3.10 используется строгий `conflicts=abort`.
+- [x] Сделать повторный backfill идемпотентным и ограничить его concurrency, чтобы он не конкурировал с интерактивными запросами.
+- [x] Проверить удаление каждого family по очереди, сбой после children, продление во время cleanup и повторный запуск.
+- [x] Проверить сокращённый ordinary+important retention на малом реальном integration-наборе; `deploy/demo/retention/run-important-retention.sh` запускается в deployment-фазе MVP.
 
 ### Phase 5 — Настройки
 

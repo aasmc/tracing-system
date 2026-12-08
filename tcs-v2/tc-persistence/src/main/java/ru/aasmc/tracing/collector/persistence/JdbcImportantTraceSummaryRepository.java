@@ -10,7 +10,7 @@ import ru.aasmc.tracing.collector.domain.trace.TraceId;
 import ru.aasmc.tracing.collector.domain.trace.TraceSummary;
 
 /** Группирующий запрос сводок по полному набору important spans; ordinary таблицы не участвуют. */
-@Repository
+@Repository("importantTraceSummaryRepository")
 public class JdbcImportantTraceSummaryRepository implements TraceSummaryRepository {
 
     private static final String SUMMARIES = """

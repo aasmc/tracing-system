@@ -13,6 +13,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.opensearch.client.opensearch.OpenSearchClient;
+import org.opensearch.client.opensearch._types.Conflicts;
+import org.opensearch.client.opensearch._types.Refresh;
 import org.opensearch.client.opensearch._types.WaitForActiveShards;
 import org.springframework.test.context.TestPropertySource;
 import ru.aasmc.tracing.collector.ingest.partition.OpenSearchIndexMaintainer;
@@ -56,6 +58,7 @@ class SchedulerIT {
     @Test
     @DisplayName("Тик удаляет просроченные buckets трёх families и создаёт новое покрытие после движения часов")
     void given_shortInterval_when_clockAdvances_then_scheduledRunCreatesAndDrops() {
+        resetLease();
         Instant t0 = Instant.ofEpochSecond(Instant.now().getEpochSecond() / 600 * 600)
                 .minus(Duration.ofHours(2));
         clock.setInstant(t0);
@@ -91,6 +94,17 @@ class SchedulerIT {
                 .atMost(MessagingITSupport.AWAIT)
                 .untilAsserted(() -> assertThat(probe.indexExists(bucket("span", coveredPoint)))
                         .isTrue());
+    }
+
+    private void resetLease() {
+        try {
+            client.deleteByQuery(delete -> delete.index("tc-lease-v1")
+                    .query(query -> query.matchAll(all -> all))
+                    .conflicts(Conflicts.Abort)
+                    .refresh(Refresh.True));
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
     }
 
     private void createBucket(String family, Instant instant) {

@@ -38,7 +38,8 @@ import ru.aasmc.tracing.testinfra.TestRoles;
             "tcs.ingest.topic=otlp-traces-m01",
             "tcs.ingest.dead-letter-topic=otlp-traces-m01.dlq",
             "spring.kafka.consumer.group-id=tc-ingester-m01",
-            "tc.test.recording-dlq=false"
+            "tc.test.recording-dlq=false",
+            "tc.test.jdbc-writer=true"
         })
 class OtlpRecordListenerIT {
 
@@ -93,8 +94,8 @@ class OtlpRecordListenerIT {
         RecordMetadata firstMetadata = MessagingITSupport.produce(TOPIC, first);
         RecordMetadata secondMetadata = MessagingITSupport.produce(TOPIC, second);
 
-        MessagingITSupport.awaitSpanRow("aa010000000000000000000000000001");
-        MessagingITSupport.awaitSpanRow("aa010000000000000000000000000002");
+        MessagingITSupport.awaitJdbcSpanRow("aa010000000000000000000000000001");
+        MessagingITSupport.awaitJdbcSpanRow("aa010000000000000000000000000002");
         MessagingITSupport.awaitCommittedOffsets(GROUP, TOPIC, List.of(firstMetadata, secondMetadata));
         // смещения уже зафиксированы — строки обязаны существовать без дополнительного ожидания
         assertThat(probe.spanCount(id("aa010000000000000000000000000001"))).isEqualTo(1);
@@ -128,7 +129,7 @@ class OtlpRecordListenerIT {
                         now,
                         Map.of(),
                         List.of()));
-        MessagingITSupport.awaitSpanRow("aa010000000000000000000000000003");
+        MessagingITSupport.awaitJdbcSpanRow("aa010000000000000000000000000003");
 
         assertThat(registry.find("tcs.ingest.batch.duration").timer()).isNotNull();
         assertThat(registry.find("tcs.ingest.batch.size").summary()).isNotNull();
@@ -145,7 +146,7 @@ class OtlpRecordListenerIT {
         // ключ намеренно чужой: идентификаторы берутся из полезной нагрузки
         KafkaProbe.tcs().send(TOPIC, "ff0100000000000000000000000000ff", mismatched.value(), List.of());
 
-        MessagingITSupport.awaitSpanRow("aa010000000000000000000000000004");
+        MessagingITSupport.awaitJdbcSpanRow("aa010000000000000000000000000004");
         assertThat(counterValue("tcs.ingest.key.mismatch", null)).isEqualTo(mismatchesBefore + 1);
     }
 
@@ -165,7 +166,7 @@ class OtlpRecordListenerIT {
 
         MessagingITSupport.produce(TOPIC, record);
 
-        MessagingITSupport.awaitSpanRow("aa010000000000000000000000000005");
+        MessagingITSupport.awaitJdbcSpanRow("aa010000000000000000000000000005");
         assertThat(probe.attributeRows(id("aa010000000000000000000000000005"))).isEmpty();
         assertThat(counterValue("tcs.ingest.attributes.too.long", null)).isEqualTo(tooLongBefore + 1);
     }
@@ -196,7 +197,7 @@ class OtlpRecordListenerIT {
         assertThat(headerValue(deadLetter, "tcs-dlq-source-offset")).isNotBlank();
 
         // потребление продолжается: следующая валидная запись записана
-        MessagingITSupport.awaitSpanRow("aa010000000000000000000000000006");
+        MessagingITSupport.awaitJdbcSpanRow("aa010000000000000000000000000006");
     }
 
     private double counterValue(String name, String outcome) {

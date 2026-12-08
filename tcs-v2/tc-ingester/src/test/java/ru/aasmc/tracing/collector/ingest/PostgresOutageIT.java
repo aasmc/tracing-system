@@ -31,7 +31,12 @@ import ru.aasmc.tracing.testinfra.TestRoles;
  * Пауза всегда снимается в {@code finally}, чтобы не задеть другие контексты общего контейнера.
  */
 @IngesterIT
-@TestPropertySource(properties = {"tcs.ingest.topic=otlp-traces-m04", "spring.kafka.consumer.group-id=tc-ingester-m04"})
+@TestPropertySource(
+        properties = {
+            "tcs.ingest.topic=otlp-traces-m04",
+            "spring.kafka.consumer.group-id=tc-ingester-m04",
+            "tc.test.jdbc-writer=true"
+        })
 class PostgresOutageIT {
 
     private static final String TOPIC = "otlp-traces-m04";
@@ -93,7 +98,7 @@ class PostgresOutageIT {
             docker.unpauseContainerCmd(postgresId).exec();
         }
 
-        MessagingITSupport.awaitSpanRow("aa040000000000000000000000000001");
+        MessagingITSupport.awaitJdbcSpanRow("aa040000000000000000000000000001");
         MessagingITSupport.awaitCommittedOffsets(GROUP, TOPIC, List.of(produced));
         assertThat(JdbcProbe.superuser()
                         .spanCount(DomainIds.traceId("aa040000000000000000000000000001")

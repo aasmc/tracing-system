@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Objects;
 import ru.aasmc.tracing.collector.persistence.AttributeRow;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -89,6 +90,20 @@ public record AttributeDocument(
                 startTime,
                 key,
                 value);
+    }
+
+    /** Восстанавливает searchable attribute из snake_case _source без преобразования key/value к другому типу. */
+    public static AttributeDocument fromJson(JsonNode json) {
+        return new AttributeDocument(
+                json.get("schema_version").intValue(),
+                json.get("content_hash").stringValue(),
+                json.get("trace_id").stringValue(),
+                json.get("span_id").stringValue(),
+                json.get("resource_hash").stringValue(),
+                Instant.parse(json.get("received_at").stringValue()),
+                Instant.parse(json.get("start_time").stringValue()),
+                json.get("key").stringValue(),
+                json.get("value").stringValue());
     }
 
     /**

@@ -19,7 +19,7 @@ import ru.aasmc.tracing.collector.domain.trace.TraceId;
  * Читает registry отдельно от match-снимков и собирает их по trace ID. Обе выборки ограничены входным массивом;
  * срок проверяется в registry, поэтому истёкший трейс не маршрутизируется в important даже при оставшихся matches.
  */
-@Repository
+@Repository("importantTraceMetadataRepository")
 public class JdbcImportantTraceMetadataRepository implements ImportantTraceMetadataRepository {
 
     private static final String REGISTRY = """

@@ -1,6 +1,7 @@
 package ru.aasmc.tracing.collector.query;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,15 +26,15 @@ final class AttributeViews {
 
     private AttributeViews() {}
 
-    /** Атрибуты из хранимого JSON-объекта; порядок ключей сохраняется. */
+    /** Атрибуты из хранимого JSON-объекта; порядок ключей повторяет прежний jsonb: длина, затем лексикография. */
     static List<AttributeView> read(String attributesJson, ObjectMapper mapper) {
         return of(mapper.readValue(attributesJson, ATTRIBUTE_MAP));
     }
 
-    /** Атрибуты из уже разобранной карты «ключ → JSON-значение». */
+    /** Атрибуты из уже разобранной карты «ключ → JSON-значение» в прежнем jsonb-порядке. */
     static List<AttributeView> of(Map<String, Object> values) {
         List<AttributeView> views = new ArrayList<>(values.size());
-        values.forEach((key, value) -> views.add(view(key, value)));
+        ordered(values).forEach(entry -> views.add(view(entry.getKey(), entry.getValue())));
         return views;
     }
 
@@ -79,8 +80,17 @@ final class AttributeViews {
             content = tagged;
         }
         Map<String, Object> plain = new LinkedHashMap<>();
-        content.forEach((nestedKey, nestedValue) -> plain.put(String.valueOf(nestedKey), plain(nestedValue)));
+        ordered(content).forEach(entry -> plain.put(String.valueOf(entry.getKey()), plain(entry.getValue())));
         return plain;
+    }
+
+    /** Повторяет детерминированный порядок jsonb на любом уровне вложенности, независимо от порядка _source. */
+    private static <K, V> List<Map.Entry<K, V>> ordered(Map<K, V> values) {
+        return values.entrySet().stream()
+                .sorted(Comparator.comparingInt((Map.Entry<?, ?> entry) ->
+                                String.valueOf(entry.getKey()).length())
+                        .thenComparing(entry -> String.valueOf(entry.getKey())))
+                .toList();
     }
 
     private static List<@Nullable Object> plainList(List<?> values) {

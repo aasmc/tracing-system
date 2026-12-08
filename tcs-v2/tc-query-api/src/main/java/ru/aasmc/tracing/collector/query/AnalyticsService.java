@@ -9,7 +9,6 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import ru.aasmc.tracing.collector.domain.analytics.AnalyticsMetricType;
 import ru.aasmc.tracing.collector.domain.analytics.AnalyticsWidget;
-import ru.aasmc.tracing.collector.opensearch.query.OpenSearchAnalyticsRepository;
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchAttributeKeyRepository;
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchQueryExecutor;
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchReadSession;
@@ -18,14 +17,17 @@ import ru.aasmc.tracing.collector.persistence.AnalyticsGroup;
 import ru.aasmc.tracing.collector.persistence.AnalyticsWidgetRepository;
 import ru.aasmc.tracing.collector.persistence.AnalyticsWindow;
 
-/** Вычисляет все виджеты в одной PIT на attribute+span aliases и никогда не вызывает graph linker. */
+/**
+ * Вычисляет виджеты в одной PIT на attribute+span aliases: trace и operation criteria/group values читают один
+ * snapshot, operation scalar и membership остаются на JDBC projection.
+ */
 @Service
 class AnalyticsService {
 
     private static final int MAX_GROUPS = 20;
     private static final int DEFAULT_VALUE_LIMIT = 20;
 
-    private final OpenSearchAnalyticsRepository repository;
+    private final DelegatingAnalyticsRepository repository;
     private final OpenSearchAttributeKeyRepository attributeKeys;
     private final AnalyticsWidgetRepository widgets;
     private final AnalyticsQueryProperties analytics;
@@ -36,7 +38,7 @@ class AnalyticsService {
     private final OpenSearchQueryExecutor queryExecutor;
 
     AnalyticsService(
-            OpenSearchAnalyticsRepository repository,
+            DelegatingAnalyticsRepository repository,
             OpenSearchAttributeKeyRepository attributeKeys,
             AnalyticsWidgetRepository widgets,
             AnalyticsQueryProperties analytics,

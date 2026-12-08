@@ -6,6 +6,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
@@ -17,9 +18,9 @@ import org.springframework.stereotype.Repository;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 
 /**
- * Keyset по {@code (started_at,id)} без OFFSET. Registry expiry проверяется напрямую, а не по потенциально
- * устаревшему {@code operation_trace.is_important}; поэтому expired important operation не возвращается даже до
- * следующего projector cleanup. Primary values и member IDs читаются массивами тем же оператором, без N+1 запросов.
+ * Keyset по {@code (started_at,id)} без OFFSET. Live registry проверяется через metadata port, а не по потенциально
+ * устаревшему {@code operation_trace.is_important}; поэтому expired important operation не возвращается даже после
+ * переноса registry из PostgreSQL. Primary values и member IDs читаются массивами тем же оператором, без N+1 запросов.
  */
 @Repository
 public class JdbcImportantOperationRepository implements ImportantOperationRepository {
@@ -37,8 +38,7 @@ public class JdbcImportantOperationRepository implements ImportantOperationRepos
               AND (NOT :errorsOnly OR i.has_errors)
               AND EXISTS (
                   SELECT 1 FROM tc.operation_trace important_member
-                  JOIN tc.important_trace t ON t.trace_id = important_member.trace_id
-                  WHERE important_member.operation_id = i.id AND t.expires_at > :now)
+                  WHERE important_member.operation_id = i.id)
             ORDER BY i.started_at, i.id
             LIMIT :limit
             """;
@@ -56,8 +56,7 @@ public class JdbcImportantOperationRepository implements ImportantOperationRepos
               AND (NOT :errorsOnly OR i.has_errors)
               AND EXISTS (
                   SELECT 1 FROM tc.operation_trace important_member
-                  JOIN tc.important_trace t ON t.trace_id = important_member.trace_id
-                  WHERE important_member.operation_id = i.id AND t.expires_at > :now)
+                  WHERE important_member.operation_id = i.id)
               AND (i.started_at > :cursorStartedAt
                    OR (i.started_at = :cursorStartedAt AND i.id > :cursorId))
             ORDER BY i.started_at, i.id
@@ -65,23 +64,58 @@ public class JdbcImportantOperationRepository implements ImportantOperationRepos
             """;
 
     private final NamedParameterJdbcTemplate jdbc;
+    private final ImportantTraceMetadataRepository registry;
 
-    public JdbcImportantOperationRepository(NamedParameterJdbcTemplate jdbc) {
+    public JdbcImportantOperationRepository(
+            NamedParameterJdbcTemplate jdbc, ImportantTraceMetadataRepository registry) {
         this.jdbc = jdbc;
+        this.registry = registry;
     }
 
     @Override
     public List<StoredOperation> search(ImportantOperationFilter filter, Instant now, int limit) {
-        return jdbc.query(FIRST_PAGE, parameters(filter, now, limit), this::mapOperation);
+        return searchLive(filter, now, null, limit);
     }
 
     @Override
     public List<StoredOperation> search(
             ImportantOperationFilter filter, Instant now, ImportantOperationPosition after, int limit) {
-        MapSqlParameterSource parameters = parameters(filter, now, limit)
-                .addValue("cursorStartedAt", Timestamp.from(after.startedAt()))
-                .addValue("cursorId", after.operationId());
-        return jdbc.query(NEXT_PAGE, parameters, this::mapOperation);
+        return searchLive(filter, now, after, limit);
+    }
+
+    /** Дочитывает JDBC keyset pages, пока live registry не наполнит точную API-страницу или проекция не кончится. */
+    private List<StoredOperation> searchLive(
+            ImportantOperationFilter filter, Instant now, ImportantOperationPosition initial, int limit) {
+        List<StoredOperation> result = new ArrayList<>(limit);
+        ImportantOperationPosition cursor = initial;
+        while (result.size() < limit) {
+            List<StoredOperation> page;
+            if (cursor == null) {
+                page = jdbc.query(FIRST_PAGE, parameters(filter, now, limit), this::mapOperation);
+            } else {
+                MapSqlParameterSource parameters = parameters(filter, now, limit)
+                        .addValue("cursorStartedAt", Timestamp.from(cursor.startedAt()))
+                        .addValue("cursorId", cursor.operationId());
+                page = jdbc.query(NEXT_PAGE, parameters, this::mapOperation);
+            }
+            if (page.isEmpty()) {
+                break;
+            }
+            List<TraceId> memberIds = page.stream()
+                    .flatMap(operation -> operation.memberIds().stream())
+                    .distinct()
+                    .toList();
+            Set<TraceId> live = registry.unexpired(memberIds, now).keySet();
+            page.stream()
+                    .filter(operation -> operation.memberIds().stream().anyMatch(live::contains))
+                    .forEach(result::add);
+            if (page.size() < limit) {
+                break;
+            }
+            StoredOperation last = page.getLast();
+            cursor = new ImportantOperationPosition(last.startedAt(), last.id());
+        }
+        return result.size() > limit ? List.copyOf(result.subList(0, limit)) : List.copyOf(result);
     }
 
     private StoredOperation mapOperation(ResultSet rows, int rowNum) throws SQLException {

@@ -16,10 +16,12 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.opensearch.client.opensearch.OpenSearchClient;
 import org.springframework.test.context.TestPropertySource;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 import ru.aasmc.tracing.collector.ingest.important.ImportantTraceMaintenance;
-import ru.aasmc.tracing.collector.ingest.partition.PartitionMaintainer;
+import ru.aasmc.tracing.collector.ingest.partition.OrdinaryIndexMaintainer;
 import ru.aasmc.tracing.collector.persistence.ImportantRuleRepository;
 import ru.aasmc.tracing.collector.persistence.RuntimeSettingsRevisionRepository;
 import ru.aasmc.tracing.collector.testmodel.domain.DomainIds;
@@ -36,6 +38,7 @@ import ru.aasmc.tracing.testinfra.TestRoles;
  * пересоздаются каждым тестом заново.
  */
 @IngesterIT
+@ExtendWith(IngesterOpenSearchCleanupExtension.class)
 @TestPropertySource(properties = {"tcs.ingest.topic=otlp-traces-a3c", "spring.kafka.consumer.group-id=tc-ingester-a3c"})
 class ImportantRetentionIT {
 
@@ -51,24 +54,27 @@ class ImportantRetentionIT {
     private final JdbcProbe probe = JdbcProbe.superuser();
     private final ImportantRuleRepository rules;
     private final RuntimeSettingsRevisionRepository revision;
-    private final PartitionMaintainer partitionMaintainer;
+    private final OrdinaryIndexMaintainer partitionMaintainer;
     private final ImportantTraceMaintenance importantMaintenance;
     private final MutableClock clock;
     private final MeterRegistry registry;
+    private final ImportantOpenSearchProbe important;
 
     ImportantRetentionIT(
             ImportantRuleRepository rules,
             RuntimeSettingsRevisionRepository revision,
-            PartitionMaintainer partitionMaintainer,
+            OrdinaryIndexMaintainer partitionMaintainer,
             ImportantTraceMaintenance importantMaintenance,
             MutableClock clock,
-            MeterRegistry registry) {
+            MeterRegistry registry,
+            OpenSearchClient openSearch) {
         this.rules = rules;
         this.revision = revision;
         this.partitionMaintainer = partitionMaintainer;
         this.importantMaintenance = importantMaintenance;
         this.clock = clock;
         this.registry = registry;
+        important = new ImportantOpenSearchProbe(openSearch);
     }
 
     @BeforeEach
@@ -122,13 +128,11 @@ class ImportantRetentionIT {
         // обычное хранилище стареет: партиции и ресурс удаляются, важная копия остаётся
         clock.setInstant(t0.plus(Duration.ofMinutes(90)));
         assertThat(partitionMaintainer.runOnce()).isTrue();
-        assertThat(probe.spanCount(DomainIds.traceId(EXPIRING_TRACE).toUuid())).isZero();
+        assertThat(MessagingITSupport.spanCount(
+                        DomainIds.traceId(EXPIRING_TRACE).toUuid()))
+                .isZero();
         assertThat(probe.resource(expiringResource)).isNull();
-        assertThat(probe.scalar(
-                        Long.class,
-                        "SELECT count(*) FROM tc.important_span WHERE trace_id = :id",
-                        Map.of("id", expiringId)))
-                .isEqualTo(1);
+        assertThat(important.count("important-span", expiringId)).isEqualTo(1);
         assertThat(importantResourceCount(expiringResource)).isEqualTo(1);
 
         // непосредственно перед сроком трейс ещё жив (чужие истёкшие строки общей базы очистка
@@ -136,43 +140,19 @@ class ImportantRetentionIT {
         double expiredBefore = counter("tcs.important.expired");
         clock.setInstant(t0.plus(Duration.ofHours(2)).minusSeconds(1));
         assertThat(importantMaintenance.runOnce()).isTrue();
-        assertThat(probe.scalar(
-                        Long.class,
-                        "SELECT count(*) FROM tc.important_trace WHERE trace_id = :id",
-                        Map.of("id", expiringId)))
-                .isEqualTo(1);
+        assertThat(important.registryCount(expiringId)).isEqualTo(1);
 
         // ровно в срок трейс удаляется: условие очистки — expires_at <= now
         clock.setInstant(t0.plus(Duration.ofHours(2)));
         assertThat(importantMaintenance.runOnce()).isTrue();
 
-        assertThat(probe.scalar(
-                        Long.class,
-                        "SELECT count(*) FROM tc.important_trace WHERE trace_id = :id",
-                        Map.of("id", expiringId)))
-                .isZero();
-        assertThat(probe.scalar(
-                        Long.class,
-                        "SELECT count(*) FROM tc.important_span WHERE trace_id = :id",
-                        Map.of("id", expiringId)))
-                .isZero();
-        assertThat(probe.scalar(
-                        Long.class,
-                        "SELECT count(*) FROM tc.important_trace_attribute WHERE trace_id = :id",
-                        Map.of("id", expiringId)))
-                .isZero();
-        assertThat(probe.scalar(
-                        Long.class,
-                        "SELECT count(*) FROM tc.important_trace_rule_match WHERE trace_id = :id",
-                        Map.of("id", expiringId)))
-                .isZero();
+        assertThat(important.registryCount(expiringId)).isZero();
+        assertThat(important.count("important-span", expiringId)).isZero();
+        assertThat(important.count("important-attribute", expiringId)).isZero();
+        assertThat(important.matchCount(expiringId)).isZero();
         assertThat(importantResourceCount(expiringResource)).isZero();
         // свежий важный трейс со сроком в сутки очистка не тронула
-        assertThat(probe.scalar(
-                        Long.class,
-                        "SELECT count(*) FROM tc.important_trace WHERE trace_id = :id",
-                        Map.of("id", freshId)))
-                .isEqualTo(1);
+        assertThat(important.registryCount(freshId)).isEqualTo(1);
         assertThat(importantResourceCount(freshResource)).isEqualTo(1);
         // счётчик мог вырасти и на истёкших строках других тестов общей базы — важно, что не меньше своей
         assertThat(counter("tcs.important.expired")).isGreaterThanOrEqualTo(expiredBefore + 1);
@@ -182,29 +162,17 @@ class ImportantRetentionIT {
         UUID traceId = DomainIds.traceId(traceIdHex).toUuid();
         Awaitility.await()
                 .atMost(MessagingITSupport.AWAIT)
-                .untilAsserted(() -> assertThat(probe.scalar(
-                                Long.class,
-                                "SELECT count(*) FROM tc.important_trace WHERE trace_id = :id",
-                                Map.of("id", traceId)))
-                        .isEqualTo(1));
+                .untilAsserted(
+                        () -> assertThat(important.registryCount(traceId)).isEqualTo(1));
         return traceId;
     }
 
     private long resourceHashOf(UUID traceId) {
-        Long hash = probe.scalar(
-                Long.class, "SELECT resource_hash FROM tc.important_span WHERE trace_id = :id", Map.of("id", traceId));
-        if (hash == null) {
-            throw new IllegalStateException("important span is missing for " + traceId);
-        }
-        return hash;
+        return important.resourceHash(traceId);
     }
 
     private long importantResourceCount(long resourceHash) {
-        Long count = probe.scalar(
-                Long.class,
-                "SELECT count(*) FROM tc.important_resource WHERE resource_hash = :hash",
-                Map.of("hash", resourceHash));
-        return count == null ? 0 : count;
+        return important.resourceCountByHash(resourceHash);
     }
 
     private double counter(String name) {

@@ -12,6 +12,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.opensearch.client.opensearch.OpenSearchClient;
 import org.springframework.test.context.TestPropertySource;
 import ru.aasmc.tracing.collector.domain.important.ImportantTraceRule;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
@@ -31,6 +33,7 @@ import ru.aasmc.tracing.testinfra.TestRoles;
  * курсором старой версии. Размер страницы — одна запись, чтобы каждая страница была отдельным циклом.
  */
 @IngesterIT
+@ExtendWith(IngesterOpenSearchCleanupExtension.class)
 @TestPropertySource(
         properties = {
             "tcs.ingest.topic=otlp-traces-a3p",
@@ -53,18 +56,21 @@ class ImportantBackfillPagingIT {
     private final ImportantBackfill backfill;
     private final ImportantTraceMaintenance maintenance;
     private final MutableClock clock;
+    private final ImportantOpenSearchProbe important;
 
     ImportantBackfillPagingIT(
             ImportantRuleRepository rules,
             RuntimeSettingsRevisionRepository revision,
             ImportantBackfill backfill,
             ImportantTraceMaintenance maintenance,
-            MutableClock clock) {
+            MutableClock clock,
+            OpenSearchClient openSearch) {
         this.rules = rules;
         this.revision = revision;
         this.backfill = backfill;
         this.maintenance = maintenance;
         this.clock = clock;
+        important = new ImportantOpenSearchProbe(openSearch);
     }
 
     @BeforeEach
@@ -121,18 +127,10 @@ class ImportantBackfillPagingIT {
         assertThat(backfill.pendingCount()).isZero();
         assertThat(importantCount(LOW_TRACE)).isEqualTo(1);
         UUID lowId = DomainIds.traceId(LOW_TRACE).toUuid();
-        assertThat(probe.scalar(
-                        Long.class,
-                        "SELECT count(*) FROM tc.important_trace_rule_match WHERE trace_id = :id",
-                        Map.of("id", lowId)))
-                .isEqualTo(1);
+        assertThat(important.matchCount(lowId)).isEqualTo(1);
     }
 
     private long importantCount(String traceIdHex) {
-        Long count = probe.scalar(
-                Long.class,
-                "SELECT count(*) FROM tc.important_trace WHERE trace_id = :id",
-                Map.of("id", DomainIds.traceId(traceIdHex).toUuid()));
-        return count == null ? 0 : count;
+        return important.registryCount(DomainIds.traceId(traceIdHex).toUuid());
     }
 }

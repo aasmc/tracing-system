@@ -20,7 +20,7 @@ import ru.aasmc.tracing.collector.persistence.TraceSummaryRepository;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Вычисляет точные ordinary summaries потоком search_after в одной PIT с attribute search. Порядок использует только
+ * Вычисляет точные ordinary или important summaries потоком search_after в одной PIT. Порядок использует только
  * start_time/span_id/received_at, присутствующие в обеих mappings, поэтому смешанный PIT не требует отсутствующего
  * end_time. Память ограничена 1000 документами страницы и 100 accumulator'ами, а не числом спанов всех трейсов.
  */
@@ -31,11 +31,18 @@ public final class OpenSearchTraceSummaryRepository implements TraceSummaryRepos
 
     private final OpenSearchQueryExecutor executor;
     private final String prefix;
+    private final String family;
 
     /** Создаёт repository для ordinary span alias. */
     public OpenSearchTraceSummaryRepository(OpenSearchQueryExecutor executor, String prefix) {
+        this(executor, prefix, "span");
+    }
+
+    /** Создаёт тот же точный streaming reader для ordinary или important span family. */
+    public OpenSearchTraceSummaryRepository(OpenSearchQueryExecutor executor, String prefix, String family) {
         this.executor = executor;
         this.prefix = prefix;
+        this.family = family;
     }
 
     /** Выполняет пакетную сводку в самостоятельной короткой PIT. */
@@ -44,7 +51,7 @@ public final class OpenSearchTraceSummaryRepository implements TraceSummaryRepos
         if (traceIds.isEmpty()) {
             return List.of();
         }
-        try (OpenSearchReadSession session = executor.open(OpenSearchQueries.alias(prefix, "span"))) {
+        try (OpenSearchReadSession session = executor.open(OpenSearchQueries.alias(prefix, family))) {
             return summaries(session, traceIds);
         }
     }
@@ -79,7 +86,7 @@ public final class OpenSearchTraceSummaryRepository implements TraceSummaryRepos
                             "name",
                             "received_at")))
                     .query(OpenSearchQueries.and(
-                            OpenSearchQueries.terms("trace_id", ids), OpenSearchQueries.family(prefix, "span")))
+                            OpenSearchQueries.terms("trace_id", ids), OpenSearchQueries.family(prefix, family)))
                     .sort(sort -> sort.field(field -> field.field("start_time").order(SortOrder.Asc)))
                     .sort(sort -> sort.field(field -> field.field("span_id").order(SortOrder.Asc)))
                     .sort(sort -> sort.field(field -> field.field("received_at").order(SortOrder.Asc)));

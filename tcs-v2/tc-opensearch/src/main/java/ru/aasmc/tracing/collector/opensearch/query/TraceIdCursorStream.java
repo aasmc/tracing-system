@@ -24,18 +24,26 @@ final class TraceIdCursorStream {
     private final OpenSearchReadSession session;
     private final Query filter;
     private final int pageSize;
+    private final SortOrder order;
     private final Deque<TraceId> currentPage = new ArrayDeque<>();
     private Map<String, FieldValue> afterKey;
     private boolean lastPage;
     private boolean exhausted;
 
     TraceIdCursorStream(OpenSearchReadSession session, Query filter, TraceId afterTraceId, int pageSize) {
+        this(session, filter, afterTraceId, pageSize, SortOrder.Desc);
+    }
+
+    /** Создаёт поток выбранного направления; начальный after применяется в том же порядке, что и composite pages. */
+    TraceIdCursorStream(
+            OpenSearchReadSession session, Query filter, TraceId afterTraceId, int pageSize, SortOrder order) {
         if (pageSize < 1) {
             throw new IllegalArgumentException("Composite aggregation page size must be positive");
         }
         this.session = session;
         this.filter = filter;
         this.pageSize = pageSize;
+        this.order = order;
         if (afterTraceId != null) {
             afterKey = Map.of("trace_id", FieldValue.of(afterTraceId.toHex()));
         }
@@ -65,7 +73,7 @@ final class TraceIdCursorStream {
                 .sources(List.of(Map.of(
                         "trace_id",
                         CompositeAggregationSource.of(
-                                source -> source.terms(t -> t.field("trace_id").order(SortOrder.Desc))))));
+                                source -> source.terms(t -> t.field("trace_id").order(order))))));
         if (afterKey != null) {
             composite.after(afterKey);
         }

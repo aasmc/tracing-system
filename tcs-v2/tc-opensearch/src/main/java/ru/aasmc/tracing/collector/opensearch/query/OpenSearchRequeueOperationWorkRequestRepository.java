@@ -5,14 +5,18 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
+import org.opensearch.client.json.JsonData;
+import org.opensearch.client.opensearch._types.FieldValue;
+import org.opensearch.client.opensearch._types.SortOrder;
+import org.opensearch.client.opensearch._types.query_dsl.Query;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 import ru.aasmc.tracing.collector.persistence.JdbcOperationWorkRequestRepository;
 import ru.aasmc.tracing.collector.persistence.OperationWorkRequest;
 import ru.aasmc.tracing.collector.persistence.OperationWorkRequestRepository;
 
 /**
- * Сохраняет JDBC work queue, но initial/fingerprint requeue дополняет ordinary trace IDs из OpenSearch. Остальные
- * операции делегируются без изменений: request/CAS pending, completed cleanup и important requeue не переносятся.
+ * Сохраняет JDBC work queue, но initial/fingerprint requeue перечисляет ordinary spans и live important registry
+ * из OpenSearch. Остальные операции делегируются без изменений: request/CAS pending и completed cleanup.
  */
 public final class OpenSearchRequeueOperationWorkRequestRepository implements OperationWorkRequestRepository {
 
@@ -73,7 +77,29 @@ public final class OpenSearchRequeueOperationWorkRequestRepository implements Op
                 cursor = page.getLast();
             }
         }
-        jdbc.requeueLiveTraces(now);
+        requeueImportant(now);
+    }
+
+    /** Перечисляет LIVE и неистёкшие registry теми же bounded trace ID pages, не читая PostgreSQL registry. */
+    private void requeueImportant(Instant now) {
+        Query live = Query.of(query -> query.bool(bool -> bool.filter(Query.of(
+                        q -> q.range(range -> range.field("expires_at").gt(JsonData.of(now.toString())))))
+                .mustNot(Query.of(q -> q.term(term -> term.field("state").value(FieldValue.of("DELETING")))))));
+        try (OpenSearchReadSession session = executor.open(prefix + "-important-registry-v1")) {
+            TraceId cursor = null;
+            while (true) {
+                List<TraceId> page = OpenSearchTraceIdStreams.intersect(
+                        session, List.of(live), cursor, PAGE_SIZE, PAGE_SIZE, SortOrder.Desc);
+                if (page.isEmpty()) {
+                    return;
+                }
+                jdbc.request(page.stream().map(TraceId::toUuid).toList(), now);
+                if (page.size() < PAGE_SIZE) {
+                    return;
+                }
+                cursor = page.getLast();
+            }
+        }
     }
 
     /** Делегирует удаление completed work текущему JDBC repository. */

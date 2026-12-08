@@ -17,15 +17,13 @@ import ru.aasmc.tracing.collector.persistence.IngestBatch;
 import ru.aasmc.tracing.collector.persistence.SpanRow;
 
 /**
- * Классификация и копирование важных трейсов в транзакции обычного пакета — после записи обычных строк,
- * поэтому копия атомарна с ними и текущий пакет уже виден в обычных таблицах. В копирование попадают трейсы
- * с новым совпадением по снимку правил и трейсы, которые уже важны и не истекли: поздние спаны копируются,
- * даже когда их правило давно отключено.
+ * Классификация и копирование важных трейсов после ordinary writer. В копирование попадают трейсы с новым
+ * совпадением по снимку правил и трейсы, которые уже важны и не истекли: поздние спаны копируются, даже когда их
+ * правило давно отключено. Повтор пакета восстанавливает частичный OpenSearch результат по deterministic IDs.
  *
- * <p>Статистика трейса (первый и последний приём, признак ошибки) читается по полному трейсу из
- * ordinary-таблиц, а не по спанам текущего пакета: первое совпадение может прийти поздним спаном, когда
- * ранние спаны уже лежат в хранилище, — срок отсчитывается от их первого приёма, а ошибка раннего спана
- * липнет к реестру.
+ * <p>Статистика объединяет живые ordinary spans и исходный текущий batch, который ещё может быть невидим search.
+ * Первое совпадение может прийти поздним спаном: срок отсчитывается от первого приёма, а ошибка раннего спана
+ * липнет к реестру. Для уже важного трейса первое время берётся из registry даже после ordinary expiry.
  */
 public class ImportantTraceIngest {
 
@@ -63,7 +61,7 @@ public class ImportantTraceIngest {
         if (copySet.isEmpty()) {
             return ImportantCopyResult.EMPTY;
         }
-        Map<UUID, TraceStats> stats = writer.findTraceStats(copySet);
+        Map<UUID, TraceStats> stats = writer.findTraceStats(batch, copySet);
         List<ImportantTraceCopy> copies = new ArrayList<>(copySet.size());
         for (UUID traceId : copySet) {
             TraceStats traceStats = stats.get(traceId);
@@ -81,6 +79,6 @@ public class ImportantTraceIngest {
             copies.add(new ImportantTraceCopy(
                     traceId, firstReceivedAt, traceStats.lastReceivedAt(), traceStats.hasErrors(), matches));
         }
-        return writer.copyImportant(copies, now);
+        return writer.copyImportant(batch, copies, now);
     }
 }

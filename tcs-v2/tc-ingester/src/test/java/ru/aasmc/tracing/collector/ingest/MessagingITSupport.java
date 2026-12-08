@@ -2,21 +2,27 @@ package ru.aasmc.tracing.collector.ingest;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.apache.hc.core5.http.HttpHost;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.OffsetAndMetadata;
 import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.header.Header;
 import org.awaitility.Awaitility;
+import org.opensearch.client.json.jackson3.JacksonJsonpMapper;
+import org.opensearch.client.opensearch.OpenSearchClient;
+import org.opensearch.client.transport.httpclient5.ApacheHttpClient5TransportBuilder;
 import ru.aasmc.tracing.collector.testmodel.domain.DomainIds;
 import ru.aasmc.tracing.testinfra.JdbcProbe;
 import ru.aasmc.tracing.testinfra.KafkaProbe;
 import ru.aasmc.tracing.testinfra.KafkaTopicsFixture;
+import ru.aasmc.tracing.testinfra.TcContainers;
 
 /**
  * Общие помощники M-тестов: отправка записей в топик теста, ограниченные ожидания строк и смещений. Никаких
@@ -45,8 +51,29 @@ final class MessagingITSupport {
         UUID traceId = DomainIds.traceId(traceIdHex).toUuid();
         Awaitility.await()
                 .atMost(AWAIT)
-                .untilAsserted(() ->
-                        assertThat(JdbcProbe.superuser().spanCount(traceId)).isEqualTo(1));
+                .untilAsserted(() -> assertThat(spanCount(traceId)).isEqualTo(1));
+    }
+
+    /** Ждёт строку спана в JDBC role-contract fixture, не обращаясь к OpenSearch. */
+    static void awaitJdbcSpanRow(String traceIdHex) {
+        UUID traceId = DomainIds.traceId(traceIdHex).toUuid();
+        JdbcProbe probe = JdbcProbe.superuser();
+        Awaitility.await()
+                .atMost(AWAIT)
+                .untilAsserted(() -> assertThat(probe.spanCount(traceId)).isEqualTo(1));
+    }
+
+    /** Считает ordinary spans через тот же read alias и делает ожидание refresh детерминированным. */
+    static long spanCount(UUID traceId) {
+        return OpenSearchHolder.PROBE.count("span", traceId);
+    }
+
+    private static final class OpenSearchHolder {
+        private static final ImportantOpenSearchProbe PROBE = new ImportantOpenSearchProbe(
+                new OpenSearchClient(ApacheHttpClient5TransportBuilder.builder(HttpHost.create(
+                                URI.create(TcContainers.openSearch().getHttpHostAddress())))
+                        .setMapper(new JacksonJsonpMapper())
+                        .build()));
     }
 
     /**

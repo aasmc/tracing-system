@@ -22,13 +22,13 @@ import ru.aasmc.tracing.collector.domain.trace.TraceId;
 public class RoutingTraceAttributeLinks implements TraceAttributeLinks {
 
     private final TraceAttributeLinks ordinary;
-    private final JdbcImportantTraceAttributeLinks important;
+    private final TraceAttributeLinks important;
     private final ImportantTraceMetadataRepository registry;
     private final Clock clock;
 
     public RoutingTraceAttributeLinks(
             @Qualifier("ordinaryTraceAttributeLinks") TraceAttributeLinks ordinary,
-            JdbcImportantTraceAttributeLinks important,
+            @Qualifier("importantTraceAttributeLinks") TraceAttributeLinks important,
             ImportantTraceMetadataRepository registry,
             Clock clock) {
         this.ordinary = ordinary;

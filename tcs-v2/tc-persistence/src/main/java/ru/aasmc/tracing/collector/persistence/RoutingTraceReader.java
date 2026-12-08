@@ -24,13 +24,13 @@ import ru.aasmc.tracing.collector.domain.trace.TraceId;
 public class RoutingTraceReader implements TraceReader {
 
     private final TraceReader ordinary;
-    private final JdbcImportantTraceReader important;
+    private final TraceReader important;
     private final ImportantTraceMetadataRepository registry;
     private final Clock clock;
 
     public RoutingTraceReader(
             @Qualifier("ordinaryTraceReader") TraceReader ordinary,
-            JdbcImportantTraceReader important,
+            @Qualifier("importantTraceReader") TraceReader important,
             ImportantTraceMetadataRepository registry,
             Clock clock) {
         this.ordinary = ordinary;

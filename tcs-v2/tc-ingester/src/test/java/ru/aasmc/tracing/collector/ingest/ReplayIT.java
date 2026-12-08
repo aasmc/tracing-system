@@ -19,7 +19,6 @@ import org.springframework.test.context.TestPropertySource;
 import ru.aasmc.tracing.collector.testmodel.domain.DomainIds;
 import ru.aasmc.tracing.collector.testmodel.ingest.OtlpRecords;
 import ru.aasmc.tracing.collector.testmodel.ingest.RecordingDeadLetterPublisher;
-import ru.aasmc.tracing.testinfra.JdbcProbe;
 import ru.aasmc.tracing.testinfra.KafkaProbe;
 import ru.aasmc.tracing.testinfra.MutableClock;
 import ru.aasmc.tracing.testinfra.TestRoles;
@@ -92,9 +91,8 @@ class ReplayIT {
 
         // повтор дошёл до конца: смещения снова зафиксированы, а строка осталась одна
         MessagingITSupport.awaitCommittedOffsets(GROUP, TOPIC, List.of(metadata));
-        assertThat(JdbcProbe.superuser()
-                        .spanCount(DomainIds.traceId("aa030000000000000000000000000001")
-                                .toUuid()))
+        assertThat(MessagingITSupport.spanCount(
+                        DomainIds.traceId("aa030000000000000000000000000001").toUuid()))
                 .isEqualTo(1);
         assertThat(deadLetters.published()).isEmpty();
 

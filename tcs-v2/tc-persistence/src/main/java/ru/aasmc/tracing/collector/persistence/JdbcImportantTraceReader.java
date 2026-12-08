@@ -13,7 +13,7 @@ import ru.aasmc.tracing.collector.domain.trace.SpanId;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 
 /** Прямой адаптер важного хранилища без маршрутизации; вызывается после проверки живого registry. */
-@Repository
+@Repository("importantTraceReader")
 public class JdbcImportantTraceReader implements TraceReader {
 
     private static final String SPANS = """

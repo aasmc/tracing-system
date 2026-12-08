@@ -54,10 +54,12 @@ import ru.aasmc.tracing.collector.domain.trace.Span;
 import ru.aasmc.tracing.collector.domain.trace.SpanKind;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 import ru.aasmc.tracing.collector.opensearch.codec.DocumentIds;
+import ru.aasmc.tracing.collector.opensearch.schema.IndexNames;
 import ru.aasmc.tracing.collector.persistence.AnalyticsWidgetRepository;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceCopy;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceWriter;
 import ru.aasmc.tracing.collector.persistence.OperationProjectionRepository;
+import ru.aasmc.tracing.collector.persistence.OtlpJson;
 import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.ProjectionCheckpoint;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
@@ -559,6 +561,8 @@ class StorageContractIT {
         });
         TestRoles.asIngester();
         importantWriter.copyImportant(copies, now);
+        refreshImportant();
+        assertImportantSourceOrder();
         TestRoles.asQuery();
         drainOwnedWork(List.of(TRACE_A, TRACE_B, BRIDGE, TRACE_D), lateReceivedAt);
         seedAnalyticsWidgets();
@@ -737,6 +741,38 @@ class StorageContractIT {
         });
     }
 
+    private void assertImportantSourceOrder() {
+        try {
+            String ordinaryIndex = IndexNames.bucket("tc-span-v1-", receivedAt).name();
+            String ordinaryId = TRACE_A.toHex() + ":f000000000000001:" + receivedAt.toEpochMilli();
+            JsonNode ordinary = openSearch
+                    .get(get -> get.index(ordinaryIndex).id(ordinaryId).routing(TRACE_A.toHex()), JsonNode.class)
+                    .source();
+            JsonNode important = openSearch
+                    .get(
+                            get -> get.index("tc-important-span-v1")
+                                    .id(TRACE_A.toHex() + ":f000000000000001")
+                                    .routing(TRACE_A.toHex()),
+                            JsonNode.class)
+                    .source();
+            assertThat(ordinary.get("attributes").toString())
+                    .isEqualTo(OtlpJson.attributes(span(span("aRoot")).attributes()));
+            assertThat(important.get("attributes").toString())
+                    .as("ordinary=%s; important=%s", ordinary.get("attributes"), important.get("attributes"))
+                    .isEqualTo(ordinary.get("attributes").toString());
+        } catch (IOException exception) {
+            throw new IllegalStateException("Cannot compare ordinary and important source order", exception);
+        }
+    }
+
+    private void refreshImportant() {
+        try {
+            openSearch.indices().refresh(refresh -> refresh.index("tc-important-*-v1"));
+        } catch (IOException exception) {
+            throw new IllegalStateException("OpenSearch important fixture refresh failed", exception);
+        }
+    }
+
     private void dropOrdinaryAfterProjection() {
         List<UUID> ids = new ArrayList<>();
         dataset.get("ordinaryExpiryAfterProjection")
@@ -778,8 +814,12 @@ class StorageContractIT {
     }
 
     private long count(String table, List<UUID> ids) {
-        if (table.equals("tc.span") || table.equals("tc.trace_attribute")) {
-            String family = table.equals("tc.span") ? "span" : "attribute";
+        if (table.equals("tc.span") || table.equals("tc.trace_attribute") || table.equals("tc.important_span")) {
+            String family = switch (table) {
+                case "tc.span" -> "span";
+                case "tc.trace_attribute" -> "attribute";
+                default -> "important-span";
+            };
             return openSearchCount(family, ids.stream().map(TraceId::fromUuid).toList());
         }
         String condition = ids.isEmpty() ? "" : " WHERE trace_id IN (:ids)";
@@ -790,8 +830,9 @@ class StorageContractIT {
 
     private long openSearchCount(String family, List<TraceId> traceIds) {
         try {
+            String index = family.startsWith("important-") ? "tc-" + family + "-v1" : "tc-" + family + "-read-v1";
             var response = openSearch.search(
-                    search -> search.index("tc-" + family + "-read-v1")
+                    search -> search.index(index)
                             .size(0)
                             .trackTotalHits(total -> total.enabled(true))
                             .query(query -> {
@@ -991,7 +1032,6 @@ class StorageContractIT {
         jdbc.update("DELETE FROM tc.operation_work_request WHERE trace_id IN (:ids)", Map.of("ids", ids));
         jdbc.update(
                 "DELETE FROM tc.operation_work_request WHERE trace_id = :traceId", Map.of("traceId", FOREIGN_TRACE));
-        jdbc.update("DELETE FROM tc.important_trace WHERE trace_id IN (:ids)", Map.of("ids", ids));
         jdbc.update("DELETE FROM tc.analytics_widget WHERE id IN (:ids)", Map.of("ids", widgetIds()));
         jdbc.update("DELETE FROM tc.analytics_widget WHERE id = :id", Map.of("id", FOREIGN_WIDGET));
         jdbc.update("DELETE FROM tc.analytics_widget WHERE name LIKE 'contract-settings-%'", Map.of());

@@ -19,6 +19,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessException;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import ru.aasmc.tracing.collector.ingest.partition.PartitionMaintainer;
@@ -33,6 +34,7 @@ import ru.aasmc.tracing.testinfra.TestRoles;
  * чтобы границы удаления одного теста не задевали партиции другого.
  */
 @IngesterIT
+@TestPropertySource(properties = "tc.test.jdbc-writer=true")
 class PartitionMaintainerIT {
 
     private static final Duration WIDTH = Duration.ofMinutes(10);

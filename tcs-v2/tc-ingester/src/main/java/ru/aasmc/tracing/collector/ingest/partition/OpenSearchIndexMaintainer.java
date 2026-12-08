@@ -13,6 +13,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 import ru.aasmc.tracing.collector.domain.retention.RetentionWindow;
 import ru.aasmc.tracing.collector.opensearch.schema.IndexNames;
 import ru.aasmc.tracing.collector.opensearch.schema.IndexNames.Bucket;
@@ -136,14 +137,24 @@ public final class OpenSearchIndexMaintainer implements OrdinaryIndexMaintainer 
     }
 
     /**
-     * Немедленно обеспечивает buckets только от expiryBoundary до coverUntil. Этот диапазон специально не зависит от
-     * receivedAt неудачной записи: late write в уже expired bucket не воскрешает удалённый index.
+     * Немедленно обеспечивает buckets только от expiryBoundary до coverUntil и сразу reconciles read aliases, чтобы
+     * retry увидел пересозданный bucket. Диапазон не зависит от receivedAt неудачной записи: late write в уже expired
+     * bucket не воскрешает удалённый index или возвращает его в alias.
      *
      * @return всегда true после успешного ensure; provisioning не требует destructive lease
      */
     @Override
     public boolean ensureNow() {
-        ensure(clock.instant());
+        Instant now = clock.instant();
+        ensure(now);
+        Instant dropBoundary = window.dropBoundary(now);
+        for (String family : FAMILIES) {
+            Set<String> retained = indices.ordinaryBuckets(family).stream()
+                    .filter(bucket -> bucket.upperBound().isAfter(dropBoundary))
+                    .map(Bucket::name)
+                    .collect(Collectors.toCollection(TreeSet::new));
+            indices.reconcileReadAlias(family, retained);
+        }
         return true;
     }
 

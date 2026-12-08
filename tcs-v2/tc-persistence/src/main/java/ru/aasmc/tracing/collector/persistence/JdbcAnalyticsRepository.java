@@ -2,8 +2,10 @@ package ru.aasmc.tracing.collector.persistence;
 
 import java.sql.Timestamp;
 import java.sql.Types;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -128,6 +130,32 @@ public class JdbcAnalyticsRepository implements AnalyticsRepository {
             LIMIT 21
             """;
 
+    private static final String OPERATION_MEMBERS = """
+            SELECT i.id AS operation_id, i.has_errors, member.trace_id
+            FROM tc.operation_instance i
+            JOIN tc.operation_trace member ON member.operation_id = i.id
+            WHERE (CAST(:definition AS text) IS NULL OR i.definition_name = CAST(:definition AS text))
+              AND i.started_at >= :from AND i.started_at < :to
+            """;
+
+    private static final String OPERATION_SCALAR_FOR_TRACES = """
+            SELECT count(*) AS count, count(*) FILTER (WHERE i.has_errors) AS error_count
+            FROM tc.operation_instance i
+            WHERE (CAST(:definition AS text) IS NULL OR i.definition_name = CAST(:definition AS text))
+              AND EXISTS (
+                  SELECT 1 FROM tc.operation_trace member
+                  JOIN unnest(:traceIds::uuid[]) AS matched(trace_id) ON matched.trace_id = member.trace_id
+                  WHERE member.operation_id = i.id)
+            """;
+
+    private static final String OPERATION_MEMBERS_FOR_TRACES = """
+            SELECT i.id AS operation_id, i.has_errors, member.trace_id
+            FROM tc.operation_instance i
+            JOIN tc.operation_trace member ON member.operation_id = i.id
+            JOIN unnest(:traceIds::uuid[]) AS matched(trace_id) ON matched.trace_id = member.trace_id
+            WHERE (CAST(:definition AS text) IS NULL OR i.definition_name = CAST(:definition AS text))
+            """;
+
     private static final String ATTRIBUTE_VALUES = """
             SELECT DISTINCT a.value
             FROM tc.trace_attribute a
@@ -166,6 +194,39 @@ public class JdbcAnalyticsRepository implements AnalyticsRepository {
                 operationParameters(window, criteria, definitionName).addValue("groupByKey", groupByKey));
     }
 
+    /** Возвращает membership операций в окне для группировки по внешним attribute values. */
+    public List<OperationMember> operationMembers(AnalyticsWindow window, @Nullable String definitionName) {
+        return jdbc.query(
+                OPERATION_MEMBERS,
+                operationParameters(window, List.of(), definitionName),
+                (rows, index) -> new OperationMember(
+                        rows.getObject("operation_id", UUID.class),
+                        rows.getObject("trace_id", UUID.class),
+                        rows.getBoolean("has_errors")));
+    }
+
+    /** Считает projection только для заранее найденных member trace IDs; ordinary attributes в SQL не нужны. */
+    public AnalyticsAggregate operationsForTraces(@Nullable String definitionName, Collection<UUID> traceIds) {
+        if (traceIds.isEmpty()) {
+            return new AnalyticsAggregate(0, 0);
+        }
+        return aggregate(OPERATION_SCALAR_FOR_TRACES, traceParameters(definitionName, traceIds));
+    }
+
+    /** Возвращает membership и признак ошибки operation для группировки по внешним attribute values. */
+    public List<OperationMember> operationMembersForTraces(@Nullable String definitionName, Collection<UUID> traceIds) {
+        if (traceIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.query(
+                OPERATION_MEMBERS_FOR_TRACES,
+                traceParameters(definitionName, traceIds),
+                (rows, index) -> new OperationMember(
+                        rows.getObject("operation_id", UUID.class),
+                        rows.getObject("trace_id", UUID.class),
+                        rows.getBoolean("has_errors")));
+    }
+
     @Override
     public List<String> attributeValues(String key, String prefix, int limit) {
         return jdbc.queryForList(
@@ -194,6 +255,12 @@ public class JdbcAnalyticsRepository implements AnalyticsRepository {
         return parameters(window, criteria).addValue("definition", definitionName, Types.VARCHAR);
     }
 
+    private static MapSqlParameterSource traceParameters(@Nullable String definitionName, Collection<UUID> traceIds) {
+        return new MapSqlParameterSource()
+                .addValue("definition", definitionName, Types.VARCHAR)
+                .addValue("traceIds", JdbcArrays.of("uuid", traceIds.toArray(UUID[]::new)));
+    }
+
     private static MapSqlParameterSource parameters(AnalyticsWindow window, List<KeyValue> criteria) {
         List<KeyValue> distinct = criteria.stream().distinct().toList();
         return new MapSqlParameterSource()
@@ -210,4 +277,7 @@ public class JdbcAnalyticsRepository implements AnalyticsRepository {
                 .addValue("from", Timestamp.from(window.from()))
                 .addValue("to", Timestamp.from(window.to()));
     }
+
+    /** Membership операции, используемый composite analytics при внешнем разрешении критериев. */
+    public record OperationMember(UUID operationId, UUID traceId, boolean hasErrors) {}
 }

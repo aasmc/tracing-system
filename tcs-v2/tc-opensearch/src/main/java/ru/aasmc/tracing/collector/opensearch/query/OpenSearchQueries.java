@@ -14,7 +14,7 @@ final class OpenSearchQueries {
     private OpenSearchQueries() {}
 
     static String alias(String prefix, String family) {
-        return prefix + "-" + family + "-read-v1";
+        return family.startsWith("important-") ? prefix + "-" + family + "-v1" : prefix + "-" + family + "-read-v1";
     }
 
     static FieldValue value(String value) {
@@ -45,6 +45,9 @@ final class OpenSearchQueries {
     }
 
     static Query family(String prefix, String family) {
+        if (family.startsWith("important-")) {
+            return Query.of(q -> q.term(t -> t.field("_index").value(value(prefix + "-" + family + "-v1"))));
+        }
         return Query.of(q -> q.wildcard(w -> w.field("_index").value(prefix + "-" + family + "-v1-*")));
     }
 

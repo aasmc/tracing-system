@@ -10,10 +10,13 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.apache.kafka.clients.producer.RecordMetadata;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.opensearch.client.opensearch.OpenSearchClient;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -22,6 +25,7 @@ import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 import ru.aasmc.tracing.collector.ingest.important.ImportantBackfill;
 import ru.aasmc.tracing.collector.ingest.important.ImportantTraceMaintenance;
 import ru.aasmc.tracing.collector.persistence.ImportantRuleRepository;
+import ru.aasmc.tracing.collector.persistence.ImportantTraceWriter;
 import ru.aasmc.tracing.collector.persistence.RuntimeSettingsRevisionRepository;
 import ru.aasmc.tracing.collector.testmodel.domain.DomainIds;
 import ru.aasmc.tracing.collector.testmodel.ingest.OtlpRecords;
@@ -35,6 +39,7 @@ import ru.aasmc.tracing.testinfra.TestRoles;
  * двигает сроки уже существующих совпадений задним числом.
  */
 @IngesterIT
+@ExtendWith(IngesterOpenSearchCleanupExtension.class)
 @TestPropertySource(properties = {"tcs.ingest.topic=otlp-traces-a3b", "spring.kafka.consumer.group-id=tc-ingester-a3b"})
 class ImportantBackfillIT {
 
@@ -52,6 +57,8 @@ class ImportantBackfillIT {
     private final MutableClock clock;
     private final MeterRegistry registry;
     private final PlatformTransactionManager transactionManager;
+    private final ImportantOpenSearchProbe important;
+    private final ImportantTraceWriter importantWriter;
 
     ImportantBackfillIT(
             ImportantRuleRepository rules,
@@ -60,7 +67,9 @@ class ImportantBackfillIT {
             ImportantTraceMaintenance maintenance,
             MutableClock clock,
             MeterRegistry registry,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            OpenSearchClient openSearch,
+            ImportantTraceWriter importantWriter) {
         this.rules = rules;
         this.revision = revision;
         this.backfill = backfill;
@@ -68,6 +77,8 @@ class ImportantBackfillIT {
         this.clock = clock;
         this.registry = registry;
         this.transactionManager = transactionManager;
+        important = new ImportantOpenSearchProbe(openSearch);
+        this.importantWriter = importantWriter;
     }
 
     @BeforeEach
@@ -87,7 +98,7 @@ class ImportantBackfillIT {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         Instant firstAt = now.minus(Duration.ofMinutes(10));
         Instant secondAt = now.minus(Duration.ofMinutes(5));
-        MessagingITSupport.produce(
+        RecordMetadata first = MessagingITSupport.produce(
                 TOPIC,
                 OtlpRecords.singleSpan(
                         "a3b00000000000000000000000000001",
@@ -96,7 +107,7 @@ class ImportantBackfillIT {
                         firstAt,
                         Map.of("user_id", "a3b-user"),
                         List.of("user_id")));
-        MessagingITSupport.produce(
+        RecordMetadata second = MessagingITSupport.produce(
                 TOPIC,
                 OtlpRecords.singleSpan(
                         "a3b00000000000000000000000000002",
@@ -105,6 +116,7 @@ class ImportantBackfillIT {
                         secondAt,
                         Map.of("user_id", "a3b-user"),
                         List.of("user_id")));
+        MessagingITSupport.awaitCommittedOffsets("tc-ingester-a3b", TOPIC, List.of(first, second));
         MessagingITSupport.awaitSpanRow("a3b00000000000000000000000000001");
         MessagingITSupport.awaitSpanRow("a3b00000000000000000000000000002");
         // до создания правила трейсы не важны
@@ -114,32 +126,29 @@ class ImportantBackfillIT {
         ImportantRulesFixture.insertRule(
                 rules, revision, "backfill-users", Duration.ofHours(2), new KeyValue("user_id", "a3b-user"));
         double backfilledBefore = counter("tcs.important.backfill.traces");
+        assertThat(important.count(
+                        "attribute",
+                        DomainIds.traceId("a3b00000000000000000000000000001").toUuid()))
+                .isEqualTo(1);
+        assertThat(important.count(
+                        "attribute",
+                        DomainIds.traceId("a3b00000000000000000000000000002").toUuid()))
+                .isEqualTo(1);
+        assertThat(importantWriter.findMatchingTraceIds(
+                        List.of(new KeyValue("user_id", "a3b-user"), new KeyValue("user_id", "a3b-user")),
+                        new UUID(0, 0),
+                        10))
+                .hasSize(2);
         runMaintenanceUntilIdle();
 
         UUID firstId = DomainIds.traceId("a3b00000000000000000000000000001").toUuid();
         UUID secondId = DomainIds.traceId("a3b00000000000000000000000000002").toUuid();
-        assertThat(probe.instant(
-                        "SELECT expires_at FROM tc.important_trace WHERE trace_id = :id", Map.of("id", firstId)))
-                .isEqualTo(probe.instant(
-                                "SELECT first_received_at FROM tc.important_trace WHERE trace_id = :id",
-                                Map.of("id", firstId))
-                        .plus(Duration.ofHours(2)));
-        assertThat(probe.instant(
-                        "SELECT expires_at FROM tc.important_trace WHERE trace_id = :id", Map.of("id", secondId)))
-                .isEqualTo(probe.instant(
-                                "SELECT first_received_at FROM tc.important_trace WHERE trace_id = :id",
-                                Map.of("id", secondId))
-                        .plus(Duration.ofHours(2)));
-        assertThat(probe.scalar(
-                        Long.class,
-                        "SELECT count(*) FROM tc.important_trace_rule_match WHERE trace_id = :id",
-                        Map.of("id", firstId)))
-                .isEqualTo(1);
-        assertThat(probe.scalar(
-                        Long.class,
-                        "SELECT count(*) FROM tc.important_span WHERE trace_id = :id",
-                        Map.of("id", firstId)))
-                .isEqualTo(1);
+        assertThat(important.expiresAt(firstId))
+                .isEqualTo(important.firstReceivedAt(firstId).plus(Duration.ofHours(2)));
+        assertThat(important.expiresAt(secondId))
+                .isEqualTo(important.firstReceivedAt(secondId).plus(Duration.ofHours(2)));
+        assertThat(important.matchCount(firstId)).isEqualTo(1);
+        assertThat(important.count("important-span", firstId)).isEqualTo(1);
         assertThat(backfill.pendingCount()).isZero();
         // счётчик мог вырасти и на трейсы других тестовых классов общей базы — важно, что не меньше своих
         assertThat(counter("tcs.important.backfill.traces")).isGreaterThanOrEqualTo(backfilledBefore + 2);
@@ -149,7 +158,7 @@ class ImportantBackfillIT {
     @DisplayName("повторный проход backfill не создаёт дублей и не двигает счётчики")
     void given_secondRun_when_nothingNew_then_idempotent() {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
-        MessagingITSupport.produce(
+        RecordMetadata metadata = MessagingITSupport.produce(
                 TOPIC,
                 OtlpRecords.singleSpan(
                         "a3b00000000000000000000000000003",
@@ -158,6 +167,7 @@ class ImportantBackfillIT {
                         now,
                         Map.of("user_id", "a3b-idem"),
                         List.of("user_id")));
+        MessagingITSupport.awaitCommittedOffsets("tc-ingester-a3b", TOPIC, List.of(metadata));
         MessagingITSupport.awaitSpanRow("a3b00000000000000000000000000003");
         ImportantRulesFixture.insertRule(
                 rules, revision, "backfill-idem", Duration.ofHours(2), new KeyValue("user_id", "a3b-idem"));
@@ -167,11 +177,7 @@ class ImportantBackfillIT {
         runMaintenanceUntilIdle();
 
         UUID traceId = DomainIds.traceId("a3b00000000000000000000000000003").toUuid();
-        assertThat(probe.scalar(
-                        Long.class,
-                        "SELECT count(*) FROM tc.important_span WHERE trace_id = :id",
-                        Map.of("id", traceId)))
-                .isEqualTo(1);
+        assertThat(important.count("important-span", traceId)).isEqualTo(1);
         assertThat(counter("tcs.important.backfill.traces")).isEqualTo(backfilledAfterFirst);
     }
 
@@ -193,26 +199,15 @@ class ImportantBackfillIT {
                 rules, revision, "backfill-retention", Duration.ofHours(2), new KeyValue("user_id", "a3b-retention"));
         runMaintenanceUntilIdle();
         UUID traceId = DomainIds.traceId("a3b00000000000000000000000000004").toUuid();
-        Instant expiryBefore =
-                probe.instant("SELECT expires_at FROM tc.important_trace WHERE trace_id = :id", Map.of("id", traceId));
-        assertThat(expiryBefore)
-                .isEqualTo(probe.instant(
-                                "SELECT first_received_at FROM tc.important_trace WHERE trace_id = :id",
-                                Map.of("id", traceId))
-                        .plus(Duration.ofHours(2)));
+        Instant expiryBefore = important.expiresAt(traceId);
+        assertThat(expiryBefore).isEqualTo(important.firstReceivedAt(traceId).plus(Duration.ofHours(2)));
 
         ImportantRulesFixture.updateRule(rules, revision, rule, true, Duration.ofHours(3));
         runMaintenanceUntilIdle();
 
         // повторная обработка того же совпадения срок не продлевает
-        assertThat(probe.instant(
-                        "SELECT expires_at FROM tc.important_trace WHERE trace_id = :id", Map.of("id", traceId)))
-                .isEqualTo(expiryBefore);
-        assertThat(probe.scalar(
-                        Long.class,
-                        "SELECT count(*) FROM tc.important_trace_rule_match WHERE trace_id = :id",
-                        Map.of("id", traceId)))
-                .isEqualTo(1);
+        assertThat(important.expiresAt(traceId)).isEqualTo(expiryBefore);
+        assertThat(important.matchCount(traceId)).isEqualTo(1);
     }
 
     @Test
@@ -238,7 +233,7 @@ class ImportantBackfillIT {
     }
 
     @Test
-    @DisplayName("откат страницы backfill не публикует состояние: повтор обрабатывает ту же страницу")
+    @DisplayName("rollback JDBC не откатывает copies и не публикует cursor: повтор идемпотентен")
     void given_rolledBackChunk_when_rerun_then_samePageReprocessed() {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         MessagingITSupport.produce(
@@ -262,13 +257,15 @@ class ImportantBackfillIT {
             status.setRollbackOnly();
         });
 
-        // состояние не опубликовано: копии нет, а завершённость правила не записана
-        assertThat(importantCount("a3b00000000000000000000000000006")).isZero();
+        // OpenSearch не откатывается с JDBC, но завершённость правила и метрика не публикуются
+        assertThat(importantCount("a3b00000000000000000000000000006")).isEqualTo(1);
         assertThat(counter("tcs.important.backfill.traces")).isEqualTo(backfilledBefore);
 
-        // повторный закоммиченный проход обрабатывает ту же страницу и копирует трейс
+        // повтор обрабатывает ту же страницу без дублей и публикует завершённость/метрику
         runMaintenanceUntilIdle();
         assertThat(importantCount("a3b00000000000000000000000000006")).isEqualTo(1);
+        UUID traceId = DomainIds.traceId("a3b00000000000000000000000000006").toUuid();
+        assertThat(important.count("important-span", traceId)).isEqualTo(1);
         assertThat(counter("tcs.important.backfill.traces")).isGreaterThanOrEqualTo(backfilledBefore + 1);
     }
 
@@ -281,11 +278,7 @@ class ImportantBackfillIT {
     }
 
     private long importantCount(String traceIdHex) {
-        Long count = probe.scalar(
-                Long.class,
-                "SELECT count(*) FROM tc.important_trace WHERE trace_id = :id",
-                Map.of("id", DomainIds.traceId(traceIdHex).toUuid()));
-        return count == null ? 0 : count;
+        return important.registryCount(DomainIds.traceId(traceIdHex).toUuid());
     }
 
     private double counter(String name) {

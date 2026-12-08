@@ -12,7 +12,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.opensearch.client.opensearch.OpenSearchClient;
 import ru.aasmc.tracing.collector.ingest.decode.RejectionReason;
+import ru.aasmc.tracing.collector.ingest.partition.OrdinaryIndexMaintainer;
 import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
 import ru.aasmc.tracing.collector.testmodel.domain.DomainIds;
@@ -42,16 +44,22 @@ class IngestServiceIT {
     private final PartitionRepository partitions;
     private final RecordingDeadLetterPublisher deadLetters;
     private final MutableClock clock;
+    private final OrdinaryIndexMaintainer maintainer;
+    private final ImportantOpenSearchProbe important;
 
     IngestServiceIT(
             IngestService service,
             PartitionRepository partitions,
             RecordingDeadLetterPublisher deadLetters,
-            MutableClock clock) {
+            MutableClock clock,
+            OrdinaryIndexMaintainer maintainer,
+            OpenSearchClient openSearch) {
         this.service = service;
         this.partitions = partitions;
         this.deadLetters = deadLetters;
         this.clock = clock;
+        this.maintainer = maintainer;
+        important = new ImportantOpenSearchProbe(openSearch);
     }
 
     @BeforeEach
@@ -60,6 +68,7 @@ class IngestServiceIT {
         deadLetters.reset();
         TestRoles.asIngester();
         new TestPartitions(partitions).ensure(NOW.minus(Duration.ofHours(1)), NOW.plus(Duration.ofHours(1)), WIDTH);
+        maintainer.ensureNow();
     }
 
     @AfterEach
@@ -79,17 +88,14 @@ class IngestServiceIT {
         assertThat(result.records()).isEqualTo(3);
         assertThat(result.spans()).isEqualTo(3);
         for (IdpOtlpRecords.Golden golden : IdpOtlpRecords.all()) {
-            assertThat(probe.spanCount(DomainIds.traceId(golden.traceIdHex()).toUuid()))
+            assertThat(MessagingITSupport.spanCount(
+                            DomainIds.traceId(golden.traceIdHex()).toUuid()))
                     .as(golden.name())
                     .isEqualTo(1);
         }
-        assertThat(probe.attributeRows(IdpScenario.T2.toUuid()))
-                .extracting(row -> row.get("key"))
+        assertThat(important.attributeKeys(IdpScenario.T2.toUuid()))
                 .containsExactlyInAnyOrder(IdpScenario.SESSION_KEY, IdpScenario.CODE_KEY, "user_id");
-        assertThat(probe.scalar(
-                        Long.class,
-                        "SELECT count(*) FROM tc.resource WHERE attributes ->> 'service.name' = :serviceName",
-                        Map.of("serviceName", "idp-auth-service")))
+        assertThat(important.ordinaryResourceCountByHash(important.ordinaryResourceHash(IdpScenario.T1.toUuid())))
                 .isEqualTo(1);
     }
 
@@ -119,13 +125,13 @@ class IngestServiceIT {
 
         assertThat(result.spans()).isEqualTo(1);
         assertThat(result.expired()).isEqualTo(2);
-        assertThat(probe.spanCount(
+        assertThat(MessagingITSupport.spanCount(
                         DomainIds.traceId("cc330000000000000000000000000001").toUuid()))
                 .isZero();
-        assertThat(probe.spanCount(
+        assertThat(MessagingITSupport.spanCount(
                         DomainIds.traceId("cc370000000000000000000000000001").toUuid()))
                 .isZero();
-        assertThat(probe.spanCount(
+        assertThat(MessagingITSupport.spanCount(
                         DomainIds.traceId("cc340000000000000000000000000001").toUuid()))
                 .isEqualTo(1);
     }
@@ -145,7 +151,7 @@ class IngestServiceIT {
 
         assertThat(result.spans()).isZero();
         assertThat(result.deadLettered()).isEqualTo(1);
-        assertThat(probe.spanCount(
+        assertThat(MessagingITSupport.spanCount(
                         DomainIds.traceId("cc350000000000000000000000000001").toUuid()))
                 .isZero();
         assertThat(deadLetters.published()).hasSize(1);
@@ -173,9 +179,9 @@ class IngestServiceIT {
         assertThat(result.records()).isEqualTo(5);
         assertThat(result.spans()).isEqualTo(3);
         assertThat(result.deadLettered()).isEqualTo(2);
-        assertThat(probe.spanCount(IdpScenario.T1.toUuid())).isEqualTo(1);
-        assertThat(probe.spanCount(IdpScenario.T2.toUuid())).isEqualTo(1);
-        assertThat(probe.spanCount(IdpScenario.T3.toUuid())).isEqualTo(1);
+        assertThat(MessagingITSupport.spanCount(IdpScenario.T1.toUuid())).isEqualTo(1);
+        assertThat(MessagingITSupport.spanCount(IdpScenario.T2.toUuid())).isEqualTo(1);
+        assertThat(MessagingITSupport.spanCount(IdpScenario.T3.toUuid())).isEqualTo(1);
         assertThat(deadLetters.published()).hasSize(2);
         assertThat(deadLetters.published().getFirst().reason()).isEqualTo(RejectionReason.UNDECODABLE);
         assertThat(deadLetters.published().getFirst().record().value()).isEqualTo(garbage.value());
@@ -225,7 +231,7 @@ class IngestServiceIT {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("dlq");
 
-        assertThat(probe.spanCount(
+        assertThat(MessagingITSupport.spanCount(
                         DomainIds.traceId("cc360000000000000000000000000001").toUuid()))
                 .isZero();
     }

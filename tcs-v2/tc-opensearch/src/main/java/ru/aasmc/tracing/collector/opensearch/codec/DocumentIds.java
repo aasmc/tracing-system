@@ -68,6 +68,21 @@ public final class DocumentIds {
         return resourceHash(row.hash());
     }
 
+    /** Возвращает deterministic ID important span без receivedAt: у копии один natural key на весь срок registry. */
+    public static String importantSpan(SpanRow row) {
+        return traceId(row.traceId()) + ':' + spanId(row.spanId());
+    }
+
+    /** Возвращает SHA-256 natural key important attribute без receivedAt, как у текущего долговременного хранилища. */
+    public static String importantAttribute(AttributeRow row) {
+        return sha256(traceId(row.traceId()) + '|' + spanId(row.spanId()) + '|' + row.key() + '|' + row.value());
+    }
+
+    /** Возвращает ID resource, изолированного trace ID: один hash может встречаться у разных важных трейсов. */
+    public static String importantResource(UUID traceId, long resourceHash) {
+        return traceId(traceId) + ':' + resourceHash(resourceHash);
+    }
+
     /**
      * Преобразует UUID в фиксированную lowercase hex-форму без дефисов.
      *

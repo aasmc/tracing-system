@@ -17,14 +17,14 @@ import ru.aasmc.tracing.collector.domain.trace.SpanKind;
 import ru.aasmc.tracing.collector.domain.trace.StatusCode;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 import ru.aasmc.tracing.collector.domain.trace.TraceSummary;
+import ru.aasmc.tracing.collector.opensearch.important.OpenSearchImportantTraceReader;
+import ru.aasmc.tracing.collector.opensearch.important.OpenSearchImportantTraceSummaryRepository;
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchQueryExecutor;
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchReadSession;
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchTraceReader;
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchTraceSummaryRepository;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceMetadata;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceMetadataRepository;
-import ru.aasmc.tracing.collector.persistence.JdbcImportantTraceReader;
-import ru.aasmc.tracing.collector.persistence.JdbcImportantTraceSummaryRepository;
 import ru.aasmc.tracing.collector.persistence.ResourceRow;
 import ru.aasmc.tracing.collector.persistence.SpanRow;
 import ru.aasmc.tracing.collector.persistence.TraceReader;
@@ -32,9 +32,9 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Собирает ordinary спаны и сводку в одной span PIT, ресурсы читает realtime GET из их buckets, а important трейс —
- * прежними JDBC adapters. Routing выполняется по живому registry в текущей JDBC snapshot. Span ID объединяет оба
- * хранилища с приоритетом important, не складывая копии.
+ * Собирает ordinary спаны и сводку в одной span PIT, ресурсы читает realtime GET из их buckets. Important трейс
+ * читается из permanent copies только при живом realtime registry; expired/DELETING дети невидимы. Span ID объединяет
+ * оба OpenSearch семейства с приоритетом important, не складывая копии.
  */
 @Service
 class TraceAssemblerImpl implements TraceAssembler {
@@ -43,9 +43,9 @@ class TraceAssemblerImpl implements TraceAssembler {
     private static final HexFormat HEX = HexFormat.of();
 
     private final OpenSearchTraceReader ordinaryReader;
-    private final JdbcImportantTraceReader importantReader;
+    private final OpenSearchImportantTraceReader importantReader;
     private final OpenSearchTraceSummaryRepository ordinarySummaries;
-    private final JdbcImportantTraceSummaryRepository importantSummaries;
+    private final OpenSearchImportantTraceSummaryRepository importantSummaries;
     private final OpenSearchQueryExecutor queryExecutor;
     private final QueryProperties properties;
     private final ObjectMapper mapper;
@@ -56,9 +56,9 @@ class TraceAssemblerImpl implements TraceAssembler {
 
     TraceAssemblerImpl(
             OpenSearchTraceReader ordinaryReader,
-            JdbcImportantTraceReader importantReader,
+            OpenSearchImportantTraceReader importantReader,
             OpenSearchTraceSummaryRepository ordinarySummaries,
-            JdbcImportantTraceSummaryRepository importantSummaries,
+            OpenSearchImportantTraceSummaryRepository importantSummaries,
             OpenSearchQueryExecutor queryExecutor,
             QueryProperties properties,
             ObjectMapper mapper,

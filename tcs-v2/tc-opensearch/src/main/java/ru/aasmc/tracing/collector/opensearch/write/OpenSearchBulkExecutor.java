@@ -23,8 +23,9 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Выполняет ограниченные по actions/bytes NDJSON Bulk-запросы и доказывает результат каждой create-операции.
- * Повторяемый пакет не перезаписывает документы: 409 принимается только после realtime GET с тем же routing и
- * совпадающим content_hash. Любой item error, shard failure, неполный ответ или HTTP error отклоняет sub-bulk;
+ * Повторяемый пакет не перезаписывает документы: 409 принимается после realtime GET с тем же routing и
+ * совпадающим content_hash; ordinary resource допускает и другой seen_at, потому что его natural ID — hash содержимого.
+ * Любой item error, shard failure, неполный ответ или HTTP error отклоняет sub-bulk;
  * transport/429/503/timeout повторяются ограниченное число раз с exponential backoff и jitter.
  *
  * <p>Executor не создаёт indices и не включает refresh. Concrete buckets обеспечивает maintenance, а успешная
@@ -195,7 +196,7 @@ public final class OpenSearchBulkExecutor {
         }
         int status = statusNode.intValue();
         if (status == 409) {
-            acceptIdenticalDuplicate(operation);
+            acceptDuplicate(operation);
             return;
         }
         if (status != 201) {
@@ -231,7 +232,7 @@ public final class OpenSearchBulkExecutor {
         }
     }
 
-    private void acceptIdenticalDuplicate(CreateOperation operation) {
+    private void acceptDuplicate(CreateOperation operation) {
         HttpResult existing = request(
                 "GET",
                 "/" + operation.index() + "/_doc/" + operation.id(),
@@ -255,7 +256,8 @@ public final class OpenSearchBulkExecutor {
         if (found == null || !found.booleanValue() || hash == null || !hash.isString()) {
             throw invalidResponse("Realtime GET did not prove the conflicting document content");
         }
-        if (!operation.document().get("content_hash").stringValue().equals(hash.stringValue())) {
+        if (!operation.acceptExistingWithDifferentContent()
+                && !operation.document().get("content_hash").stringValue().equals(hash.stringValue())) {
             throw new BulkFailure(
                     BulkFailure.Category.CONFLICT, false, "Natural ID conflict with a different content hash");
         }
@@ -391,8 +393,15 @@ public final class OpenSearchBulkExecutor {
      * @param id natural ID из {@code DocumentIds}
      * @param routing trace ID для span/attribute или resource hash для resource
      * @param document полный JSON _source с content_hash
+     * @param acceptExistingWithDifferentContent разрешает существующий ordinary resource с другим seen_at;
+     *        остальные документы по-прежнему отклоняют отличающийся content hash
      */
-    public record CreateOperation(String index, String id, String routing, ObjectNode document) {
+    public record CreateOperation(
+            String index, String id, String routing, ObjectNode document, boolean acceptExistingWithDifferentContent) {
+
+        public CreateOperation(String index, String id, String routing, ObjectNode document) {
+            this(index, id, routing, document, false);
+        }
 
         /**
          * Проверяет обязательные адресные компоненты и сохраняет защитную копию документа, чтобы последующая мутация

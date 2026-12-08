@@ -183,7 +183,8 @@ public final class OpenSearchSpanBatchWriter implements SpanBatchWriter {
                             index("resource", key.bucket()),
                             DocumentIds.resource(bucketRow),
                             document.resourceHash(),
-                            document.toJson()));
+                            document.toJson(),
+                            true));
         });
         for (SpanRow row : batch.spans()) {
             SpanDocument document = mapper.span(row);

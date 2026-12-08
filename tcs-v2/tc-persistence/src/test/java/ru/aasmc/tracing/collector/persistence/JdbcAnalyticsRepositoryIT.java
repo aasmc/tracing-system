@@ -33,7 +33,7 @@ class JdbcAnalyticsRepositoryIT {
     private static final KeyValue K2 = new KeyValue("analytics.k2", "v2");
     private static final KeyValue TRUNCATION = new KeyValue("analytics.k1", "truncate");
 
-    private final AnalyticsRepository repository;
+    private final JdbcAnalyticsRepository repository;
     private final SpanBatchWriter writer;
     private final PartitionRepository partitions;
     private final List<TraceId> traces = new ArrayList<>();
@@ -42,7 +42,8 @@ class JdbcAnalyticsRepositoryIT {
     private final TraceId second = TraceId.fromUuid(UUID.randomUUID());
     private final TraceId third = TraceId.fromUuid(UUID.randomUUID());
 
-    JdbcAnalyticsRepositoryIT(AnalyticsRepository repository, SpanBatchWriter writer, PartitionRepository partitions) {
+    JdbcAnalyticsRepositoryIT(
+            JdbcAnalyticsRepository repository, SpanBatchWriter writer, PartitionRepository partitions) {
         this.repository = repository;
         this.writer = writer;
         this.partitions = partitions;
@@ -108,6 +109,32 @@ class JdbcAnalyticsRepositoryIT {
         assertThat(repository.operations(window(DAY.plusSeconds(45), TO), List.of(), "analytics.login"))
                 .isEqualTo(AnalyticsAggregate.ZERO);
         assertThat(operations).contains(login);
+    }
+
+    @Test
+    @DisplayName("external trace IDs ограничивают scalar и membership, а пустой набор не обращается к projection")
+    void externalTraceIdsAndWindowedMembers() {
+        writeTraces();
+        UUID login = operation("analytics.login", DAY, true, List.of("login"), List.of(first, second, third));
+        operation("analytics.other", DAY, false, List.of("other"), List.of(first));
+        AnalyticsWindow window = window(DAY, TO);
+
+        assertThat(repository.operationsForTraces("analytics.login", ids(List.of(first, second))))
+                .isEqualTo(new AnalyticsAggregate(1, 1));
+        assertThat(repository.operationsForTraces("analytics.other", ids(List.of(first))))
+                .isEqualTo(new AnalyticsAggregate(1, 0));
+        assertThat(repository.operationsForTraces("analytics.login", List.of())).isEqualTo(AnalyticsAggregate.ZERO);
+        assertThat(repository.operationsForTraces("missing", ids(List.of(first))))
+                .isEqualTo(AnalyticsAggregate.ZERO);
+        assertThat(repository.operationMembers(window, "analytics.login"))
+                .hasSize(3)
+                .allMatch(member -> member.operationId().equals(login) && member.hasErrors());
+        assertThat(repository.operationMembersForTraces("analytics.login", ids(List.of(first, second))))
+                .hasSize(2);
+        assertThat(repository.operationMembersForTraces("analytics.login", List.of()))
+                .isEmpty();
+        assertThat(repository.operationMembers(window(DAY.plusSeconds(45), TO), "analytics.login"))
+                .isEmpty();
     }
 
     @Test

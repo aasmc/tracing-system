@@ -100,7 +100,6 @@ class ImportantTraceControllerIT {
         }
         if (!seeded.isEmpty()) {
             List<UUID> ids = seeded.stream().map(TraceId::toUuid).toList();
-            jdbc.update("DELETE FROM tc.important_trace WHERE trace_id IN (:ids)", Map.of("ids", ids));
         }
         importantWriter.deleteOrphanedResources(100);
         clock.reset();
@@ -274,6 +273,7 @@ class ImportantTraceControllerIT {
                         span.status().code() == ru.aasmc.tracing.collector.domain.trace.StatusCode.ERROR,
                         List.of(new ImportantTraceCopy.RuleMatch(ruleId, ruleName, expiresAt)))),
                 NOW);
+        ordinary.refreshImportant();
         TestRoles.asQuery();
     }
 

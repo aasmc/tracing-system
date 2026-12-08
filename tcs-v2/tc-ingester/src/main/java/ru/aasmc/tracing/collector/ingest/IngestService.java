@@ -128,15 +128,16 @@ public class IngestService {
             }
         }
         IngestBatchBuilder.BuiltBatch built = batchBuilder.build(accepted);
-        IngestBatch batch = withoutFreshResources(built.batch());
-        writer.write(batch);
+        IngestBatch ordinaryBatch = withoutFreshResources(built.batch());
+        writer.write(ordinaryBatch);
         // ordinary и work уже завершены; сбой important откатит только JDBC-часть, а Kafka replay
-        // подтвердит ordinary documents повторным deterministic create
-        ImportantCopyResult important = importantIngest.ingest(batch, now);
-        recordWrittenResources(batch);
+        // подтвердит ordinary documents повторным deterministic create. Important получает полный пакет:
+        // свежесть ordinary resource не означает его видимость в search для нового трейса.
+        ImportantCopyResult important = importantIngest.ingest(built.batch(), now);
+        recordWrittenResources(ordinaryBatch);
         return IngestResult.of(
                 records.size(),
-                batch,
+                ordinaryBatch,
                 expired,
                 deadLettered,
                 keyMismatches,

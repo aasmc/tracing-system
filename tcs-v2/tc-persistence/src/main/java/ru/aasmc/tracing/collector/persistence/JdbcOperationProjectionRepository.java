@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
@@ -32,6 +33,7 @@ import ru.aasmc.tracing.collector.domain.trace.TraceSummary;
 public class JdbcOperationProjectionRepository implements OperationProjectionRepository {
 
     private static final int LOCK_NAMESPACE = 0x7463_6f70;
+    private static final UUID FIRST_UUID = new UUID(0, 0);
     private static final String SELECT_CHECKPOINT = """
             SELECT definition_name, definition_fingerprint, last_received_at, last_trace_id, projected_at
             FROM tc.operation_projection_checkpoint WHERE definition_name = :definition
@@ -117,24 +119,27 @@ public class JdbcOperationProjectionRepository implements OperationProjectionRep
     private static final String MEMBERS = """
             SELECT trace_id FROM tc.operation_trace WHERE operation_id = :operationId ORDER BY trace_id
             """;
-    private static final String REFRESH_IMPORTANT = """
-            UPDATE tc.operation_trace m SET is_important = true
-            WHERE NOT m.is_important AND EXISTS (
-                SELECT 1 FROM tc.important_trace t
-                WHERE t.trace_id = m.trace_id AND t.expires_at > :now)
+    private static final String IMPORTANT_CANDIDATES = """
+            SELECT trace_id FROM tc.operation_trace
+            WHERE NOT is_important AND trace_id > :after ORDER BY trace_id LIMIT 1000
+            """;
+    private static final String MARK_IMPORTANT = """
+            UPDATE tc.operation_trace SET is_important = true
+            WHERE NOT is_important AND trace_id = ANY (:traceIds::uuid[])
             """;
     private static final String DELETE_ORDINARY = """
             DELETE FROM tc.operation_instance i
             WHERE i.updated_at < :ordinaryCutoff
               AND NOT EXISTS (SELECT 1 FROM tc.operation_trace m WHERE m.operation_id = i.id AND m.is_important)
             """;
-    private static final String DELETE_EXPIRED_IMPORTANT = """
-            DELETE FROM tc.operation_instance i
+    private static final String IMPORTANT_OPERATION_IDS = """
+            SELECT i.id FROM tc.operation_instance i
             WHERE EXISTS (SELECT 1 FROM tc.operation_trace m WHERE m.operation_id = i.id AND m.is_important)
-              AND NOT EXISTS (
-                  SELECT 1 FROM tc.operation_trace m
-                  JOIN tc.important_trace t ON t.trace_id = m.trace_id AND t.expires_at > :now
-                  WHERE m.operation_id = i.id AND m.is_important)
+              AND i.id > :after
+            ORDER BY i.id LIMIT 1000
+            """;
+    private static final String DELETE_OPERATIONS_BY_ID = """
+            DELETE FROM tc.operation_instance WHERE id = ANY (:ids::uuid[])
             """;
 
     private final NamedParameterJdbcTemplate jdbc;
@@ -279,15 +284,57 @@ public class JdbcOperationProjectionRepository implements OperationProjectionRep
 
     @Override
     public void refreshImportantFlags(Instant now) {
-        jdbc.update(REFRESH_IMPORTANT, Map.of("now", Timestamp.from(now)));
+        UUID after = FIRST_UUID;
+        while (true) {
+            List<UUID> page = jdbc.queryForList(IMPORTANT_CANDIDATES, Map.of("after", after), UUID.class);
+            if (page.isEmpty()) {
+                return;
+            }
+            Set<TraceId> live = importantMetadata
+                    .unexpired(page.stream().map(TraceId::fromUuid).toList(), now)
+                    .keySet();
+            if (!live.isEmpty()) {
+                jdbc.update(
+                        MARK_IMPORTANT,
+                        Map.of(
+                                "traceIds",
+                                JdbcArrays.of(
+                                        "uuid",
+                                        live.stream().map(TraceId::toUuid).toArray(UUID[]::new))));
+            }
+            after = page.getLast();
+        }
     }
 
     @Override
     public int cleanup(Instant now, Duration ordinaryRetention) {
         int ordinary =
                 jdbc.update(DELETE_ORDINARY, Map.of("ordinaryCutoff", Timestamp.from(now.minus(ordinaryRetention))));
-        int important = jdbc.update(DELETE_EXPIRED_IMPORTANT, Map.of("now", Timestamp.from(now)));
-        return ordinary + important;
+        return ordinary + deleteExpiredImportant(now);
+    }
+
+    /** Удаляет important operations ограниченными keyset pages после проверки live registry каждого member. */
+    private int deleteExpiredImportant(Instant now) {
+        int deleted = 0;
+        UUID after = FIRST_UUID;
+        while (true) {
+            List<UUID> page = jdbc.queryForList(IMPORTANT_OPERATION_IDS, Map.of("after", after), UUID.class);
+            if (page.isEmpty()) {
+                return deleted;
+            }
+            List<UUID> expired = new ArrayList<>();
+            for (UUID operationId : page) {
+                List<TraceId> members = memberIds(operationId);
+                if (importantMetadata.unexpired(members, now).isEmpty()) {
+                    expired.add(operationId);
+                }
+            }
+            if (!expired.isEmpty()) {
+                deleted += jdbc.update(
+                        DELETE_OPERATIONS_BY_ID, Map.of("ids", JdbcArrays.of("uuid", expired.toArray(UUID[]::new))));
+            }
+            after = page.getLast();
+        }
     }
 
     @Override

@@ -9,9 +9,8 @@ import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 
 /**
  * Запись и обслуживание долговременного хранилища важных трейсов. Все операции идемпотентны: естественные
- * ключи и {@code ON CONFLICT} делают повтор пакета или backfill безопасным. Вызывается в транзакции
- * вызывающего — в транзакции обычного пакета (копия атомарна с обычной записью) или в отдельной транзакции
- * обслуживания.
+ * ключи делают повтор пакета или backfill безопасным. Реализация выбирает собственный механизм согласованности;
+ * OpenSearch использует deterministic copies, realtime registry и CAS вместо транзакции PostgreSQL.
  */
 public interface ImportantTraceWriter {
 
@@ -38,6 +37,20 @@ public interface ImportantTraceWriter {
     ImportantCopyResult copyImportant(List<ImportantTraceCopy> traces, Instant now);
 
     /**
+     * Копирует важные трейсы с явным текущим пакетом. OpenSearch использует исходные строки пакета, потому что его
+     * обычный search ещё может не видеть только что принятые документы. JDBC по умолчанию сохраняет прежнее чтение
+     * обычных таблиц в транзакции вызывающего.
+     *
+     * @param batch текущий ordinary пакет, уже переданный ordinary writer
+     * @param traces трейсы для копирования
+     * @param now текущее время совпадения и обновления реестра
+     * @return число обработанных трейсов и новых important spans
+     */
+    default ImportantCopyResult copyImportant(IngestBatch batch, List<ImportantTraceCopy> traces, Instant now) {
+        return copyImportant(traces, now);
+    }
+
+    /**
      * Кандидаты backfill для одного правила: трейсы, у которых в обычном индексе атрибутов есть все пары
      * критериев ({@code AND}), начиная строго после {@code afterTraceId} по возрастанию идентификатора.
      *
@@ -58,7 +71,19 @@ public interface ImportantTraceWriter {
     Map<UUID, TraceStats> findTraceStats(Collection<UUID> traceIds);
 
     /**
-     * Удаляет истёкшие строки реестра пакетом; спаны, атрибуты и совпадения удаляются каскадом.
+     * Статистика с учётом текущего пакета, который ещё может отсутствовать в обычном search. Реализация по умолчанию
+     * использует прежний источник; OpenSearch объединяет найденные ordinary spans со spans текущего batch.
+     *
+     * @param batch текущий ordinary пакет
+     * @param traceIds идентификаторы нужных трейсов
+     * @return статистика только трейсов, для которых найден хотя бы один спан
+     */
+    default Map<UUID, TraceStats> findTraceStats(IngestBatch batch, Collection<UUID> traceIds) {
+        return findTraceStats(traceIds);
+    }
+
+    /**
+     * Удаляет истёкшие трейсы ограниченной страницей вместе с их спанами, атрибутами и совпадениями.
      *
      * @param now текущее время; удаляются трейсы с {@code expires_at <= now}
      * @param limit наибольшее число трейсов за вызов

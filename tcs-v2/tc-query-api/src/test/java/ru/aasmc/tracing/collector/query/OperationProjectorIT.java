@@ -14,7 +14,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -29,7 +28,6 @@ import ru.aasmc.tracing.collector.domain.trace.TraceId;
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchTraceReader;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceCopy;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceWriter;
-import ru.aasmc.tracing.collector.persistence.JdbcOperationWorkRequestRepository;
 import ru.aasmc.tracing.collector.persistence.OperationProjectionRepository;
 import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.ProjectionCheckpoint;
@@ -360,51 +358,32 @@ class OperationProjectorIT {
     }
 
     @Test
-    @DisplayName(
-            "important commit после cleanup snapshot оставляет pending и восстанавливает операцию после ordinary expiry")
+    @DisplayName("important writer повторно ставит work request и восстанавливает операцию после ordinary expiry")
     void importantCommitAfterCleanupSnapshotRestoresOperation() throws Exception {
         TraceId traceId = seed(Map.of(IdpScenario.SESSION_KEY, "late-important"), DAY);
         projector.runOnce();
         clock.setInstant(NOW.plus(Duration.ofHours(2)));
+        projector.runOnce();
+        assertThat(repository.findByCorrelation(
+                        "projection.idp.login", new KeyValue(IdpScenario.SESSION_KEY, "late-important")))
+                .isEmpty();
         TestRoles.asIngester();
-        try (Connection connection = dataSource.getConnection()) {
-            TestRoles.asQuery();
-            connection.setAutoCommit(false);
-            NamedParameterJdbcTemplate connectionJdbc = connectionJdbc(connection);
-            OpenSearchImportantFixtureWriter writer = new OpenSearchImportantFixtureWriter(
-                    connectionJdbc, new JdbcOperationWorkRequestRepository(connectionJdbc), ordinaryReader, openSearch);
-            copyImportant(writer, traceId);
+        copyImportant(importantWriter, traceId);
+        ordinary.refreshImportant();
+        dropOrdinary(traceId);
 
-            CompletableFuture<Integer> cleanup = CompletableFuture.supplyAsync(() -> {
-                TestRoles.asQuery();
-                try {
-                    return projector.runOnce();
-                } finally {
-                    TestRoles.clear();
-                }
-            });
-            awaitQueueCleanupLock();
-            connection.commit();
-            assertThat(cleanup.get(5, TimeUnit.SECONDS)).isZero();
-            assertThat(repository.findByCorrelation(
-                            "projection.idp.login", new KeyValue(IdpScenario.SESSION_KEY, "late-important")))
-                    .isEmpty();
-            dropOrdinary(traceId);
-
-            assertThat(projector.runOnce()).isGreaterThanOrEqualTo(1);
-            BusinessOperationView view =
-                    service.operation("projection.idp.login", new KeyValue(IdpScenario.SESSION_KEY, "late-important"));
-            assertThat(view.traces()).hasSize(1);
-            assertThat(view.traces().getFirst().summary().traceId()).isEqualTo(traceId.toHex());
-            assertThat(view.traces().getFirst().summary().important()).isTrue();
-            assertThat(view.traces().getFirst().linkingValues()).hasSize(1);
-            BusinessOperationView.LinkingValue linking =
-                    view.traces().getFirst().linkingValues().getFirst();
-            assertThat(linking.key()).isEqualTo(IdpScenario.SESSION_KEY);
-            assertThat(linking.value()).isEqualTo("late-important");
-        } finally {
-            TestRoles.asQuery();
-        }
+        assertThat(projector.runOnce()).isGreaterThanOrEqualTo(1);
+        BusinessOperationView view =
+                service.operation("projection.idp.login", new KeyValue(IdpScenario.SESSION_KEY, "late-important"));
+        assertThat(view.traces()).hasSize(1);
+        assertThat(view.traces().getFirst().summary().traceId()).isEqualTo(traceId.toHex());
+        assertThat(view.traces().getFirst().summary().important()).isTrue();
+        assertThat(view.traces().getFirst().linkingValues()).hasSize(1);
+        BusinessOperationView.LinkingValue linking =
+                view.traces().getFirst().linkingValues().getFirst();
+        assertThat(linking.key()).isEqualTo(IdpScenario.SESSION_KEY);
+        assertThat(linking.value()).isEqualTo("late-important");
+        TestRoles.asQuery();
     }
 
     private TraceId seed(Map<String, String> values, Instant start) {
@@ -431,6 +410,7 @@ class OperationProjectorIT {
     private void copyImportant(TraceId traceId) {
         TestRoles.asIngester();
         copyImportant(importantWriter, traceId);
+        ordinary.refreshImportant();
         TestRoles.asQuery();
     }
 
@@ -489,7 +469,6 @@ class OperationProjectorIT {
         jdbc.update("DELETE FROM tc.operation_work_request", Map.of());
         if (!seeded.isEmpty()) {
             List<UUID> ids = seeded.stream().map(TraceId::toUuid).toList();
-            jdbc.update("DELETE FROM tc.important_trace WHERE trace_id IN (:ids)", Map.of("ids", ids));
             importantWriter.deleteOrphanedResources(100);
             seeded.clear();
         }

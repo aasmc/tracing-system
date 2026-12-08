@@ -139,6 +139,40 @@ class OpenSearchSnapshotIT {
     }
 
     @Test
+    @DisplayName("operation criteria/membership/group values используют service-owned PIT, PIT удалён")
+    void given_writeBetweenCriteriaAndGroupValues_when_operationAnalytics_then_oneSnapshot() throws Exception {
+        TraceId traceId = seedOperation("code-original", "alpha");
+        AnalyticsWidget widget = new AnalyticsWidget(
+                UUID.randomUUID(),
+                "snapshot-operation-groups",
+                AnalyticsMetricType.OPERATIONS,
+                "snapshot.login",
+                GROUP,
+                0,
+                true,
+                1,
+                NOW,
+                NOW,
+                List.of(
+                        new KeyValue(IdpScenario.SESSION_KEY, "session-original"),
+                        new KeyValue(IdpScenario.CODE_KEY, "code-original")));
+        widgets.insert(widget);
+        widgetId = widget.id();
+        MutatingOpenSearchClient.beforeValues(
+                () -> mutate(traceId, "0000000000000002", "session-original", "code-original", "beta", false));
+
+        AnalyticsResponse response = analytics.aggregate("PT1H");
+
+        assertThat(response.results()).singleElement().satisfies(result -> {
+            assertThat(result.groups()).hasSize(1);
+            assertThat(result.groups().getFirst().value()).isEqualTo("alpha");
+            assertThat(result.groups().getFirst().count()).isEqualTo(1);
+            assertThat(result.groups().getFirst().errorCount()).isZero();
+        });
+        assertThat(openSearch.getAllPits().pits()).isEmpty();
+    }
+
+    @Test
     @DisplayName("summary и linking values одной operation не смешивают snapshots, PIT удалён")
     void given_writeBetweenSummaryAndLinks_when_operationView_then_oneSnapshotAndPitDeleted() throws Exception {
         TraceId traceId = seedOperation("code-original", "alpha");

@@ -16,6 +16,15 @@ final class OpenSearchOrdinaryFixture {
         this.client = client;
     }
 
+    /** Делает production important Bulk/search видимыми немедленно только в маленьких функциональных тестах. */
+    void refreshImportant() {
+        try {
+            client.indices().refresh(refresh -> refresh.index("tc-important-*-v1"));
+        } catch (IOException exception) {
+            throw new IllegalStateException("Cannot refresh important OpenSearch fixture", exception);
+        }
+    }
+
     void delete(TraceId traceId) {
         try {
             var response = client.deleteByQuery(delete -> delete.index("tc-span-read-v1", "tc-attribute-read-v1")

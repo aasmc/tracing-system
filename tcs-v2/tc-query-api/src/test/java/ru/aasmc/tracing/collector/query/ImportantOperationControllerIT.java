@@ -96,7 +96,6 @@ class ImportantOperationControllerIT {
         if (!traceIds.isEmpty()) {
             List<UUID> ids = traceIds.stream().map(TraceId::toUuid).toList();
             jdbc.update("DELETE FROM tc.operation_work_request WHERE trace_id IN (:ids)", Map.of("ids", ids));
-            jdbc.update("DELETE FROM tc.important_trace WHERE trace_id IN (:ids)", Map.of("ids", ids));
         }
         importantWriter.deleteOrphanedResources(100);
         clock.reset();
@@ -203,6 +202,7 @@ class ImportantOperationControllerIT {
                         false,
                         List.of(new ImportantTraceCopy.RuleMatch(UUID.randomUUID(), "Important", expiresAt)))),
                 NOW);
+        ordinary.refreshImportant();
         TestRoles.asQuery();
     }
 

@@ -2,6 +2,7 @@ package ru.aasmc.tracing.collector.ingest;
 
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.UUID;
 import org.opensearch.client.opensearch.OpenSearchClient;
 import org.springframework.context.annotation.Bean;
@@ -25,13 +26,14 @@ import ru.aasmc.tracing.collector.ingest.partition.PartitionMaintenanceScheduler
 import ru.aasmc.tracing.collector.ingest.partition.StartupPartitionMaintenance;
 import ru.aasmc.tracing.collector.ingest.write.IngestBatchBuilder;
 import ru.aasmc.tracing.collector.ingest.write.ResourceWriteCache;
+import ru.aasmc.tracing.collector.opensearch.important.OpenSearchImportantTraceWriter;
+import ru.aasmc.tracing.collector.opensearch.query.OpenSearchQueryExecutor;
 import ru.aasmc.tracing.collector.opensearch.schema.OpenSearchIndexRepository;
 import ru.aasmc.tracing.collector.opensearch.schema.OpenSearchSchemaProvisioner;
 import ru.aasmc.tracing.collector.opensearch.write.OpenSearchSpanBatchWriter;
 import ru.aasmc.tracing.collector.persistence.ImportantRuleRepository;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceWriter;
 import ru.aasmc.tracing.collector.persistence.JdbcImportantRuleRepository;
-import ru.aasmc.tracing.collector.persistence.JdbcImportantTraceWriter;
 import ru.aasmc.tracing.collector.persistence.JdbcOperationWorkRequestRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcPartitionRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcRuntimeSettingsRevisionRepository;
@@ -51,7 +53,6 @@ import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
     JdbcPartitionRepository.class,
     JdbcImportantRuleRepository.class,
     JdbcRuntimeSettingsRevisionRepository.class,
-    JdbcImportantTraceWriter.class,
     JdbcOperationWorkRequestRepository.class
 })
 public class IngesterConfiguration {
@@ -97,6 +98,22 @@ public class IngesterConfiguration {
             ResourceWriteCache resourceCache,
             MeterRegistry registry) {
         return new OpenSearchSpanBatchWriter(client, workRequests, "tc", registry, resourceCache::isStale);
+    }
+
+    /** Ограничивает important ordinary/backfill чтения двумя короткими PIT и пятисекундным server timeout. */
+    @Bean
+    OpenSearchQueryExecutor openSearchQueryExecutor(OpenSearchClient client) {
+        return new OpenSearchQueryExecutor(client, Duration.ofSeconds(5), 2);
+    }
+
+    /** Заменяет JDBC important writer production OpenSearch registry/copies без dual write. */
+    @Bean
+    ImportantTraceWriter importantTraceWriter(
+            OpenSearchClient client,
+            OpenSearchQueryExecutor executor,
+            JdbcOperationWorkRequestRepository workRequests,
+            MeterRegistry registry) {
+        return new OpenSearchImportantTraceWriter(client, executor, workRequests, registry, "tc");
     }
 
     @Bean

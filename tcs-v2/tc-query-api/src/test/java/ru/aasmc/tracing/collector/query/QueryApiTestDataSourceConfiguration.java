@@ -20,11 +20,12 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.core.Ordered;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.web.filter.OncePerRequestFilter;
-import ru.aasmc.tracing.collector.opensearch.query.OpenSearchTraceReader;
+import ru.aasmc.tracing.collector.opensearch.important.OpenSearchImportantTraceWriter;
+import ru.aasmc.tracing.collector.opensearch.query.OpenSearchQueryExecutor;
 import ru.aasmc.tracing.collector.opensearch.schema.OpenSearchIndexRepository;
 import ru.aasmc.tracing.collector.opensearch.schema.OpenSearchSchemaProvisioner;
+import ru.aasmc.tracing.collector.persistence.ImportantTraceWriter;
 import ru.aasmc.tracing.collector.persistence.JdbcPartitionRepository;
 import ru.aasmc.tracing.collector.persistence.OperationWorkRequestRepository;
 import ru.aasmc.tracing.testinfra.RoleSwitchingDataSource;
@@ -62,12 +63,12 @@ class QueryApiTestDataSourceConfiguration {
     }
 
     @Bean
-    OpenSearchImportantFixtureWriter importantTraceWriter(
-            NamedParameterJdbcTemplate jdbc,
+    ImportantTraceWriter importantTraceWriter(
+            OpenSearchClient client,
+            OpenSearchQueryExecutor executor,
             OperationWorkRequestRepository workRequests,
-            OpenSearchTraceReader reader,
-            OpenSearchClient client) {
-        return new OpenSearchImportantFixtureWriter(jdbc, workRequests, reader, client);
+            MeterRegistry registry) {
+        return new OpenSearchImportantTraceWriter(client, executor, workRequests, registry, "tc");
     }
 
     @Bean

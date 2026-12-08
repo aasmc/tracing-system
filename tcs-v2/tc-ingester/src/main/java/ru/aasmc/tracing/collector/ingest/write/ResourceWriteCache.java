@@ -70,6 +70,11 @@ public final class ResourceWriteCache {
         return written.size();
     }
 
+    /** Удаляет всю freshness-информацию, например при пересоздании хранилища в управляемом окружении. */
+    public void clear() {
+        written.clear();
+    }
+
     /**
      * Проверяет freshness только в указанном bucket. Отсутствие пары всегда означает stale, даже если тот же hash
      * свеж в другом bucket. Внутри существующей пары решение зависит от receivedAt и refresh interval.

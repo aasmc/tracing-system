@@ -34,10 +34,9 @@ import ru.aasmc.tracing.testinfra.TcContainers;
  * суперпользователем контейнера, {@code SET ROLE} на каждой выдаче; без явной роли поток получает боевую
  * {@code tc_ingester} — так фоновые потоки слушателя и планировщика работают как в production) и записывающая
  * замена мёртвой очереди — она {@code @Primary}, поэтому сервис приёма получает её вместо Kafka-реализации.
- * Прежние messaging contract fixtures по умолчанию сохраняют JDBC ordinary writer с наблюдением роли;
- * {@code OpenSearchWriteFailureIT} отключает этот override и проверяет production OpenSearch writer отдельно.
- * Репозиторий партиций только делегирует JDBC contract-вызовы и записывает роль в {@link AsyncRoleProbe}.
- * Composite maintainer обеспечивает partitions обоих backends в старых fixtures и в production OpenSearch тесте.
+ * JDBC ordinary writer включается только явным {@code tc.test.jdbc-writer=true} для role contract test;
+ * остальные fixtures используют production OpenSearch writer без dual write. Репозиторий партиций делегирует JDBC
+ * contract-вызовы и записывает роль в {@link AsyncRoleProbe}. Composite maintainer включается тем же opt-in свойством.
  */
 @TestConfiguration(proxyBeanMethods = false)
 class IngesterTestConfiguration {
@@ -67,6 +66,7 @@ class IngesterTestConfiguration {
     }
 
     @Bean
+    @ConditionalOnProperty(name = "tc.test.jdbc-writer", havingValue = "true", matchIfMissing = false)
     PartitionMaintainer jdbcPartitionMaintainer(
             PartitionRepository partitions,
             IngesterProperties properties,
@@ -85,6 +85,7 @@ class IngesterTestConfiguration {
 
     @Bean
     @Primary
+    @ConditionalOnProperty(name = "tc.test.jdbc-writer", havingValue = "true", matchIfMissing = false)
     OrdinaryIndexMaintainer compositeOrdinaryIndexMaintainer(
             OpenSearchIndexMaintainer openSearch, PartitionMaintainer jdbc) {
         return new OrdinaryIndexMaintainer() {
@@ -112,7 +113,7 @@ class IngesterTestConfiguration {
     /** Писатель спанов с наблюдением роли: вызывается на потоке слушателя Kafka внутри транзакции приёма. */
     @Bean
     @Primary
-    @ConditionalOnProperty(name = "tc.test.jdbc-writer", havingValue = "true", matchIfMissing = true)
+    @ConditionalOnProperty(name = "tc.test.jdbc-writer", havingValue = "true", matchIfMissing = false)
     SpanBatchWriter roleObservingSpanBatchWriter(
             NamedParameterJdbcTemplate jdbc, OperationWorkRequestRepository workRequests, AsyncRoleProbe probe) {
         SpanBatchWriter delegate = new JdbcSpanBatchWriter(jdbc, workRequests);

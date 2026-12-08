@@ -17,13 +17,13 @@ import ru.aasmc.tracing.collector.domain.trace.TraceSummary;
 public class RoutingTraceSummaryRepository implements TraceSummaryRepository {
 
     private final TraceSummaryRepository ordinary;
-    private final JdbcImportantTraceSummaryRepository important;
+    private final TraceSummaryRepository important;
     private final ImportantTraceMetadataRepository registry;
     private final Clock clock;
 
     public RoutingTraceSummaryRepository(
             @Qualifier("ordinaryTraceSummaryRepository") TraceSummaryRepository ordinary,
-            JdbcImportantTraceSummaryRepository important,
+            @Qualifier("importantTraceSummaryRepository") TraceSummaryRepository important,
             ImportantTraceMetadataRepository registry,
             Clock clock) {
         this.ordinary = ordinary;

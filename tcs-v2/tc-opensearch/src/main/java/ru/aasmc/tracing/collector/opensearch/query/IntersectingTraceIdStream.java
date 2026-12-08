@@ -2,6 +2,7 @@ package ru.aasmc.tracing.collector.opensearch.query;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.opensearch.client.opensearch._types.SortOrder;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 
 /**
@@ -12,12 +13,19 @@ import ru.aasmc.tracing.collector.domain.trace.TraceId;
 final class IntersectingTraceIdStream {
 
     private final List<TraceIdCursorStream> streams;
+    private final SortOrder order;
 
     IntersectingTraceIdStream(List<TraceIdCursorStream> streams) {
+        this(streams, SortOrder.Desc);
+    }
+
+    /** Создаёт точное пересечение в общем для всех курсоров направлении. */
+    IntersectingTraceIdStream(List<TraceIdCursorStream> streams, SortOrder order) {
         if (streams.isEmpty()) {
             throw new IllegalArgumentException("Trace ID intersection requires at least one stream");
         }
         this.streams = streams;
+        this.order = order;
     }
 
     /** Возвращает не более limit общих ID без дублей, сохраняя глобальный DESC порядок. */
@@ -33,7 +41,7 @@ final class IntersectingTraceIdStream {
             }
             boolean allEqual = true;
             for (TraceIdCursorStream stream : streams) {
-                while (stream.peek() != null && stream.peek().compareTo(candidate) > 0) {
+                while (stream.peek() != null && isAfter(stream.peek(), candidate)) {
                     stream.next();
                 }
                 if (!candidate.equals(stream.peek())) {
@@ -59,10 +67,15 @@ final class IntersectingTraceIdStream {
             if (head == null) {
                 return null;
             }
-            if (candidate == null || head.compareTo(candidate) > 0) {
+            if (candidate == null || isAfter(head, candidate)) {
                 candidate = head;
             }
         }
         return candidate;
+    }
+
+    private boolean isAfter(TraceId value, TraceId cursor) {
+        int comparison = value.compareTo(cursor);
+        return order == SortOrder.Desc ? comparison > 0 : comparison < 0;
     }
 }

@@ -17,14 +17,14 @@ import ru.aasmc.tracing.collector.domain.operation.Correlation;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 import ru.aasmc.tracing.collector.domain.trace.TraceSummary;
+import ru.aasmc.tracing.collector.opensearch.important.OpenSearchImportantTraceAttributeLinks;
+import ru.aasmc.tracing.collector.opensearch.important.OpenSearchImportantTraceSummaryRepository;
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchQueryExecutor;
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchReadSession;
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchTraceAttributeLinks;
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchTraceSummaryRepository;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceMetadata;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceMetadataRepository;
-import ru.aasmc.tracing.collector.persistence.JdbcImportantTraceAttributeLinks;
-import ru.aasmc.tracing.collector.persistence.JdbcImportantTraceSummaryRepository;
 import ru.aasmc.tracing.collector.persistence.OperationProjectionRepository;
 import ru.aasmc.tracing.collector.persistence.ProjectionCheckpoint;
 import ru.aasmc.tracing.collector.persistence.StoredOperation;
@@ -40,9 +40,9 @@ class BusinessOperationServiceImpl implements BusinessOperationService {
     private final BusinessOperationProperties properties;
     private final OperationProjectionRepository projection;
     private final OpenSearchTraceSummaryRepository ordinarySummaries;
-    private final JdbcImportantTraceSummaryRepository importantSummaries;
+    private final OpenSearchImportantTraceSummaryRepository importantSummaries;
     private final OpenSearchTraceAttributeLinks ordinaryLinks;
-    private final JdbcImportantTraceAttributeLinks importantLinks;
+    private final OpenSearchImportantTraceAttributeLinks importantLinks;
     private final AttributeKeysCache keysCache;
     private final QueryTransactions transactions;
     private final OpenSearchQueryExecutor queryExecutor;
@@ -53,9 +53,9 @@ class BusinessOperationServiceImpl implements BusinessOperationService {
             BusinessOperationProperties properties,
             OperationProjectionRepository projection,
             OpenSearchTraceSummaryRepository ordinarySummaries,
-            JdbcImportantTraceSummaryRepository importantSummaries,
+            OpenSearchImportantTraceSummaryRepository importantSummaries,
             OpenSearchTraceAttributeLinks ordinaryLinks,
-            JdbcImportantTraceAttributeLinks importantLinks,
+            OpenSearchImportantTraceAttributeLinks importantLinks,
             AttributeKeysCache keysCache,
             QueryTransactions transactions,
             OpenSearchQueryExecutor queryExecutor,

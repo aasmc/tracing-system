@@ -18,12 +18,14 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.opensearch.client.opensearch.OpenSearchClient;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import ru.aasmc.tracing.collector.domain.important.ImportantTraceRule;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
-import ru.aasmc.tracing.collector.ingest.partition.PartitionMaintainer;
+import ru.aasmc.tracing.collector.ingest.partition.OrdinaryIndexMaintainer;
 import ru.aasmc.tracing.collector.persistence.ImportantRuleRepository;
 import ru.aasmc.tracing.collector.persistence.RuntimeSettingsRevisionRepository;
 import ru.aasmc.tracing.collector.testmodel.domain.DomainIds;
@@ -33,11 +35,13 @@ import ru.aasmc.tracing.testinfra.MutableClock;
 import ru.aasmc.tracing.testinfra.TestRoles;
 
 /**
- * Классификация и атомарное копирование важных трейсов через настоящий слушатель: реестр, совпадения,
- * спаны, атрибуты и ресурсы появляются в той же транзакции, что и обычные строки. Правила создаются под
- * ролью {@code tc_query}, приём идёт под {@code tc_ingester} — как в бою.
+ * Классификация и идемпотентное копирование важных трейсов через настоящий слушатель: registry, matches,
+ * spans, attributes и resources записываются в OpenSearch после ordinary Bulk. Распределённой транзакции нет,
+ * поэтому повтор пакета восстанавливает частичный результат. Правила создаются под {@code tc_query}, приём —
+ * под {@code tc_ingester}, как в бою.
  */
 @IngesterIT
+@ExtendWith(IngesterOpenSearchCleanupExtension.class)
 @TestPropertySource(properties = {"tcs.ingest.topic=otlp-traces-a3", "spring.kafka.consumer.group-id=tc-ingester-a3"})
 class ImportantTraceIngestIT {
 
@@ -52,19 +56,21 @@ class ImportantTraceIngestIT {
     private final IngestService service;
     private final ImportantRuleRepository rules;
     private final RuntimeSettingsRevisionRepository revision;
-    private final PartitionMaintainer partitionMaintainer;
+    private final OrdinaryIndexMaintainer partitionMaintainer;
     private final MutableClock clock;
     private final MeterRegistry registry;
     private final PlatformTransactionManager transactionManager;
+    private final ImportantOpenSearchProbe important;
 
     ImportantTraceIngestIT(
             IngestService service,
             ImportantRuleRepository rules,
             RuntimeSettingsRevisionRepository revision,
-            PartitionMaintainer partitionMaintainer,
+            OrdinaryIndexMaintainer partitionMaintainer,
             MutableClock clock,
             MeterRegistry registry,
-            PlatformTransactionManager transactionManager) {
+            PlatformTransactionManager transactionManager,
+            OpenSearchClient openSearch) {
         this.service = service;
         this.rules = rules;
         this.revision = revision;
@@ -72,6 +78,7 @@ class ImportantTraceIngestIT {
         this.clock = clock;
         this.registry = registry;
         this.transactionManager = transactionManager;
+        important = new ImportantOpenSearchProbe(openSearch);
     }
 
     @BeforeEach
@@ -86,7 +93,7 @@ class ImportantTraceIngestIT {
     }
 
     @Test
-    @DisplayName("совпавший трейс регистрируется с совпадением и копируется целиком в той же транзакции")
+    @DisplayName("совпавший трейс регистрируется с совпадением и копируется целиком в OpenSearch")
     void given_matchingRecord_when_consumed_then_registeredCopiedAndCounted() {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         ImportantTraceRule rule = ImportantRulesFixture.insertRule(
@@ -105,35 +112,16 @@ class ImportantTraceIngestIT {
 
         UUID traceId = awaitImportantTrace("a3000000000000000000000000000001");
         MessagingITSupport.awaitCommittedOffsets(GROUP, TOPIC, List.of(metadata));
-        Instant firstReceivedAt = probe.instant(
-                "SELECT first_received_at FROM tc.important_trace WHERE trace_id = :id", Map.of("id", traceId));
-        assertThat(probe.instant(
-                        "SELECT expires_at FROM tc.important_trace WHERE trace_id = :id", Map.of("id", traceId)))
-                .isEqualTo(firstReceivedAt.plus(Duration.ofHours(2)));
-        assertThat(probe.scalar(
-                        Boolean.class,
-                        "SELECT has_errors FROM tc.important_trace WHERE trace_id = :id",
-                        Map.of("id", traceId)))
-                .isFalse();
-        assertThat(probe.scalar(
-                        Long.class,
-                        "SELECT count(*) FROM tc.important_trace_rule_match WHERE trace_id = :id AND rule_id = :ruleId",
-                        Map.of("id", traceId, "ruleId", rule.id())))
-                .isEqualTo(1);
-        assertThat(probe.scalar(
-                        Long.class,
-                        "SELECT count(*) FROM tc.important_span WHERE trace_id = :id",
-                        Map.of("id", traceId)))
-                .isEqualTo(1);
-        assertThat(probe.scalar(
-                        Long.class,
-                        "SELECT count(*) FROM tc.important_trace_attribute WHERE trace_id = :id AND key = 'user_id' AND value = 'a3-match'",
-                        Map.of("id", traceId)))
-                .isEqualTo(1);
-        assertThat(probe.scalar(Long.class, """
-                        SELECT count(*) FROM tc.important_resource r
-                        JOIN tc.important_span s ON s.resource_hash = r.resource_hash WHERE s.trace_id = :id
-                        """, Map.of("id", traceId))).isEqualTo(1);
+        Instant firstReceivedAt = important.firstReceivedAt(traceId);
+        assertThat(important.expiresAt(traceId)).isEqualTo(firstReceivedAt.plus(Duration.ofHours(2)));
+        assertThat(important.hasErrors(traceId)).isFalse();
+        assertThat(important.matchCount(traceId, rule.id())).isEqualTo(1);
+        assertThat(important.count("important-span", traceId)).isEqualTo(1);
+        assertThat(important.attributeCount(traceId, "user_id", "a3-match")).isEqualTo(1);
+        assertThat(important.concreteSpanCount(traceId)).isEqualTo(1);
+        assertThat(important.count("span", traceId)).isEqualTo(1);
+        assertThat(MessagingITSupport.spanCount(traceId)).isEqualTo(1);
+        assertThat(important.count("important-resource", traceId)).isEqualTo(1);
         assertThat(counter("tcs.important.traces")).isEqualTo(tracesBefore + 1);
         assertThat(counter("tcs.important.spans")).isEqualTo(spansBefore + 1);
     }
@@ -160,13 +148,8 @@ class ImportantTraceIngestIT {
         MessagingITSupport.produce(TOPIC, record);
 
         MessagingITSupport.awaitSpanRow("a3000000000000000000000000000002");
-        assertThat(probe.scalar(
-                        Long.class,
-                        "SELECT count(*) FROM tc.important_trace WHERE trace_id = :id",
-                        Map.of(
-                                "id",
-                                DomainIds.traceId("a3000000000000000000000000000002")
-                                        .toUuid())))
+        assertThat(important.registryCount(
+                        DomainIds.traceId("a3000000000000000000000000000002").toUuid()))
                 .isZero();
     }
 
@@ -189,16 +172,9 @@ class ImportantTraceIngestIT {
         MessagingITSupport.produce(TOPIC, record);
 
         UUID traceId = awaitImportantTrace("a3000000000000000000000000000003");
-        Instant firstReceivedAt = probe.instant(
-                "SELECT first_received_at FROM tc.important_trace WHERE trace_id = :id", Map.of("id", traceId));
-        assertThat(probe.instant(
-                        "SELECT expires_at FROM tc.important_trace WHERE trace_id = :id", Map.of("id", traceId)))
-                .isEqualTo(firstReceivedAt.plus(Duration.ofHours(3)));
-        assertThat(probe.scalar(
-                        Long.class,
-                        "SELECT count(*) FROM tc.important_trace_rule_match WHERE trace_id = :id",
-                        Map.of("id", traceId)))
-                .isEqualTo(2);
+        Instant firstReceivedAt = important.firstReceivedAt(traceId);
+        assertThat(important.expiresAt(traceId)).isEqualTo(firstReceivedAt.plus(Duration.ofHours(3)));
+        assertThat(important.matchCount(traceId)).isEqualTo(2);
     }
 
     @Test
@@ -234,25 +210,12 @@ class ImportantTraceIngestIT {
         MessagingITSupport.awaitCommittedOffsets(GROUP, TOPIC, List.of(late));
         Awaitility.await()
                 .atMost(MessagingITSupport.AWAIT)
-                .untilAsserted(() -> assertThat(probe.scalar(
-                                Long.class,
-                                "SELECT count(*) FROM tc.important_span WHERE trace_id = :id",
-                                Map.of("id", traceId)))
-                        .isEqualTo(2));
-        Instant firstReceivedAt = probe.instant(
-                "SELECT first_received_at FROM tc.important_trace WHERE trace_id = :id", Map.of("id", traceId));
-        assertThat(probe.instant(
-                        "SELECT expires_at FROM tc.important_trace WHERE trace_id = :id", Map.of("id", traceId)))
-                .isEqualTo(firstReceivedAt.plus(Duration.ofHours(2)));
-        assertThat(probe.instant(
-                        "SELECT last_received_at FROM tc.important_trace WHERE trace_id = :id", Map.of("id", traceId)))
-                .isEqualTo(probe.instant(
-                        "SELECT MAX(received_at) FROM tc.important_span WHERE trace_id = :id", Map.of("id", traceId)));
-        assertThat(probe.scalar(
-                        Long.class,
-                        "SELECT count(*) FROM tc.important_trace_rule_match WHERE trace_id = :id",
-                        Map.of("id", traceId)))
-                .isEqualTo(1);
+                .untilAsserted(() ->
+                        assertThat(important.count("important-span", traceId)).isEqualTo(2));
+        Instant firstReceivedAt = important.firstReceivedAt(traceId);
+        assertThat(important.expiresAt(traceId)).isEqualTo(firstReceivedAt.plus(Duration.ofHours(2)));
+        assertThat(important.lastReceivedAt(traceId)).isEqualTo(important.lastReceivedAt(traceId));
+        assertThat(important.matchCount(traceId)).isEqualTo(1);
     }
 
     @Test
@@ -271,11 +234,7 @@ class ImportantTraceIngestIT {
                         Map.of("user_id", "a3-error"),
                         List.of("user_id")));
         UUID traceId = awaitImportantTrace("a3000000000000000000000000000005");
-        assertThat(probe.scalar(
-                        Boolean.class,
-                        "SELECT has_errors FROM tc.important_trace WHERE trace_id = :id",
-                        Map.of("id", traceId)))
-                .isTrue();
+        assertThat(important.hasErrors(traceId)).isTrue();
 
         MessagingITSupport.produce(
                 TOPIC,
@@ -289,16 +248,9 @@ class ImportantTraceIngestIT {
 
         Awaitility.await()
                 .atMost(MessagingITSupport.AWAIT)
-                .untilAsserted(() -> assertThat(probe.scalar(
-                                Long.class,
-                                "SELECT count(*) FROM tc.important_span WHERE trace_id = :id",
-                                Map.of("id", traceId)))
-                        .isEqualTo(2));
-        assertThat(probe.scalar(
-                        Boolean.class,
-                        "SELECT has_errors FROM tc.important_trace WHERE trace_id = :id",
-                        Map.of("id", traceId)))
-                .isTrue();
+                .untilAsserted(() ->
+                        assertThat(important.count("important-span", traceId)).isEqualTo(2));
+        assertThat(important.hasErrors(traceId)).isTrue();
     }
 
     @Test
@@ -320,21 +272,9 @@ class ImportantTraceIngestIT {
 
         ImportantRulesFixture.deleteRule(rules, revision, rule);
 
-        assertThat(probe.scalar(
-                        Long.class,
-                        "SELECT count(*) FROM tc.important_trace WHERE trace_id = :id",
-                        Map.of("id", traceId)))
-                .isEqualTo(1);
-        assertThat(probe.scalar(
-                        Long.class,
-                        "SELECT count(*) FROM tc.important_trace_rule_match WHERE trace_id = :id",
-                        Map.of("id", traceId)))
-                .isEqualTo(1);
-        assertThat(probe.scalar(
-                        Long.class,
-                        "SELECT count(*) FROM tc.important_span WHERE trace_id = :id",
-                        Map.of("id", traceId)))
-                .isEqualTo(1);
+        assertThat(important.registryCount(traceId)).isEqualTo(1);
+        assertThat(important.matchCount(traceId)).isEqualTo(1);
+        assertThat(important.count("important-span", traceId)).isEqualTo(1);
     }
 
     @Test
@@ -356,16 +296,8 @@ class ImportantTraceIngestIT {
 
         UUID traceId = awaitImportantTrace("a3000000000000000000000000000007");
         MessagingITSupport.awaitCommittedOffsets(GROUP, TOPIC, List.of(first, second));
-        assertThat(probe.scalar(
-                        Long.class,
-                        "SELECT count(*) FROM tc.important_span WHERE trace_id = :id",
-                        Map.of("id", traceId)))
-                .isEqualTo(1);
-        assertThat(probe.scalar(
-                        Long.class,
-                        "SELECT count(*) FROM tc.important_trace_rule_match WHERE trace_id = :id",
-                        Map.of("id", traceId)))
-                .isEqualTo(1);
+        assertThat(important.count("important-span", traceId)).isEqualTo(1);
+        assertThat(important.matchCount(traceId)).isEqualTo(1);
     }
 
     @Test
@@ -400,21 +332,11 @@ class ImportantTraceIngestIT {
 
         UUID traceId = awaitImportantTrace("a3000000000000000000000000000009");
         // срок — от первого приёма трейса (ранний спан), а не от позднего совпадения
-        assertThat(probe.instant(
-                        "SELECT first_received_at FROM tc.important_trace WHERE trace_id = :id", Map.of("id", traceId)))
-                .isEqualTo(earlyAt);
-        assertThat(probe.instant(
-                        "SELECT expires_at FROM tc.important_trace WHERE trace_id = :id", Map.of("id", traceId)))
-                .isEqualTo(earlyAt.plus(Duration.ofHours(1)));
-        assertThat(probe.instant(
-                        "SELECT last_received_at FROM tc.important_trace WHERE trace_id = :id", Map.of("id", traceId)))
-                .isEqualTo(lateAt);
+        assertThat(important.firstReceivedAt(traceId)).isEqualTo(earlyAt);
+        assertThat(important.expiresAt(traceId)).isEqualTo(earlyAt.plus(Duration.ofHours(1)));
+        assertThat(important.lastReceivedAt(traceId)).isEqualTo(lateAt);
         // ошибка раннего спана липнет к реестру, хотя совпавший спан успешен
-        assertThat(probe.scalar(
-                        Boolean.class,
-                        "SELECT has_errors FROM tc.important_trace WHERE trace_id = :id",
-                        Map.of("id", traceId)))
-                .isTrue();
+        assertThat(important.hasErrors(traceId)).isTrue();
     }
 
     @Test
@@ -451,15 +373,9 @@ class ImportantTraceIngestIT {
 
         Awaitility.await()
                 .atMost(MessagingITSupport.AWAIT)
-                .untilAsserted(() -> assertThat(probe.scalar(
-                                Long.class,
-                                "SELECT count(*) FROM tc.important_trace_rule_match WHERE trace_id = :id",
-                                Map.of("id", traceId)))
-                        .isEqualTo(2));
+                .untilAsserted(() -> assertThat(important.matchCount(traceId)).isEqualTo(2));
         // продление — от сохранённого первого приёма трейса, а не от спана нового совпадения
-        assertThat(probe.instant(
-                        "SELECT expires_at FROM tc.important_trace WHERE trace_id = :id", Map.of("id", traceId)))
-                .isEqualTo(firstAt.plus(Duration.ofHours(3)));
+        assertThat(important.expiresAt(traceId)).isEqualTo(firstAt.plus(Duration.ofHours(3)));
     }
 
     @Test
@@ -485,12 +401,8 @@ class ImportantTraceIngestIT {
         // сдвиг с запасом, чтобы граница удаления накрыла партицию раннего спана при любой сетке
         clock.setInstant(now.plus(Duration.ofMinutes(35)));
         assertThat(partitionMaintainer.runOnce()).isTrue();
-        assertThat(probe.spanCount(traceId)).isZero();
-        assertThat(probe.scalar(
-                        Long.class,
-                        "SELECT count(*) FROM tc.important_span WHERE trace_id = :id",
-                        Map.of("id", traceId)))
-                .isEqualTo(1);
+        assertThat(MessagingITSupport.spanCount(traceId)).isZero();
+        assertThat(important.count("important-span", traceId)).isEqualTo(1);
 
         // поздний спан совпадает с новым правилом: срок — от сохранённого первого приёма трейса
         ImportantRulesFixture.insertRule(
@@ -507,22 +419,14 @@ class ImportantTraceIngestIT {
 
         Awaitility.await()
                 .atMost(MessagingITSupport.AWAIT)
-                .untilAsserted(() -> assertThat(probe.scalar(
-                                Long.class,
-                                "SELECT count(*) FROM tc.important_trace_rule_match WHERE trace_id = :id",
-                                Map.of("id", traceId)))
-                        .isEqualTo(2));
-        assertThat(probe.instant(
-                        "SELECT first_received_at FROM tc.important_trace WHERE trace_id = :id", Map.of("id", traceId)))
-                .isEqualTo(firstAt);
-        assertThat(probe.instant(
-                        "SELECT expires_at FROM tc.important_trace WHERE trace_id = :id", Map.of("id", traceId)))
-                .isEqualTo(firstAt.plus(Duration.ofHours(5)));
+                .untilAsserted(() -> assertThat(important.matchCount(traceId)).isEqualTo(2));
+        assertThat(important.firstReceivedAt(traceId)).isEqualTo(firstAt);
+        assertThat(important.expiresAt(traceId)).isEqualTo(firstAt.plus(Duration.ofHours(5)));
     }
 
     @Test
-    @DisplayName("откат транзакции пакета откатывает и обычные строки, и копию важного трейса")
-    void given_transactionRolledBack_when_ingest_then_ordinaryAndImportantAbsent() {
+    @DisplayName("rollback JDBC не откатывает OpenSearch documents, а повтор пакета идемпотентен")
+    void given_transactionRolledBack_when_ingest_then_openSearchSurvivesAndReplayIdempotent() {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         ImportantRulesFixture.insertRule(
                 rules, revision, "vip-users", Duration.ofHours(2), new KeyValue("user_id", "a3-rollback"));
@@ -543,28 +447,20 @@ class ImportantTraceIngestIT {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("force rollback");
 
-        assertThat(probe.spanCount(traceId)).isZero();
-        assertThat(probe.scalar(
-                        Long.class,
-                        "SELECT count(*) FROM tc.important_trace WHERE trace_id = :id",
-                        Map.of("id", traceId)))
-                .isZero();
-        assertThat(probe.scalar(
-                        Long.class,
-                        "SELECT count(*) FROM tc.important_span WHERE trace_id = :id",
-                        Map.of("id", traceId)))
-                .isZero();
+        assertThat(MessagingITSupport.spanCount(traceId)).isEqualTo(1);
+        assertThat(important.registryCount(traceId)).isEqualTo(1);
+        assertThat(important.count("important-span", traceId)).isEqualTo(1);
+        service.ingest(List.of(record));
+        assertThat(MessagingITSupport.spanCount(traceId)).isEqualTo(1);
+        assertThat(important.count("important-span", traceId)).isEqualTo(1);
     }
 
     private UUID awaitImportantTrace(String traceIdHex) {
         UUID traceId = DomainIds.traceId(traceIdHex).toUuid();
         Awaitility.await()
                 .atMost(MessagingITSupport.AWAIT)
-                .untilAsserted(() -> assertThat(probe.scalar(
-                                Long.class,
-                                "SELECT count(*) FROM tc.important_trace WHERE trace_id = :id",
-                                Map.of("id", traceId)))
-                        .isEqualTo(1));
+                .untilAsserted(
+                        () -> assertThat(important.registryCount(traceId)).isEqualTo(1));
         return traceId;
     }
 

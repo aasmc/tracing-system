@@ -186,6 +186,49 @@ class OpenSearchSpanBatchWriterIT {
     }
 
     @Test
+    @DisplayName("Ordinary resource от прежнего владельца принимается без overwrite при новом seen_at")
+    void given_existingResourceWithDifferentSeenAt_when_newTraceWritten_then_resourcePreserved() throws IOException {
+        IngestBatch original = batch("resource-restart");
+        OpenSearchSpanBatchWriter writer = writer(client, 100, 3);
+        writer.write(original);
+        SpanRow originalSpan = original.spans().getFirst();
+        Span laterSpan = aSpan().traceId(DocumentIds.traceId("aa000000000000000000000000000099"))
+                .spanId("aa00000000000099")
+                .name("after-restart")
+                .start(originalSpan.startTime())
+                .duration(Duration.ofNanos(originalSpan.durationNanos()))
+                .attributes(
+                        attributes().put("replay.key", "value-resource-restart").build())
+                .build();
+        IngestBatch later = aBatch().receivedAt(NOW.plusSeconds(5))
+                .searchableKeys("replay.key")
+                .span(laterSpan, "writer-resource-restart")
+                .build();
+
+        writer.write(later);
+        client.indices().refresh(refresh -> refresh.index(OWNER + "-*-v1-*"));
+
+        assertThat(probe.count(index("resource", NOW))).isEqualTo(1);
+        assertThat(probe.count(index("span", NOW.plusSeconds(5)))).isEqualTo(2);
+        assertThat(get(
+                                index("span", NOW.plusSeconds(5)),
+                                DocumentIds.span(later.spans().getFirst()),
+                                DocumentIds.traceId(later.spans().getFirst().traceId()))
+                        .found())
+                .isTrue();
+        assertThat(get(
+                                index("resource", NOW),
+                                DocumentIds.resource(original.resources().getFirst()),
+                                DocumentIds.resourceHash(
+                                        original.resources().getFirst().hash()))
+                        .source()
+                        .get("seen_at")
+                        .stringValue())
+                .isEqualTo(NOW.toString());
+        assertThat(workRequests.requests).hasSize(2);
+    }
+
+    @Test
     @DisplayName("Тот же natural ID с другим содержимым отклоняется как conflict и не публикует work request повторно")
     void given_conflictingNaturalId_when_replayed_then_batchFails() {
         IngestBatch original = batch("conflict");
