@@ -16,8 +16,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.opensearch.client.opensearch.OpenSearchClient;
 import org.springframework.test.context.ContextConfiguration;
+import ru.aasmc.tracing.collector.opensearch.operation.OpenSearchLeaseRepository;
+import ru.aasmc.tracing.collector.opensearch.operation.OpenSearchLeaseRepository.Lease;
 import ru.aasmc.tracing.collector.opensearch.schema.IndexNames.Bucket;
-import ru.aasmc.tracing.collector.opensearch.schema.OpenSearchIndexRepository.Lease;
 import ru.aasmc.tracing.testinfra.OpenSearchProbe;
 import ru.aasmc.tracing.testinfra.OpenSearchTestContextInitializer;
 import ru.aasmc.tracing.testinfra.TcIntegrationTest;
@@ -33,11 +34,13 @@ class OpenSearchIndexRepositoryIT {
     private final OpenSearchClient client;
     private final OpenSearchProbe probe;
     private final OpenSearchIndexRepository repository;
+    private final OpenSearchLeaseRepository leases;
 
     OpenSearchIndexRepositoryIT(OpenSearchClient client) {
         this.client = client;
         this.probe = new OpenSearchProbe(client);
-        this.repository = new OpenSearchIndexRepository(client, OWNER);
+        repository = new OpenSearchIndexRepository(client, OWNER);
+        leases = new OpenSearchLeaseRepository(client, OWNER);
     }
 
     @BeforeEach
@@ -70,27 +73,29 @@ class OpenSearchIndexRepositoryIT {
     @DisplayName("Fencing token монотонен, чужой активный lease не перезаписывается, старый token не удаляет bucket")
     void given_leaseTakeoverAfterExpiry_when_oldOwnerValidates_then_deleteIsStopped() throws IOException {
         Instant expiry = NOW.plus(Duration.ofMinutes(5));
-        Lease first =
-                repository.acquireLease("owner-a", NOW, Duration.ofMinutes(5)).orElseThrow();
-        Lease renewed =
-                repository.acquireLease("owner-a", NOW, Duration.ofMinutes(5)).orElseThrow();
+        Lease first = leases.acquire(
+                        OpenSearchIndexRepository.ORDINARY_LEASE_NAME, "owner-a", NOW, Duration.ofMinutes(5))
+                .orElseThrow();
+        Lease renewed = leases.acquire(
+                        OpenSearchIndexRepository.ORDINARY_LEASE_NAME, "owner-a", NOW, Duration.ofMinutes(5))
+                .orElseThrow();
         assertThat(first.fencingToken()).isEqualTo(1);
         assertThat(renewed.fencingToken()).isEqualTo(2);
-        assertThat(repository.acquireLease("owner-b", NOW, Duration.ofMinutes(5)))
+        assertThat(leases.acquire(OpenSearchIndexRepository.ORDINARY_LEASE_NAME, "owner-b", NOW, Duration.ofMinutes(5)))
                 .isEmpty();
 
         repository.ensureBuckets("span", NOW, NOW);
         Bucket bucket = IndexNames.bucket(OWNER + "-span-v1-", NOW);
-        Lease takeover = repository
-                .acquireLease("owner-b", expiry, Duration.ofMinutes(5))
+        Lease takeover = leases.acquire(
+                        OpenSearchIndexRepository.ORDINARY_LEASE_NAME, "owner-b", expiry, Duration.ofMinutes(5))
                 .orElseThrow();
         assertThat(takeover.fencingToken()).isEqualTo(3);
-        assertThatThrownBy(() -> repository.validateLease(renewed, expiry))
+        assertThatThrownBy(() -> leases.validate(renewed, expiry))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("lease lost");
         assertThat(probe.indexExists(bucket.name())).isTrue();
 
-        repository.validateLease(takeover, expiry);
+        leases.validate(takeover, expiry);
         assertThat(repository.deleteBucket(bucket)).isTrue();
         assertThat(repository.deleteBucket(bucket)).isFalse();
     }

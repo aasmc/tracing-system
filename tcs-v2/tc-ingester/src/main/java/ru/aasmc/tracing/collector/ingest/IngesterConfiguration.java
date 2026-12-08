@@ -27,14 +27,16 @@ import ru.aasmc.tracing.collector.ingest.partition.StartupPartitionMaintenance;
 import ru.aasmc.tracing.collector.ingest.write.IngestBatchBuilder;
 import ru.aasmc.tracing.collector.ingest.write.ResourceWriteCache;
 import ru.aasmc.tracing.collector.opensearch.important.OpenSearchImportantTraceWriter;
+import ru.aasmc.tracing.collector.opensearch.operation.OpenSearchLeaseRepository;
+import ru.aasmc.tracing.collector.opensearch.operation.OpenSearchOperationWorkRequestRepository;
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchQueryExecutor;
 import ru.aasmc.tracing.collector.opensearch.schema.OpenSearchIndexRepository;
 import ru.aasmc.tracing.collector.opensearch.schema.OpenSearchSchemaProvisioner;
 import ru.aasmc.tracing.collector.opensearch.settings.OpenSearchImportantRuleRepository;
 import ru.aasmc.tracing.collector.opensearch.write.OpenSearchSpanBatchWriter;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceWriter;
-import ru.aasmc.tracing.collector.persistence.JdbcOperationWorkRequestRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcPartitionRepository;
+import ru.aasmc.tracing.collector.persistence.OperationWorkRequestRepository;
 import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 
@@ -46,7 +48,7 @@ import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
  */
 @Configuration(proxyBeanMethods = false)
 @EnableScheduling
-@Import({JdbcPartitionRepository.class, JdbcOperationWorkRequestRepository.class})
+@Import(JdbcPartitionRepository.class)
 public class IngesterConfiguration {
 
     @Bean
@@ -84,9 +86,21 @@ public class IngesterConfiguration {
     }
 
     @Bean
+    OpenSearchLeaseRepository openSearchLeaseRepository(OpenSearchClient client) {
+        return new OpenSearchLeaseRepository(client, "tc");
+    }
+
+    /** Единственная production work queue; ingest только публикует versions и не создаёт JDBC dual write. */
+    @Bean
+    OpenSearchOperationWorkRequestRepository operationWorkRequestRepository(
+            OpenSearchClient client, OpenSearchQueryExecutor executor, OpenSearchLeaseRepository leases, Clock clock) {
+        return new OpenSearchOperationWorkRequestRepository(client, executor, leases, "tc", "ingester-writer", clock);
+    }
+
+    @Bean
     SpanBatchWriter openSearchSpanBatchWriter(
             OpenSearchClient client,
-            JdbcOperationWorkRequestRepository workRequests,
+            OperationWorkRequestRepository workRequests,
             ResourceWriteCache resourceCache,
             MeterRegistry registry) {
         return new OpenSearchSpanBatchWriter(client, workRequests, "tc", registry, resourceCache::isStale);
@@ -103,7 +117,7 @@ public class IngesterConfiguration {
     ImportantTraceWriter importantTraceWriter(
             OpenSearchClient client,
             OpenSearchQueryExecutor executor,
-            JdbcOperationWorkRequestRepository workRequests,
+            OperationWorkRequestRepository workRequests,
             MeterRegistry registry) {
         return new OpenSearchImportantTraceWriter(client, executor, workRequests, registry, "tc");
     }
@@ -198,6 +212,7 @@ public class IngesterConfiguration {
         return new OpenSearchIndexMaintainer(
                 new OpenSearchSchemaProvisioner(client, "tc", clock),
                 new OpenSearchIndexRepository(client, "tc"),
+                new OpenSearchLeaseRepository(client, "tc"),
                 properties.retentionWindow(),
                 clock,
                 registry,

@@ -76,8 +76,9 @@ public final class OpenSearchAttributeSearchRepository implements AttributeSearc
         return new IntersectingTraceIdStream(streams).nextPage(limit);
     }
 
-    private static Query filter(KeyValue criterion, Instant receivedFrom, Instant from, Instant to) {
+    private Query filter(KeyValue criterion, Instant receivedFrom, Instant from, Instant to) {
         return OpenSearchQueries.and(
+                OpenSearchQueries.family(prefix, "attribute"),
                 OpenSearchQueries.term("key", criterion.key()),
                 OpenSearchQueries.term("value", criterion.value()),
                 OpenSearchQueries.receivedAtLeast(receivedFrom),

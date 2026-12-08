@@ -10,9 +10,6 @@ import java.util.Map;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.support.TransactionTemplate;
 import ru.aasmc.tracing.collector.domain.operation.BusinessOperation;
 import ru.aasmc.tracing.collector.domain.operation.BusinessOperationDefinition;
 import ru.aasmc.tracing.collector.domain.operation.Correlation;
@@ -43,7 +40,6 @@ class OperationProjector {
     private final OperationProjectionMetrics metrics;
     private final Clock clock;
     private final RetentionSettings retention;
-    private final TransactionTemplate transactions;
 
     OperationProjector(
             BusinessOperationProperties definitions,
@@ -53,8 +49,7 @@ class OperationProjector {
             OperationProjectionProperties properties,
             OperationProjectionMetrics metrics,
             Clock clock,
-            RetentionSettings retention,
-            PlatformTransactionManager transactionManager) {
+            RetentionSettings retention) {
         this.definitions = definitions;
         this.repository = repository;
         this.workQueue = workQueue;
@@ -63,18 +58,16 @@ class OperationProjector {
         this.metrics = metrics;
         this.clock = clock;
         this.retention = retention;
-        this.transactions = new TransactionTemplate(transactionManager);
-        this.transactions.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     }
 
     /** Один bounded pending batch; возвращает общее число выбранных trace IDs независимо от числа definitions. */
     int runOnce() {
-        Optional<BatchResult> result = transactions.execute(status -> projectBatch());
+        Optional<BatchResult> result = projectBatch();
         if (result.isEmpty()) {
             return 0;
         }
         BatchResult batch = result.orElseThrow();
-        // Отдельный READ COMMITTED statement после lock wait перепроверяет свежие версии без RR serialization error.
+        // Cleanup выполняется после всех definitions; completed request не является high-water mark для pending работы.
         workQueue.deleteCompletedBefore(clock.instant().minus(retention.window()));
         batch.definitions()
                 .forEach((name, definition) -> metrics.committed(

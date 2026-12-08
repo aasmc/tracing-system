@@ -8,7 +8,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -22,7 +21,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import ru.aasmc.tracing.collector.domain.analytics.AnalyticsMetricType;
 import ru.aasmc.tracing.collector.domain.analytics.AnalyticsWidget;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
@@ -65,7 +63,6 @@ class AnalyticsControllerIT {
     private final AnalyticsWidgetRepository widgets;
     private final OperationProjector projector;
     private final MutableClock clock;
-    private final NamedParameterJdbcTemplate jdbc;
     private final IdpLoginFixture fixture;
     private final List<UUID> widgetIds = new ArrayList<>();
     private final List<TraceId> traceIds = new ArrayList<>();
@@ -78,8 +75,7 @@ class AnalyticsControllerIT {
             PartitionRepository partitions,
             AnalyticsWidgetRepository widgets,
             OperationProjector projector,
-            MutableClock clock,
-            NamedParameterJdbcTemplate jdbc) {
+            MutableClock clock) {
         this.rest = rest;
         this.issuer = issuer;
         this.mapper = mapper;
@@ -88,25 +84,12 @@ class AnalyticsControllerIT {
         this.widgets = widgets;
         this.projector = projector;
         this.clock = clock;
-        this.jdbc = jdbc;
         this.fixture = new IdpLoginFixture(writer, partitions);
     }
 
     @AfterEach
     void cleanUp() {
         TestRoles.clear();
-        if (!widgetIds.isEmpty()) {
-            jdbc.update("DELETE FROM tc.analytics_widget WHERE id IN (:ids)", Map.of("ids", widgetIds));
-        }
-        jdbc.update(
-                "DELETE FROM tc.operation_instance WHERE definition_name IN ('analytics.login', 'analytics.client')",
-                Map.of());
-        if (!traceIds.isEmpty()) {
-            List<UUID> ids = traceIds.stream().map(TraceId::toUuid).toList();
-            jdbc.update("DELETE FROM tc.operation_work_request WHERE trace_id IN (:ids)", Map.of("ids", ids));
-            jdbc.update("DELETE FROM tc.trace_attribute WHERE trace_id IN (:ids)", Map.of("ids", ids));
-            jdbc.update("DELETE FROM tc.span WHERE trace_id IN (:ids)", Map.of("ids", ids));
-        }
         clock.reset();
     }
 

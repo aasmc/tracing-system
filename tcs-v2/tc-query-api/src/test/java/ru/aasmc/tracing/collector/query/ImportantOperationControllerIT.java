@@ -8,7 +8,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -21,7 +20,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceCopy;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceWriter;
@@ -59,7 +57,6 @@ class ImportantOperationControllerIT {
     private final OperationProjector projector;
     private final ru.aasmc.tracing.collector.persistence.OperationProjectionRepository projection;
     private final MutableClock clock;
-    private final NamedParameterJdbcTemplate jdbc;
     private final IdpLoginFixture fixture;
     private final List<TraceId> traceIds = new ArrayList<>();
 
@@ -73,8 +70,7 @@ class ImportantOperationControllerIT {
             OpenSearchOrdinaryFixture ordinary,
             OperationProjector projector,
             ru.aasmc.tracing.collector.persistence.OperationProjectionRepository projection,
-            MutableClock clock,
-            NamedParameterJdbcTemplate jdbc) {
+            MutableClock clock) {
         this.rest = rest;
         this.issuer = issuer;
         this.mapper = mapper;
@@ -85,18 +81,12 @@ class ImportantOperationControllerIT {
         this.projector = projector;
         this.projection = projection;
         this.clock = clock;
-        this.jdbc = jdbc;
         this.fixture = new IdpLoginFixture(writer, partitions);
     }
 
     @AfterEach
     void cleanUp() {
         TestRoles.clear();
-        jdbc.update("DELETE FROM tc.operation_instance WHERE definition_name = 'important.login'", Map.of());
-        if (!traceIds.isEmpty()) {
-            List<UUID> ids = traceIds.stream().map(TraceId::toUuid).toList();
-            jdbc.update("DELETE FROM tc.operation_work_request WHERE trace_id IN (:ids)", Map.of("ids", ids));
-        }
         importantWriter.deleteOrphanedResources(100);
         clock.reset();
     }

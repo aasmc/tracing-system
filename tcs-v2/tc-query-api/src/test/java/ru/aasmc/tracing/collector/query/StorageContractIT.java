@@ -7,7 +7,6 @@ import static ru.aasmc.tracing.collector.testmodel.domain.SpanBuilder.aSpan;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
@@ -16,7 +15,6 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
@@ -36,10 +34,6 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.support.TransactionTemplate;
 import ru.aasmc.tracing.collector.domain.analytics.AnalyticsMetricType;
 import ru.aasmc.tracing.collector.domain.analytics.AnalyticsWidget;
 import ru.aasmc.tracing.collector.domain.attribute.AttributeValue;
@@ -59,6 +53,7 @@ import ru.aasmc.tracing.collector.persistence.AnalyticsWidgetRepository;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceCopy;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceWriter;
 import ru.aasmc.tracing.collector.persistence.OperationProjectionRepository;
+import ru.aasmc.tracing.collector.persistence.OperationWorkRequestRepository;
 import ru.aasmc.tracing.collector.persistence.OtlpJson;
 import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.ProjectionCheckpoint;
@@ -75,7 +70,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
-/** Эталонный REST-контракт PostgreSQL, целиком управляемый версионируемой JSON-фикстурой. */
+/** Эталонный REST-контракт OpenSearch, целиком управляемый версионируемой JSON-фикстурой. */
 @QueryApiIT(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
@@ -114,10 +109,9 @@ class StorageContractIT {
     private final OperationProjectionRepository projection;
     private final BusinessOperationDefinition loginDefinition;
     private final OperationLinker linker;
-    private final TransactionTemplate transactions;
+    private final OperationWorkRequestRepository workRequests;
     private final AnalyticsWidgetRepository widgets;
     private final MutableClock clock;
-    private final NamedParameterJdbcTemplate jdbc;
     private final JsonNode dataset;
     private final JsonNode expected;
     private final Instant day;
@@ -137,10 +131,9 @@ class StorageContractIT {
             OperationProjectionRepository projection,
             BusinessOperationProperties operationDefinitions,
             TraceAttributeLinks attributeLinks,
-            PlatformTransactionManager transactionManager,
+            OperationWorkRequestRepository workRequests,
             AnalyticsWidgetRepository widgets,
-            MutableClock clock,
-            NamedParameterJdbcTemplate jdbc) {
+            MutableClock clock) {
         this.rest = rest;
         this.issuer = issuer;
         this.openSearch = openSearch;
@@ -151,11 +144,9 @@ class StorageContractIT {
         this.projection = projection;
         loginDefinition = operationDefinitions.definition(LOGIN).orElseThrow();
         linker = new OperationLinker(attributeLinks, operationDefinitions.walkLimits());
-        transactions = new TransactionTemplate(transactionManager);
-        transactions.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        this.workRequests = workRequests;
         this.widgets = widgets;
         this.clock = clock;
-        this.jdbc = jdbc;
         dataset = resource(mapper, "golden-dataset.json");
         expected = resource(mapper, "expected/rest.json");
         day = instant("day");
@@ -437,11 +428,9 @@ class StorageContractIT {
         assertThat(analytics.get("results"))
                 .anySatisfy(result -> assertThat(result.get("id").asString()).isEqualTo(FOREIGN_WIDGET.toString()));
         assertAnalyticsContract(Map.of());
-        Map<String, Object> work = jdbc.queryForMap(
-                "SELECT request_version, processed_version FROM tc.operation_work_request WHERE trace_id = :traceId",
-                Map.of("traceId", FOREIGN_TRACE));
-        assertThat(work.get("request_version")).isEqualTo(7L);
-        assertThat(work.get("processed_version")).isNull();
+        JsonNode work = workDocument(FOREIGN_TRACE);
+        assertThat(work.get("request_version").longValue()).isEqualTo(7L);
+        assertThat(work.get("processed_version").isNull()).isTrue();
         assertThat(widgets.findById(FOREIGN_WIDGET))
                 .hasValueSatisfying(widget -> assertThat(widget.enabled()).isTrue());
         assertThat(countOperations(FOREIGN_DEFINITION)).isOne();
@@ -499,30 +488,40 @@ class StorageContractIT {
                 now,
                 now,
                 List.of()));
-        jdbc.update("""
-                INSERT INTO tc.operation_work_request
-                    (trace_id, request_version, processed_version, last_requested_at)
-                VALUES (:traceId, 7, NULL, :requestedAt)
-                """, Map.of("traceId", FOREIGN_TRACE, "requestedAt", Timestamp.from(receivedAt)));
-        jdbc.update(
-                """
-                INSERT INTO tc.operation_instance
-                    (id, definition_name, primary_values, started_at, ended_at, has_errors, truncated, updated_at)
-                VALUES (:id, :definition, :primaryValues::jsonb, :startedAt, :endedAt, false, false, :updatedAt)
-                """,
-                Map.of(
-                        "id",
-                        FOREIGN_OPERATION,
-                        "definition",
-                        FOREIGN_DEFINITION,
-                        "primaryValues",
-                        "[\"foreign\"]",
-                        "startedAt",
-                        Timestamp.from(day),
-                        "endedAt",
-                        Timestamp.from(day.plusSeconds(1)),
-                        "updatedAt",
-                        Timestamp.from(Instant.parse("2000-01-01T00:00:00Z"))));
+        for (int version = 0; version < 7; version++) {
+            workRequests.request(List.of(FOREIGN_TRACE), receivedAt);
+        }
+        seedForeignOperation();
+    }
+
+    /** Создаёт postороннюю operation только в OpenSearch, без SQL dual write в golden fixture. */
+    private void seedForeignOperation() {
+        ObjectNode source = mapper.createObjectNode();
+        source.put("schema_version", 1);
+        source.put("id", FOREIGN_OPERATION.toString());
+        source.put("definition_name", FOREIGN_DEFINITION);
+        source.put("definition_fingerprint", "foreign");
+        source.put("generation", 1);
+        source.putArray("primary_values").add("foreign");
+        source.put("started_at", day.toString());
+        source.put("ended_at", day.plusSeconds(1).toString());
+        source.put("has_errors", false);
+        source.put("truncated", false);
+        source.put("partial", false);
+        source.put("updated_at", "2000-01-01T00:00:00Z");
+        source.putNull("important_expires_at");
+        source.putNull("merged_into");
+        source.put("fencing_token", 0);
+        source.putArray("members");
+        source.putArray("correlations");
+        try {
+            openSearch.index(index -> index.index("tc-operation-v1")
+                    .id(FOREIGN_OPERATION.toString())
+                    .document(source)
+                    .refresh(Refresh.WaitFor));
+        } catch (IOException exception) {
+            throw new IllegalStateException("Cannot seed foreign OpenSearch operation", exception);
+        }
     }
 
     private void seedGoldenDataset() {
@@ -570,24 +569,22 @@ class StorageContractIT {
     }
 
     private void drainOwnedWork(List<TraceId> ownedWork, Instant position) {
-        transactions.executeWithoutResult(status -> {
-            assertThat(projection.tryLock(LOGIN)).isTrue();
-            ArrayDeque<TraceId> pending = new ArrayDeque<>(ownedWork);
-            int batches = 0;
-            while (!pending.isEmpty()) {
-                batches++;
-                if (batches > ownedWork.size()) {
-                    throw new AssertionError("owned projection did not quiesce within its work bound");
-                }
-                TraceId traceId = pending.removeFirst();
-                BusinessOperation operation = linker.link(loginDefinition, new WalkStart.FromTrace(traceId));
-                assertThat(operation.truncated()).isFalse();
-                projection.project(operation, traceId, now);
+        assertThat(projection.tryLock(LOGIN)).isTrue();
+        ArrayDeque<TraceId> pending = new ArrayDeque<>(ownedWork);
+        int batches = 0;
+        while (!pending.isEmpty()) {
+            batches++;
+            if (batches > ownedWork.size()) {
+                throw new AssertionError("owned projection did not quiesce within its work bound");
             }
-            assertThat(pending).isEmpty();
-            projection.saveCheckpoint(new ProjectionCheckpoint(
-                    LOGIN, DefinitionFingerprint.of(loginDefinition), position, ownedWork.getLast(), now));
-        });
+            TraceId traceId = pending.removeFirst();
+            BusinessOperation operation = linker.link(loginDefinition, new WalkStart.FromTrace(traceId));
+            assertThat(operation.truncated()).isFalse();
+            projection.project(operation, traceId, now);
+        }
+        assertThat(pending).isEmpty();
+        projection.saveCheckpoint(new ProjectionCheckpoint(
+                LOGIN, DefinitionFingerprint.of(loginDefinition), position, ownedWork.getLast(), now));
     }
 
     private void seedInitialBatch() {
@@ -822,10 +819,48 @@ class StorageContractIT {
             };
             return openSearchCount(family, ids.stream().map(TraceId::fromUuid).toList());
         }
-        String condition = ids.isEmpty() ? "" : " WHERE trace_id IN (:ids)";
-        Map<String, ?> parameters = ids.isEmpty() ? Map.of() : Map.of("ids", ids);
-        Long count = jdbc.queryForObject("SELECT count(*) FROM " + table + condition, parameters, Long.class);
-        return Objects.requireNonNull(count, "count returned no row");
+        if (table.equals("tc.operation_work_request")) {
+            return openSearchWorkCount(ids);
+        }
+        throw new IllegalArgumentException("Unsupported OpenSearch fixture table: " + table);
+    }
+
+    private long openSearchWorkCount(List<UUID> ids) {
+        try {
+            var response = openSearch.search(
+                    search -> search.index("tc-operation-work-v1")
+                            .size(0)
+                            .trackTotalHits(total -> total.enabled(true))
+                            .query(query -> {
+                                if (ids.isEmpty()) {
+                                    return query.matchAll(all -> all);
+                                }
+                                return query.terms(terms -> terms.field("trace_id")
+                                        .terms(values -> values.value(ids.stream()
+                                                .map(TraceId::fromUuid)
+                                                .map(TraceId::toHex)
+                                                .map(FieldValue::of)
+                                                .toList())));
+                            }),
+                    JsonNode.class);
+            return response.hits().total().value();
+        } catch (IOException exception) {
+            throw new IllegalStateException("OpenSearch work fixture count failed", exception);
+        }
+    }
+
+    private JsonNode workDocument(UUID traceId) {
+        try {
+            return openSearch
+                    .get(
+                            get -> get.index("tc-operation-work-v1")
+                                    .id(TraceId.fromUuid(traceId).toHex())
+                                    .realtime(true),
+                            JsonNode.class)
+                    .source();
+        } catch (IOException exception) {
+            throw new IllegalStateException("OpenSearch work fixture read failed", exception);
+        }
     }
 
     private long openSearchCount(String family, List<TraceId> traceIds) {
@@ -1013,27 +1048,45 @@ class StorageContractIT {
     }
 
     private long countOperations(String definition) {
-        Long count = jdbc.queryForObject(
-                "SELECT count(*) FROM tc.operation_instance WHERE definition_name = :definition",
-                Map.of("definition", definition),
-                Long.class);
-        return Objects.requireNonNull(count, "operation count returned no row");
+        try {
+            return openSearch
+                    .search(
+                            search -> search.index("tc-operation-v1")
+                                    .size(0)
+                                    .trackTotalHits(total -> total.enabled(true))
+                                    .query(query -> query.term(term ->
+                                            term.field("definition_name").value(FieldValue.of(definition)))),
+                            JsonNode.class)
+                    .hits()
+                    .total()
+                    .value();
+        } catch (IOException exception) {
+            throw new IllegalStateException("OpenSearch operation count failed", exception);
+        }
     }
 
     private void cleanUp() {
         TestRoles.clear();
-        jdbc.update(
-                "DELETE FROM tc.operation_instance WHERE definition_name IN ('contract.login', 'contract.never', 'foreign.isolation')",
-                Map.of());
-        jdbc.update(
-                "DELETE FROM tc.operation_projection_checkpoint WHERE definition_name IN ('contract.login', 'contract.never')",
-                Map.of());
-        List<UUID> ids = allTraceIds();
-        jdbc.update("DELETE FROM tc.operation_work_request WHERE trace_id IN (:ids)", Map.of("ids", ids));
-        jdbc.update(
-                "DELETE FROM tc.operation_work_request WHERE trace_id = :traceId", Map.of("traceId", FOREIGN_TRACE));
+        deleteOperationFixtures();
         deleteSettingsFixtures();
         importantWriter.deleteOrphanedResources(1000);
+    }
+
+    /** Удаляет work/projection/lease documents без SQL и останавливает конфликтующую fixture mutation. */
+    private void deleteOperationFixtures() {
+        try {
+            for (String family : List.of("operation", "operation-work", "operation-checkpoint", "lease")) {
+                var response = openSearch.deleteByQuery(delete -> delete.index("tc-" + family + "-v1")
+                        .query(query -> query.matchAll(all -> all))
+                        .conflicts(Conflicts.Abort)
+                        .refresh(Refresh.True));
+                if (!response.failures().isEmpty() || response.versionConflicts() > 0) {
+                    throw new IllegalStateException("OpenSearch operation fixture cleanup failed");
+                }
+            }
+        } catch (IOException exception) {
+            throw new IllegalStateException("OpenSearch operation fixture cleanup failed", exception);
+        }
     }
 
     /** Удаляет OpenSearch settings и между фазами golden isolation test, не только через общий extension. */

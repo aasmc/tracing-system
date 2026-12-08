@@ -8,7 +8,7 @@ import ru.aasmc.tracing.collector.domain.operation.BusinessOperation;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 
-/** Транзакционная запись/чтение проекции операций и её детерминированных checkpoint. */
+/** Запись/чтение проекции операций и generation checkpoint с CAS/fencing вместо SQL advisory transaction. */
 public interface OperationProjectionRepository {
 
     Optional<ProjectionCheckpoint> checkpoint(String definitionName);
@@ -34,6 +34,6 @@ public interface OperationProjectionRepository {
     /** Липко отмечает members, у которых уже есть живая important registry строка. */
     void refreshImportantFlags(Instant now);
 
-    /** Узкая advisory lock внутри transaction: конкурентная обработка одного definition запрещена. */
+    /** Захватывает/продлевает lease definition с монотонным fencing token; активный чужой owner возвращает false. */
     boolean tryLock(String definitionName);
 }

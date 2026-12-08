@@ -2,14 +2,8 @@ package ru.aasmc.tracing.collector.opensearch.schema;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Collections;
-import java.util.HashMap;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -27,15 +21,10 @@ import tools.jackson.databind.node.NullNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Низкоуровневые операции ordinary retention: canonical buckets, read aliases и CAS lease в permanent lease index.
- * Repository не вычисляет retention boundary и не знает о important indices; вызывающий maintainer передаёт уже
- * проверенные временные границы. Все имена buckets повторно разбираются через {@link IndexNames}, поэтому wildcard
- * никогда не превращается в право удалить посторонний или permanent index.
- *
- * <p>Lease хранится как документ {@code ordinary-retention} с owner, expiry и монотонным fencing_token. Первое
- * получение выполняется create, продление/захват после expiry — CAS по seq_no/primary_term. Каждый destructive
- * delete обязан непосредственно перед собой вызвать {@link #validateLease}; чужой owner, другой token или истёкший
- * expiry останавливают удаление.
+ * Низкоуровневые операции ordinary retention: canonical buckets и read aliases. Repository не вычисляет retention
+ * boundary и не знает о important indices; вызывающий maintainer передаёт уже проверенные временные границы.
+ * Все имена buckets повторно разбираются через {@link IndexNames}, поэтому wildcard никогда не превращается в право
+ * удалить посторонний или permanent index. Lease/fencing вынесен в общий operation lease repository.
  */
 public final class OpenSearchIndexRepository {
 
@@ -43,7 +32,6 @@ public final class OpenSearchIndexRepository {
     public static final String ORDINARY_LEASE_NAME = "ordinary-retention";
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final int LEASE_ATTEMPTS = 3;
 
     private final OpenSearchClient client;
     private final String prefix;
@@ -177,122 +165,6 @@ public final class OpenSearchIndexRepository {
         return Optional.ofNullable(common);
     }
 
-    /**
-     * Получает или продлевает lease с новым монотонным token. Чужой неистёкший lease возвращает empty и не
-     * перезаписывается. CAS conflict повторяется ограниченное число раз; после этого цикл maintenance считается
-     * несостоявшимся, а не выполняется без fencing.
-     *
-     * @param owner стабильный идентификатор этого ingester instance
-     * @param now текущее UTC-время
-     * @param leaseDuration положительный срок действия lease
-     * @return acquired lease либо empty, если владелец другого активного lease ещё не истёк
-     */
-    public Optional<Lease> acquireLease(String owner, Instant now, Duration leaseDuration) {
-        for (int attempt = 0; attempt < LEASE_ATTEMPTS; attempt++) {
-            HttpResult current = request(
-                    "GET", "/" + leaseIndex() + "/_doc/" + ORDINARY_LEASE_NAME, Map.of("realtime", "true"), null);
-            if (current.status() == 404) {
-                LeaseDocument candidate = new LeaseDocument(owner, now, now.plus(leaseDuration), 1);
-                HttpResult created = writeLease(candidate, null, null);
-                if (created.status() == 409) {
-                    continue;
-                }
-                requireStatus(created, "create ordinary retention lease", 201);
-                requireAcknowledged(created.body(), "create ordinary retention lease");
-                return Optional.of(new Lease(owner, 1));
-            }
-            requireStatus(current, "read ordinary retention lease", 200);
-            JsonNode source = current.body().get("_source");
-            LeaseDocument existing = leaseDocument(source);
-            if (existing.owner().equals(owner) || !existing.expiresAt().isAfter(now)) {
-                LeaseDocument candidate =
-                        new LeaseDocument(owner, now, now.plus(leaseDuration), existing.fencingToken() + 1);
-                HttpResult updated = writeLease(
-                        candidate,
-                        current.body().get("_seq_no").longValue(),
-                        current.body().get("_primary_term").longValue());
-                if (updated.status() == 409) {
-                    continue;
-                }
-                requireStatus(updated, "update ordinary retention lease", 200);
-                requireAcknowledged(updated.body(), "update ordinary retention lease");
-                return Optional.of(new Lease(owner, candidate.fencingToken()));
-            }
-            return Optional.empty();
-        }
-        throw new IllegalStateException("Cannot acquire ordinary retention lease after CAS conflicts");
-    }
-
-    /**
-     * Realtime-проверка fencing перед одним destructive delete. Даже совпадение owner недостаточно: token должен
-     * быть тем, который получил текущий цикл, а expiry должен ещё находиться в будущем.
-     *
-     * @param lease lease, возвращённый acquireLease текущего цикла
-     * @param now текущее UTC-время
-     * @throws IllegalStateException если документ отсутствует, принадлежит другому owner, token изменился или expired
-     */
-    public void validateLease(Lease lease, Instant now) {
-        HttpResult current =
-                request("GET", "/" + leaseIndex() + "/_doc/" + ORDINARY_LEASE_NAME, Map.of("realtime", "true"), null);
-        if (current.status() == 404) {
-            throw new IllegalStateException("Ordinary retention lease lost: document is absent");
-        }
-        requireStatus(current, "validate ordinary retention lease", 200);
-        LeaseDocument actual = leaseDocument(current.body().get("_source"));
-        if (!actual.owner().equals(lease.owner())
-                || actual.fencingToken() != lease.fencingToken()
-                || !actual.expiresAt().isAfter(now)) {
-            throw new IllegalStateException("Ordinary retention lease lost: owner, token or expiry changed");
-        }
-    }
-
-    private HttpResult writeLease(LeaseDocument document, Long seqNo, Long primaryTerm) {
-        ObjectNode source = JSON.createObjectNode();
-        source.put("schema_version", 1);
-        source.put("name", ORDINARY_LEASE_NAME);
-        source.put("owner", document.owner());
-        source.put("acquired_at", document.acquiredAt().toString());
-        source.put("expires_at", document.expiresAt().toString());
-        source.put("fencing_token", document.fencingToken());
-        source.put("content_hash", contentHash(source));
-        Map<String, String> query = new HashMap<>();
-        query.put("refresh", "true");
-        query.put("wait_for_active_shards", "1");
-        if (seqNo == null) {
-            query.put("op_type", "create");
-        } else {
-            query.put("if_seq_no", seqNo.toString());
-            query.put("if_primary_term", primaryTerm.toString());
-        }
-        return request("PUT", "/" + leaseIndex() + "/_doc/" + ORDINARY_LEASE_NAME, query, source.toString());
-    }
-
-    private static LeaseDocument leaseDocument(JsonNode source) {
-        if (source == null
-                || source.get("owner") == null
-                || source.get("acquired_at") == null
-                || source.get("expires_at") == null
-                || source.get("fencing_token") == null) {
-            throw new IllegalStateException("Ordinary retention lease document is incomplete");
-        }
-        return new LeaseDocument(
-                source.get("owner").stringValue(),
-                Instant.parse(source.get("acquired_at").stringValue()),
-                Instant.parse(source.get("expires_at").stringValue()),
-                source.get("fencing_token").longValue());
-    }
-
-    private static String contentHash(ObjectNode source) {
-        ObjectNode canonical = source.deepCopy();
-        canonical.remove("content_hash");
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            return HexFormat.of().formatHex(digest.digest(canonical.toString().getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException exception) {
-            throw new IllegalStateException("Every Java runtime provides SHA-256", exception);
-        }
-    }
-
     private String bucketFamily(Bucket bucket) {
         for (String family : List.of("span", "attribute", "resource")) {
             if (bucket.name().startsWith(indexPrefix(family))) {
@@ -307,10 +179,6 @@ public final class OpenSearchIndexRepository {
             throw new IllegalArgumentException("Only ordinary span/attribute/resource families are supported");
         }
         return prefix + "-" + family + "-v1-";
-    }
-
-    private String leaseIndex() {
-        return prefix + "-lease-v1";
     }
 
     private static void aliasAction(ArrayNode actions, String operation, String index, String alias) {
@@ -357,16 +225,4 @@ public final class OpenSearchIndexRepository {
 
     /** Проверенный HTTP status и тело административного ответа. */
     private record HttpResult(int status, JsonNode body) {}
-
-    /** Данные lease до вычисления обязательного content_hash. */
-    private record LeaseDocument(String owner, Instant acquiredAt, Instant expiresAt, long fencingToken) {}
-
-    /**
-     * Доказательство владения destructive maintenance. Seq/primary term нужны только для CAS приобретения и потому
-     * не переносятся между отдельными validate вызовами; realtime source остаётся источником актуального token.
-     *
-     * @param owner владелец текущего ingester instance
-     * @param fencingToken монотонный token, выданный CAS
-     */
-    public record Lease(String owner, long fencingToken) {}
 }

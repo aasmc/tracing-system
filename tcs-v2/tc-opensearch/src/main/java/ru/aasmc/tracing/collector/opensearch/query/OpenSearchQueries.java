@@ -9,11 +9,11 @@ import org.opensearch.client.opensearch._types.query_dsl.Query;
 import ru.aasmc.tracing.collector.opensearch.schema.IndexNames;
 
 /** Общие безопасные имена aliases и конструкторы точных условий ordinary чтения. */
-final class OpenSearchQueries {
+public final class OpenSearchQueries {
 
     private OpenSearchQueries() {}
 
-    static String alias(String prefix, String family) {
+    public static String alias(String prefix, String family) {
         return family.startsWith("important-") ? prefix + "-" + family + "-v1" : prefix + "-" + family + "-read-v1";
     }
 
@@ -44,7 +44,7 @@ final class OpenSearchQueries {
         return Query.of(q -> q.bool(b -> b.filter(List.of(filters))));
     }
 
-    static Query family(String prefix, String family) {
+    public static Query family(String prefix, String family) {
         if (family.startsWith("important-")) {
             return Query.of(q -> q.term(t -> t.field("_index").value(value(prefix + "-" + family + "-v1"))));
         }

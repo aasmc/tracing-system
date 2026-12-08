@@ -47,7 +47,15 @@ final class OpenSearchFixtureCleanupExtension implements BeforeEachCallback, Aft
         OpenSearchClient client = SpringExtension.getApplicationContext(context).getBean(OpenSearchClient.class);
         try {
             for (String family : List.of(
-                    "important-attribute", "important-span", "important-resource", "important-registry", "settings")) {
+                    "important-attribute",
+                    "important-span",
+                    "important-resource",
+                    "important-registry",
+                    "settings",
+                    "operation",
+                    "operation-work",
+                    "operation-checkpoint",
+                    "lease")) {
                 var response = client.deleteByQuery(delete -> delete.index("tc-" + family + "-v1")
                         .query(query -> query.matchAll(all -> all))
                         .conflicts(Conflicts.Abort)

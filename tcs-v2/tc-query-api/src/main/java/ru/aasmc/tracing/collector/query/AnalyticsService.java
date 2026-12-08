@@ -9,6 +9,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import ru.aasmc.tracing.collector.domain.analytics.AnalyticsMetricType;
 import ru.aasmc.tracing.collector.domain.analytics.AnalyticsWidget;
+import ru.aasmc.tracing.collector.opensearch.query.OpenSearchAnalyticsRepository;
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchAttributeKeyRepository;
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchQueryExecutor;
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchReadSession;
@@ -18,8 +19,8 @@ import ru.aasmc.tracing.collector.persistence.AnalyticsWidgetRepository;
 import ru.aasmc.tracing.collector.persistence.AnalyticsWindow;
 
 /**
- * Вычисляет виджеты в одной PIT на attribute+span aliases: trace и operation criteria/group values читают один
- * snapshot, operation scalar и membership остаются на JDBC projection.
+ * Вычисляет виджеты в одной PIT на attribute+span+operation: trace/operation criteria, projection membership,
+ * scalar counters и group values читают один OpenSearch snapshot без JDBC analytics.
  */
 @Service
 class AnalyticsService {
@@ -27,7 +28,7 @@ class AnalyticsService {
     private static final int MAX_GROUPS = 20;
     private static final int DEFAULT_VALUE_LIMIT = 20;
 
-    private final DelegatingAnalyticsRepository repository;
+    private final OpenSearchAnalyticsRepository repository;
     private final OpenSearchAttributeKeyRepository attributeKeys;
     private final AnalyticsWidgetRepository widgets;
     private final AnalyticsQueryProperties analytics;
@@ -38,7 +39,7 @@ class AnalyticsService {
     private final OpenSearchQueryExecutor queryExecutor;
 
     AnalyticsService(
-            DelegatingAnalyticsRepository repository,
+            OpenSearchAnalyticsRepository repository,
             OpenSearchAttributeKeyRepository attributeKeys,
             AnalyticsWidgetRepository widgets,
             AnalyticsQueryProperties analytics,
@@ -63,7 +64,8 @@ class AnalyticsService {
         Instant to = clock.instant();
         Instant from = to.minus(selected);
         AnalyticsWindow actual = new AnalyticsWindow(from.minus(query.clockSkewAllowance()), from, to);
-        try (OpenSearchReadSession session = queryExecutor.open("tc-attribute-read-v1", "tc-span-read-v1")) {
+        try (OpenSearchReadSession session =
+                queryExecutor.open("tc-attribute-read-v1", "tc-span-read-v1", "tc-operation-v1")) {
             return transactions.read(() -> {
                 List<AnalyticsWidgetResult> results = widgets.findAll().stream()
                         .filter(AnalyticsWidget::enabled)

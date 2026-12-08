@@ -19,7 +19,7 @@ import ru.aasmc.tracing.collector.opensearch.codec.DocumentIds;
  * следующая запрашивается по возвращённому after_key того же PIT. Публичный cursor превращается в начальный after_key,
  * поэтому новая API-страница продолжается строго после указанного ID и не сериализует PIT наружу.
  */
-final class TraceIdCursorStream {
+public final class TraceIdCursorStream {
 
     private final OpenSearchReadSession session;
     private final Query filter;
@@ -30,7 +30,7 @@ final class TraceIdCursorStream {
     private boolean lastPage;
     private boolean exhausted;
 
-    TraceIdCursorStream(OpenSearchReadSession session, Query filter, TraceId afterTraceId, int pageSize) {
+    public TraceIdCursorStream(OpenSearchReadSession session, Query filter, TraceId afterTraceId, int pageSize) {
         this(session, filter, afterTraceId, pageSize, SortOrder.Desc);
     }
 
@@ -50,13 +50,13 @@ final class TraceIdCursorStream {
     }
 
     /** Возвращает текущий ID без продвижения, дочитывая не более одной composite-страницы при необходимости. */
-    TraceId peek() {
+    public TraceId peek() {
         ensurePage();
         return currentPage.peekFirst();
     }
 
     /** Удаляет текущий ID; следующий вызов peek продолжит ту же страницу или применит её after_key. */
-    TraceId next() {
+    public TraceId next() {
         ensurePage();
         return currentPage.removeFirst();
     }

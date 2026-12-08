@@ -7,6 +7,7 @@ import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.opensearch.client.opensearch._types.aggregations.CardinalityAggregation;
 import ru.aasmc.tracing.collector.persistence.JdbcAnalyticsRepository;
 
 /** Запрещает возврат JDBC-зависимостей в production OpenSearch адаптеры без запуска Spring context. */
@@ -37,6 +38,18 @@ class OpenSearchDependencyArchitectureTest {
                 .should()
                 .dependOnClassesThat()
                 .haveFullyQualifiedName(JdbcAnalyticsRepository.class.getName())
+                .check(MAIN);
+    }
+
+    @Test
+    @DisplayName("exact analytics не использует приближённую cardinality агрегацию")
+    void noApproximateCardinality() {
+        noClasses()
+                .that()
+                .resideInAnyPackage("ru.aasmc.tracing.collector.opensearch..")
+                .should()
+                .dependOnClassesThat()
+                .haveFullyQualifiedName(CardinalityAggregation.class.getName())
                 .check(MAIN);
     }
 }

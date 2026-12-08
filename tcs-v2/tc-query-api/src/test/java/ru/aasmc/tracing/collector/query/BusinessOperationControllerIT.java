@@ -3,7 +3,6 @@ package ru.aasmc.tracing.collector.query;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
-import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -19,7 +18,6 @@ import ru.aasmc.tracing.collector.persistence.OperationProjectionRepository;
 import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 import ru.aasmc.tracing.collector.testmodel.domain.IdpScenario;
-import ru.aasmc.tracing.testinfra.JdbcProbe;
 import ru.aasmc.tracing.testinfra.TestJwtIssuer;
 import ru.aasmc.tracing.testinfra.TestRoles;
 import tools.jackson.databind.JsonNode;
@@ -133,11 +131,7 @@ class BusinessOperationControllerIT {
     void given_trace_when_operationsOfTrace_then_participatingOnly() {
         IdpLoginFixture.Login login = fixture.seed(DAY);
         projector.runOnce();
-        assertThat(JdbcProbe.superuser()
-                        .strings(
-                                "SELECT operation_id::text FROM tc.operation_trace WHERE trace_id = :traceId",
-                                Map.of("traceId", login.t3().toUuid())))
-                .hasSize(1);
+        assertThat(projection.findByTrace(login.t3())).hasSize(1);
 
         ResponseEntity<String> response = get("/api/v2/traces/" + login.t3().toHex() + "/business-operations");
 

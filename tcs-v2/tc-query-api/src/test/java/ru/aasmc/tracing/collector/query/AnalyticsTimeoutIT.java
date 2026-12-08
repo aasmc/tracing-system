@@ -2,12 +2,9 @@ package ru.aasmc.tracing.collector.query;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.sql.Connection;
-import java.sql.Statement;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,20 +35,14 @@ class AnalyticsTimeoutIT {
     private final TestRestTemplate rest;
     private final TestJwtIssuer issuer;
     private final ObjectMapper mapper;
-    private final DataSource dataSource;
     private final AnalyticsWidgetRepository widgets;
     private @Nullable UUID widgetId;
 
     AnalyticsTimeoutIT(
-            TestRestTemplate rest,
-            TestJwtIssuer issuer,
-            ObjectMapper mapper,
-            DataSource dataSource,
-            AnalyticsWidgetRepository widgets) {
+            TestRestTemplate rest, TestJwtIssuer issuer, ObjectMapper mapper, AnalyticsWidgetRepository widgets) {
         this.rest = rest;
         this.issuer = issuer;
         this.mapper = mapper;
-        this.dataSource = dataSource;
         this.widgets = widgets;
     }
 
@@ -86,24 +77,15 @@ class AnalyticsTimeoutIT {
     }
 
     @Test
-    @DisplayName("таймаут important operations на настоящей блокировке возвращает 503 с ProblemDetail")
-    void importantOperationsTimeout() throws Exception {
-        try (Connection blocker = lockConnection();
-                Statement lock = blocker.createStatement()) {
-            lock.execute("LOCK TABLE tc.operation_instance IN ACCESS EXCLUSIVE MODE");
-
+    @DisplayName("таймаут OpenSearch important operations возвращает 503 с ProblemDetail")
+    void importantOperationsTimeout() {
+        TimeoutOpenSearchClient.timeoutSearches();
+        try {
             ResponseEntity<String> response = get("/api/v2/important-operations");
-
             assertTimeout(response);
+        } finally {
+            TimeoutOpenSearchClient.reset();
         }
-    }
-
-    private Connection lockConnection() throws Exception {
-        TestRoles.clear();
-        Connection connection = dataSource.getConnection();
-        TestRoles.asQuery();
-        connection.setAutoCommit(false);
-        return connection;
     }
 
     private ResponseEntity<String> get(String path) {

@@ -6,7 +6,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,7 +16,6 @@ import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRe
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceCopy;
@@ -56,7 +54,6 @@ class BusinessOperationImportanceIT {
     private final OperationProjectionRepository projection;
     private final BusinessOperationProperties definitions;
     private final MutableClock clock;
-    private final NamedParameterJdbcTemplate jdbc;
     private final IdpLoginFixture fixture;
     private final List<TraceId> traceIds = new ArrayList<>();
 
@@ -72,8 +69,7 @@ class BusinessOperationImportanceIT {
             OperationProjector projector,
             OperationProjectionRepository projection,
             BusinessOperationProperties definitions,
-            MutableClock clock,
-            NamedParameterJdbcTemplate jdbc) {
+            MutableClock clock) {
         this.service = service;
         this.rest = rest;
         this.issuer = issuer;
@@ -84,7 +80,6 @@ class BusinessOperationImportanceIT {
         this.projection = projection;
         this.definitions = definitions;
         this.clock = clock;
-        this.jdbc = jdbc;
         this.fixture = new IdpLoginFixture(writer, partitions);
     }
 
@@ -98,11 +93,6 @@ class BusinessOperationImportanceIT {
     @AfterEach
     void cleanUp() {
         TestRoles.clear();
-        jdbc.update("DELETE FROM tc.operation_instance WHERE definition_name = 'important.login'", Map.of());
-        if (!traceIds.isEmpty()) {
-            List<UUID> ids = traceIds.stream().map(TraceId::toUuid).toList();
-            jdbc.update("DELETE FROM tc.operation_work_request WHERE trace_id IN (:ids)", Map.of("ids", ids));
-        }
         importantWriter.deleteOrphanedResources(100);
         clock.reset();
     }

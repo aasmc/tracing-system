@@ -16,6 +16,7 @@ import org.opensearch.client.opensearch._types.Refresh;
 import org.springframework.test.context.ContextConfiguration;
 import ru.aasmc.tracing.collector.domain.retention.RetentionWindow;
 import ru.aasmc.tracing.collector.ingest.partition.OpenSearchIndexMaintainer;
+import ru.aasmc.tracing.collector.opensearch.operation.OpenSearchLeaseRepository;
 import ru.aasmc.tracing.collector.opensearch.schema.IndexNames;
 import ru.aasmc.tracing.collector.opensearch.schema.OpenSearchIndexRepository;
 import ru.aasmc.tracing.collector.opensearch.schema.OpenSearchSchemaProvisioner;
@@ -38,13 +39,15 @@ class OpenSearchIndexMaintainerIT {
     private final OpenSearchProbe probe;
     private final MutableClock clock = new MutableClock(NOW);
     private final OpenSearchIndexRepository repository;
+    private final OpenSearchLeaseRepository leases;
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private OpenSearchIndexMaintainer maintainer;
 
     OpenSearchIndexMaintainerIT(OpenSearchClient client) {
         this.client = client;
         this.probe = new OpenSearchProbe(client);
-        this.repository = new OpenSearchIndexRepository(client, OWNER);
+        repository = new OpenSearchIndexRepository(client, OWNER);
+        leases = new OpenSearchLeaseRepository(client, OWNER);
     }
 
     @BeforeEach
@@ -53,6 +56,7 @@ class OpenSearchIndexMaintainerIT {
         maintainer = new OpenSearchIndexMaintainer(
                 new OpenSearchSchemaProvisioner(client, OWNER, clock),
                 repository,
+                leases,
                 WINDOW,
                 clock,
                 registry,
@@ -139,7 +143,7 @@ class OpenSearchIndexMaintainerIT {
         Instant expired = boundary.minus(Duration.ofMinutes(10));
         repository.ensureBuckets("span", expired, expired);
         maintainer.ensureNow();
-        repository.acquireLease("foreign-owner", NOW, Duration.ofMinutes(5));
+        leases.acquire(OpenSearchIndexRepository.ORDINARY_LEASE_NAME, "foreign-owner", NOW, Duration.ofMinutes(5));
 
         assertThat(maintainer.runOnce()).isFalse();
         assertThat(probe.indexExists(bucket("span", expired))).isTrue();

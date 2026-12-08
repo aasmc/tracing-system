@@ -1,7 +1,7 @@
 # 11 — Пошаговый план первоначального внедрения OpenSearch в TCS v2
 
 **Дата:** 2026-12-07  
-**Статус:** MVP для функционального демо; Phase 5 принята, выполняется Phase 6 — операции и аналитика. Нагрузочные и production-HA проверки отложены по указанию пользователя.
+**Статус:** MVP для функционального демо; Phase 6 принята, выполняется Phase 7 — первое развёртывание и функциональная приёмка. Нагрузочные и production-HA проверки отложены по указанию пользователя.
 **Целевая версия:** OpenSearch 3.10.1, `opensearch-java` 3.11.0. При выборе зависимостей всегда проверяется последняя стабильная версия на текущий момент; после проверки совместимости её точный номер фиксируется в Maven/Docker. Плавающий `latest` в эксплуатационных манифестах запрещён.  
 **Топология MVP:** один экземпляр OpenSearch, `number_of_shards=1`, `number_of_replicas=0`, `wait_for_active_shards=1`. Главный критерий — корректная логика приложения и функциональное демо, а не ёмкость или отказоустойчивость кластера.
 
@@ -514,10 +514,10 @@ Advisory lock заменяется lease-документом: CAS на захв
 - Create: `tcs-v2/tc-opensearch/src/test/java/ru/aasmc/tracing/collector/opensearch/operation/OpenSearchOperationWorkRequestRepositoryIT.java`
 - Create: `tcs-v2/tc-opensearch/src/test/java/ru/aasmc/tracing/collector/opensearch/operation/OpenSearchLeaseRepositoryIT.java`
 
-- [ ] Реализовать scripted upsert версии/pending, sorted pending stream и CAS `markProcessed` по захваченной версии.
-- [ ] Реализовать acquire/renew/release lease, монотонный fencing token и отказ записи старого владельца.
-- [ ] Проверить конкурентный request во время project, повтор после processed, expiry lease, split-brain двух scheduler’ов и долгий stop-the-world pause.
-- [ ] Прогнать `OperationProjectorIT` с двумя экземплярами и неизменным числом логических обработок.
+- [x] Реализовать versioned upsert/CAS версии и pending без заглушек scripts, sorted pending stream и CAS `markProcessed` по захваченной версии.
+- [x] Реализовать acquire/renew/release lease, монотонный fencing token и отказ записи старого владельца; release сохраняет expired snapshot истории.
+- [x] Проверить конкурентный request во время project, повтор после processed, expiry lease, split-brain двух scheduler’ов и долгий stop-the-world pause.
+- [x] Прогнать `OperationProjectorIT` с двумя экземплярами и неизменным числом логических обработок.
 
 #### Task 6.2 — Перенести projection, merge и cleanup
 
@@ -527,25 +527,25 @@ Advisory lock заменяется lease-документом: CAS на захв
 - Create: `tcs-v2/tc-opensearch/src/test/java/ru/aasmc/tracing/collector/opensearch/operation/OpenSearchOperationProjectionRepositoryIT.java`
 - Modify: `tcs-v2/tc-query-api/src/main/java/ru/aasmc/tracing/collector/query/OperationProjector.java`
 
-- [ ] Реализовать merge/tombstone/CAS из ADR-OS-11, множественные primary values, truncated pruning и OR-семантику errors.
-- [ ] Убрать предположение о `REPEATABLE READ` из projector: каждая итерация повторяет чтение при конфликте; work не считается processed до всех definitions.
-- [ ] Реализовать generation/fingerprint reset и requeue объединённого живого ordinary + unexpired important множества без полного неограниченного `terms`.
-- [ ] Реализовать important operations cursor `(startedAt,id)`, candidate expiry + registry verification и cleanup обычных/важных операций.
-- [ ] Проверить merge цепочки, повтор после winner до tombstone, чтение во время merge, конфликт CAS, смену definition, expired member и важный member после ordinary expiry.
-- [ ] Прогнать общие `OperationProjectionRepositoryIT`, `OperationProjectorIT`, `ImportantOperationControllerIT`, `BusinessOperationServiceIT`.
+- [x] Реализовать merge/tombstone/CAS из ADR-OS-11, множественные primary values, truncated pruning и OR-семантику errors.
+- [x] Убрать предположение о `REPEATABLE READ` из projector: каждая итерация повторяет чтение при конфликте; work не считается processed до всех definitions.
+- [x] Реализовать generation/fingerprint reset и requeue объединённого живого ordinary + unexpired important множества без полного неограниченного `terms`.
+- [x] Реализовать important operations cursor `(startedAt,id)`, candidate expiry + registry verification и cleanup обычных/важных операций.
+- [x] Проверить merge цепочки, повтор после winner до tombstone, чтение во время merge, конфликт CAS, смену definition, expired member и важный member после ordinary expiry.
+- [x] Прогнать общие `OperationProjectionRepositoryIT`, `OperationProjectorIT`, `ImportantOperationControllerIT`, `BusinessOperationServiceIT`.
 
 #### Task 6.3 — Перенести analytics repository
 
 **Files:**
-- Create: `tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/analytics/OpenSearchAnalyticsRepository.java`
-- Create: `tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/analytics/ExactAnalyticsStreams.java`
-- Create: `tcs-v2/tc-opensearch/src/test/java/ru/aasmc/tracing/collector/opensearch/analytics/OpenSearchAnalyticsRepositoryIT.java`
+- Create: `tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchAnalyticsRepository.java`
+- Create: `tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/TraceIdCursorStream.java` и связанные exact streams
+- Create: `tcs-v2/tc-opensearch/src/test/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchAnalyticsRepositoryIT.java`
 
-- [ ] Реализовать scalar/groups для traces/operations по ADR-OS-12 с дедупликацией entity/value и текущим правилом окна.
-- [ ] Сохранить лимит 21 bucket для обнаружения overflow и сортировку `(count DESC,value)`.
-- [ ] Проверить пустые/непустые критерии, разные спаны одного трейса, multi-value traces/operations, errors, definition и important окна.
-- [ ] Проверить отсутствие `cardinality`, непроверенных `terms`, частичных ответов и превышения query deadline; добавить ArchUnit/статический запрет опасных builders.
-- [ ] Прогнать `JdbcAnalyticsRepositoryIT` как общий контракт для нового адаптера, `AnalyticsControllerIT`, `AnalyticsTimeoutIT` и live analytics demo.
+- [x] Реализовать scalar/groups для traces/operations по ADR-OS-12 с дедупликацией entity/value и текущим правилом окна.
+- [x] Сохранить лимит 21 bucket для обнаружения overflow и сортировку `(count DESC,value)`.
+- [x] Проверить пустые/непустые критерии, разные спаны одного трейса, multi-value traces/operations, errors, definition и important окна.
+- [x] Проверить отсутствие `cardinality`, непроверенных `terms`, частичных ответов и превышения query deadline; добавить ArchUnit/статический запрет опасных builders.
+- [x] Прогнать `JdbcAnalyticsRepositoryIT` как общий контракт для нового адаптера, `AnalyticsControllerIT`, `AnalyticsTimeoutIT`; live analytics demo выполняется в deployment-фазе MVP.
 
 ### Phase 7 — Первое развёртывание и приёмка
 

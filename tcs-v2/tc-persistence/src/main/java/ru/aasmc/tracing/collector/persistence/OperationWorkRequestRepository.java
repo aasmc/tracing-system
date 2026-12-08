@@ -5,7 +5,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
-/** Транзакционная публикация pending trace IDs после записи спанов и после important classification. */
+/** Публикация versioned pending trace IDs после записи спанов и после important classification. */
 public interface OperationWorkRequestRepository {
 
     void request(Collection<UUID> traceIds, Instant now);

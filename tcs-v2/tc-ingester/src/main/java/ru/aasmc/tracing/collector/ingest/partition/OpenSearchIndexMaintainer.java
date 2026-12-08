@@ -15,10 +15,11 @@ import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import ru.aasmc.tracing.collector.domain.retention.RetentionWindow;
+import ru.aasmc.tracing.collector.opensearch.operation.OpenSearchLeaseRepository;
+import ru.aasmc.tracing.collector.opensearch.operation.OpenSearchLeaseRepository.Lease;
 import ru.aasmc.tracing.collector.opensearch.schema.IndexNames;
 import ru.aasmc.tracing.collector.opensearch.schema.IndexNames.Bucket;
 import ru.aasmc.tracing.collector.opensearch.schema.OpenSearchIndexRepository;
-import ru.aasmc.tracing.collector.opensearch.schema.OpenSearchIndexRepository.Lease;
 import ru.aasmc.tracing.collector.opensearch.schema.OpenSearchSchemaProvisioner;
 
 /**
@@ -37,6 +38,7 @@ public final class OpenSearchIndexMaintainer implements OrdinaryIndexMaintainer 
 
     private final OpenSearchSchemaProvisioner schema;
     private final OpenSearchIndexRepository indices;
+    private final OpenSearchLeaseRepository leases;
     private final RetentionWindow window;
     private final Clock clock;
     private final MeterRegistry registry;
@@ -49,7 +51,8 @@ public final class OpenSearchIndexMaintainer implements OrdinaryIndexMaintainer 
      * Собирает maintenance с фиксированной десятиминутной сеткой Phase 1.
      *
      * @param schema provisioner templates/permanent resources; вызывается лениво один раз перед первым ensure
-     * @param indices repository canonical buckets и CAS lease
+     * @param indices repository canonical buckets
+     * @param leases общий acquire/validate lease repository с монотонным fencing token
      * @param window общий доменный retention contract
      * @param clock управляемые UTC-часы
      * @param registry registry существующих partition metrics
@@ -59,6 +62,7 @@ public final class OpenSearchIndexMaintainer implements OrdinaryIndexMaintainer 
     public OpenSearchIndexMaintainer(
             OpenSearchSchemaProvisioner schema,
             OpenSearchIndexRepository indices,
+            OpenSearchLeaseRepository leases,
             RetentionWindow window,
             Clock clock,
             MeterRegistry registry,
@@ -75,6 +79,7 @@ public final class OpenSearchIndexMaintainer implements OrdinaryIndexMaintainer 
         }
         this.schema = schema;
         this.indices = indices;
+        this.leases = leases;
         this.window = window;
         this.clock = clock;
         this.registry = registry;
@@ -119,7 +124,8 @@ public final class OpenSearchIndexMaintainer implements OrdinaryIndexMaintainer 
             retained.forEach(indices::reconcileReadAlias);
             return true;
         }
-        Optional<Lease> acquired = indices.acquireLease(owner, now, leaseDuration);
+        Optional<Lease> acquired =
+                leases.acquire(OpenSearchIndexRepository.ORDINARY_LEASE_NAME, owner, now, leaseDuration);
         if (acquired.isEmpty()) {
             return false;
         }
@@ -127,7 +133,7 @@ public final class OpenSearchIndexMaintainer implements OrdinaryIndexMaintainer 
         retained.forEach(indices::reconcileReadAlias);
         for (String family : FAMILIES) {
             for (Bucket bucket : expired.get(family)) {
-                indices.validateLease(lease, clock.instant());
+                leases.validate(lease, clock.instant());
                 if (indices.deleteBucket(bucket)) {
                     droppedCounter(family).increment();
                 }

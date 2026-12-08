@@ -10,17 +10,17 @@ import ru.aasmc.tracing.collector.domain.trace.TraceId;
  * большими ID продвигаются вниз, а ID выдаётся только когда все головы равны. Исчерпание любого потока завершает
  * пересечение. Память ограничена страницами критериев, число результатов — запрошенным limit+1 вызывающего поиска.
  */
-final class IntersectingTraceIdStream {
+public final class IntersectingTraceIdStream {
 
     private final List<TraceIdCursorStream> streams;
     private final SortOrder order;
 
-    IntersectingTraceIdStream(List<TraceIdCursorStream> streams) {
+    public IntersectingTraceIdStream(List<TraceIdCursorStream> streams) {
         this(streams, SortOrder.Desc);
     }
 
     /** Создаёт точное пересечение в общем для всех курсоров направлении. */
-    IntersectingTraceIdStream(List<TraceIdCursorStream> streams, SortOrder order) {
+    public IntersectingTraceIdStream(List<TraceIdCursorStream> streams, SortOrder order) {
         if (streams.isEmpty()) {
             throw new IllegalArgumentException("Trace ID intersection requires at least one stream");
         }
@@ -29,7 +29,7 @@ final class IntersectingTraceIdStream {
     }
 
     /** Возвращает не более limit общих ID без дублей, сохраняя глобальный DESC порядок. */
-    List<TraceId> nextPage(int limit) {
+    public List<TraceId> nextPage(int limit) {
         if (limit < 1) {
             throw new IllegalArgumentException("Trace ID intersection limit must be positive");
         }

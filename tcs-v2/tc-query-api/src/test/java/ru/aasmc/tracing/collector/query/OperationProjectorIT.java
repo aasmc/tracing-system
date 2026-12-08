@@ -5,39 +5,47 @@ import static ru.aasmc.tracing.collector.testmodel.domain.AttributesBuilder.attr
 import static ru.aasmc.tracing.collector.testmodel.domain.SpanBuilder.aSpan;
 
 import io.micrometer.core.instrument.MeterRegistry;
-import java.sql.Connection;
-import java.sql.Timestamp;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
-import javax.sql.DataSource;
+import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.opensearch.client.opensearch.OpenSearchClient;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
-import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import org.opensearch.client.opensearch._types.Conflicts;
+import org.opensearch.client.opensearch._types.FieldValue;
+import org.opensearch.client.opensearch._types.Refresh;
+import org.springframework.context.ApplicationContext;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
+import ru.aasmc.tracing.collector.opensearch.operation.OpenSearchLeaseRepository;
+import ru.aasmc.tracing.collector.opensearch.operation.OpenSearchOperationProjectionRepository;
+import ru.aasmc.tracing.collector.opensearch.operation.OpenSearchOperationWorkRequestRepository;
+import ru.aasmc.tracing.collector.opensearch.query.OpenSearchQueryExecutor;
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchTraceReader;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceCopy;
+import ru.aasmc.tracing.collector.persistence.ImportantTraceMetadataRepository;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceWriter;
 import ru.aasmc.tracing.collector.persistence.OperationProjectionRepository;
+import ru.aasmc.tracing.collector.persistence.OperationWorkRequestRepository;
 import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.ProjectionCheckpoint;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
+import ru.aasmc.tracing.collector.persistence.TraceAttributeLinks;
+import ru.aasmc.tracing.collector.persistence.TraceSummaryRepository;
 import ru.aasmc.tracing.collector.testmodel.db.IngestBatchBuilder;
 import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
 import ru.aasmc.tracing.collector.testmodel.domain.IdpScenario;
-import ru.aasmc.tracing.testinfra.JdbcProbe;
 import ru.aasmc.tracing.testinfra.MutableClock;
 import ru.aasmc.tracing.testinfra.TestRoles;
+import tools.jackson.databind.JsonNode;
 
 @QueryApiIT(
         properties = {
@@ -60,10 +68,10 @@ class OperationProjectorIT {
     private final OpenSearchOrdinaryFixture ordinary;
     private final OpenSearchClient openSearch;
     private final OpenSearchTraceReader ordinaryReader;
-    private final NamedParameterJdbcTemplate jdbc;
-    private final DataSource dataSource;
+    private final OperationWorkRequestRepository workRequests;
     private final MeterRegistry metrics;
     private final MutableClock clock;
+    private final ApplicationContext applicationContext;
     private final IdpLoginFixture fixture;
     private final List<TraceId> seeded = new ArrayList<>();
 
@@ -77,10 +85,10 @@ class OperationProjectorIT {
             OpenSearchOrdinaryFixture ordinary,
             OpenSearchClient openSearch,
             OpenSearchTraceReader ordinaryReader,
-            NamedParameterJdbcTemplate jdbc,
-            DataSource dataSource,
+            OperationWorkRequestRepository workRequests,
             MeterRegistry metrics,
-            MutableClock clock) {
+            MutableClock clock,
+            ApplicationContext applicationContext) {
         this.projector = projector;
         this.repository = repository;
         this.service = service;
@@ -90,10 +98,10 @@ class OperationProjectorIT {
         this.ordinary = ordinary;
         this.openSearch = openSearch;
         this.ordinaryReader = ordinaryReader;
-        this.jdbc = jdbc;
-        this.dataSource = dataSource;
+        this.workRequests = workRequests;
         this.metrics = metrics;
         this.clock = clock;
+        this.applicationContext = applicationContext;
         this.fixture = new IdpLoginFixture(spans, partitions);
     }
 
@@ -179,11 +187,56 @@ class OperationProjectorIT {
         assertThat(view.traces()).hasSize(1);
         assertThat(view.traces().getFirst().summary().traceId()).isEqualTo(traceId.toHex());
         assertThat(view.traces().getFirst().summary().spanCount()).isEqualTo(2);
-        assertThat(jdbc.queryForObject("""
-                        SELECT request_version = processed_version FROM tc.operation_work_request
-                        WHERE trace_id = :traceId
-                        """, Map.of("traceId", traceId.toUuid()), Boolean.class))
-                .isTrue();
+        JsonNode work = workDocument(traceId);
+        assertThat(work.get("processed_version").longValue())
+                .isEqualTo(work.get("request_version").longValue());
+        assertThat(work.get("pending").booleanValue()).isFalse();
+    }
+
+    @Test
+    @DisplayName("два projector instances с разными owners не теряют и не дублируют логическую обработку")
+    void twoProjectorInstancesDrainWithoutLossOrDuplication() {
+        IdpLoginFixture.Login login = fixture.seed(DAY);
+        seeded.addAll(List.of(login.t1(), login.t2(), login.t3()));
+        OpenSearchLeaseRepository leases = applicationContext.getBean(OpenSearchLeaseRepository.class);
+        OpenSearchOperationProjectionRepository secondProjection = new OpenSearchOperationProjectionRepository(
+                openSearch,
+                applicationContext.getBean(OpenSearchQueryExecutor.class),
+                applicationContext.getBean(TraceSummaryRepository.class),
+                applicationContext.getBean(ImportantTraceMetadataRepository.class),
+                leases,
+                "tc",
+                "second-projector",
+                clock,
+                Duration.ofSeconds(5),
+                Duration.ofMinutes(1));
+        OpenSearchOperationWorkRequestRepository secondWork = new OpenSearchOperationWorkRequestRepository(
+                openSearch,
+                applicationContext.getBean(OpenSearchQueryExecutor.class),
+                leases,
+                "tc",
+                "second-projector",
+                clock);
+        OperationProjector second = new OperationProjector(
+                applicationContext.getBean(BusinessOperationProperties.class),
+                secondProjection,
+                secondWork,
+                applicationContext.getBean(TraceAttributeLinks.class),
+                applicationContext.getBean(OperationProjectionProperties.class),
+                applicationContext.getBean(OperationProjectionMetrics.class),
+                clock,
+                applicationContext.getBean(RetentionSettings.class));
+
+        CompletableFuture<Integer> firstRun = CompletableFuture.supplyAsync(projector::runOnce);
+        CompletableFuture<Integer> secondRun = CompletableFuture.supplyAsync(second::runOnce);
+
+        assertThat(firstRun.join() + secondRun.join()).isGreaterThanOrEqualTo(3);
+        assertThat(workRequests.nextPending(100)).isEmpty();
+        assertThat(secondWork.nextPending(100)).isEmpty();
+        assertThat(repository.findByCorrelation(
+                        "projection.idp.login", new KeyValue(IdpScenario.SESSION_KEY, login.session())))
+                .hasValueSatisfying(
+                        operation -> assertThat(operation.memberIds()).hasSize(3));
     }
 
     @Test
@@ -259,18 +312,11 @@ class OperationProjectorIT {
         clock.setInstant(NOW.plus(Duration.ofHours(2)));
 
         assertThat(projector.runOnce()).isZero();
-        assertThat(jdbc.queryForObject(
-                        "SELECT count(*) FROM tc.operation_work_request WHERE trace_id = :traceId",
-                        Map.of("traceId", traceId.toUuid()),
-                        Long.class))
-                .isZero();
+        assertThat(workCount(traceId)).isZero();
         assertThat(service.operation("projection.idp.login", new KeyValue(IdpScenario.SESSION_KEY, "important-rebuild"))
                         .traces())
                 .hasSize(1);
-        jdbc.update("""
-                UPDATE tc.operation_projection_checkpoint SET definition_fingerprint = 'before-rebuild'
-                WHERE definition_name = 'projection.idp.login'
-                """, Map.of());
+        updateCheckpointFingerprint();
 
         assertThat(projector.runOnce()).isGreaterThanOrEqualTo(1);
 
@@ -290,11 +336,7 @@ class OperationProjectorIT {
         TraceId early = TestTraces.traceId();
         seeded.add(early);
         TestRoles.asIngester();
-        jdbc.update("""
-                INSERT INTO tc.operation_work_request
-                    (trace_id, request_version, processed_version, last_requested_at)
-                VALUES (:traceId, 1, NULL, :receivedAt)
-                """, Map.of("traceId", early.toUuid(), "receivedAt", Timestamp.from(DAY)));
+        workRequests.request(List.of(early.toUuid()), DAY);
         seed(Map.of(IdpScenario.SESSION_KEY, "later-commit"), DAY.plusSeconds(30));
         assertThat(projector.runOnce()).isGreaterThanOrEqualTo(1);
         assertThat(repository.findByCorrelation(
@@ -426,32 +468,66 @@ class OperationProjectorIT {
     }
 
     private long projectedOperationCount() {
-        Long count = jdbc.queryForObject(
-                "SELECT count(*) FROM tc.operation_instance WHERE definition_name = 'projection.idp.login'",
-                Map.of(),
-                Long.class);
-        return count == null ? 0 : count;
-    }
-
-    private static NamedParameterJdbcTemplate connectionJdbc(Connection connection) {
-        return new NamedParameterJdbcTemplate(new SingleConnectionDataSource(connection, true));
-    }
-
-    private static void awaitQueueCleanupLock() throws InterruptedException {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        String sql = """
-                SELECT count(*) FROM pg_stat_activity
-                WHERE datname = current_database() AND wait_event_type = 'Lock'
-                  AND query LIKE 'DELETE FROM tc.operation_work_request%'
-                """;
-        while (System.nanoTime() < deadline) {
-            Long waiting = JdbcProbe.superuser().scalar(Long.class, sql, Map.of());
-            if (Objects.requireNonNull(waiting, "lock count returned no row") > 0) {
-                return;
-            }
-            Thread.sleep(10);
+        try {
+            return openSearch
+                    .search(
+                            search -> search.index("tc-operation-v1")
+                                    .size(0)
+                                    .trackTotalHits(total -> total.enabled(true))
+                                    .query(query -> query.term(term -> term.field("definition_name")
+                                            .value(FieldValue.of("projection.idp.login")))),
+                            JsonNode.class)
+                    .hits()
+                    .total()
+                    .value();
+        } catch (IOException exception) {
+            throw new UncheckedIOException("Cannot count OpenSearch operations", exception);
         }
-        throw new AssertionError("projector did not block on concurrent work request");
+    }
+
+    private JsonNode workDocument(TraceId traceId) {
+        try {
+            return openSearch
+                    .get(
+                            get -> get.index("tc-operation-work-v1")
+                                    .id(traceId.toHex())
+                                    .realtime(true),
+                            JsonNode.class)
+                    .source();
+        } catch (IOException exception) {
+            throw new UncheckedIOException("Cannot read OpenSearch work document", exception);
+        }
+    }
+
+    private long workCount(TraceId traceId) {
+        try {
+            return openSearch
+                    .search(
+                            search -> search.index("tc-operation-work-v1")
+                                    .size(0)
+                                    .trackTotalHits(total -> total.enabled(true))
+                                    .query(query -> query.term(
+                                            term -> term.field("trace_id").value(FieldValue.of(traceId.toHex())))),
+                            JsonNode.class)
+                    .hits()
+                    .total()
+                    .value();
+        } catch (IOException exception) {
+            throw new UncheckedIOException("Cannot count OpenSearch work documents", exception);
+        }
+    }
+
+    private void updateCheckpointFingerprint() {
+        try {
+            openSearch.update(
+                    update -> update.index("tc-operation-checkpoint-v1")
+                            .id("projection.idp.login")
+                            .doc(Map.of("definition_fingerprint", "before-rebuild"))
+                            .refresh(Refresh.True),
+                    JsonNode.class);
+        } catch (IOException exception) {
+            throw new UncheckedIOException("Cannot change OpenSearch checkpoint fingerprint", exception);
+        }
     }
 
     private void dropOrdinary(TraceId traceId) {
@@ -460,13 +536,25 @@ class OperationProjectorIT {
         TestRoles.asQuery();
     }
 
+    private void deleteOperationFixtures() {
+        try {
+            for (String index : List.of("operation", "operation-work", "operation-checkpoint", "lease")) {
+                var response = openSearch.deleteByQuery(delete -> delete.index("tc-" + index + "-v1")
+                        .query(query -> query.matchAll(all -> all))
+                        .conflicts(Conflicts.Abort)
+                        .refresh(Refresh.True));
+                if (!response.failures().isEmpty() || response.versionConflicts() > 0) {
+                    throw new IllegalStateException("OpenSearch operation fixture cleanup failed");
+                }
+            }
+        } catch (IOException exception) {
+            throw new UncheckedIOException("OpenSearch operation fixture cleanup failed", exception);
+        }
+    }
+
     private void cleanUp() {
         TestRoles.clear();
-        jdbc.update("DELETE FROM tc.operation_instance WHERE definition_name = 'projection.idp.login'", Map.of());
-        jdbc.update(
-                "DELETE FROM tc.operation_projection_checkpoint WHERE definition_name = 'projection.idp.login'",
-                Map.of());
-        jdbc.update("DELETE FROM tc.operation_work_request", Map.of());
+        deleteOperationFixtures();
         if (!seeded.isEmpty()) {
             List<UUID> ids = seeded.stream().map(TraceId::toUuid).toList();
             importantWriter.deleteOrphanedResources(100);

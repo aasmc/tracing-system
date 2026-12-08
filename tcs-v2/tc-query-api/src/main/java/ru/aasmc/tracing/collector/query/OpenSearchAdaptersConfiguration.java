@@ -2,31 +2,33 @@ package ru.aasmc.tracing.collector.query;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.UUID;
 import org.opensearch.client.opensearch.OpenSearchClient;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import ru.aasmc.tracing.collector.opensearch.important.OpenSearchImportantTraceAttributeLinks;
 import ru.aasmc.tracing.collector.opensearch.important.OpenSearchImportantTraceMetadataRepository;
 import ru.aasmc.tracing.collector.opensearch.important.OpenSearchImportantTraceReader;
 import ru.aasmc.tracing.collector.opensearch.important.OpenSearchImportantTraceSearchRepository;
 import ru.aasmc.tracing.collector.opensearch.important.OpenSearchImportantTraceSummaryRepository;
+import ru.aasmc.tracing.collector.opensearch.operation.OpenSearchImportantOperationRepository;
+import ru.aasmc.tracing.collector.opensearch.operation.OpenSearchLeaseRepository;
+import ru.aasmc.tracing.collector.opensearch.operation.OpenSearchOperationProjectionRepository;
+import ru.aasmc.tracing.collector.opensearch.operation.OpenSearchOperationWorkRequestRepository;
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchAnalyticsRepository;
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchAttributeKeyRepository;
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchAttributeSearchRepository;
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchQueryExecutor;
-import ru.aasmc.tracing.collector.opensearch.query.OpenSearchRequeueOperationWorkRequestRepository;
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchTraceAttributeLinks;
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchTraceReader;
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchTraceSummaryRepository;
 import ru.aasmc.tracing.collector.opensearch.settings.OpenSearchAnalyticsWidgetRepository;
 import ru.aasmc.tracing.collector.opensearch.settings.OpenSearchImportantRuleRepository;
-import ru.aasmc.tracing.collector.persistence.JdbcAnalyticsRepository;
-import ru.aasmc.tracing.collector.persistence.JdbcOperationWorkRequestRepository;
+import ru.aasmc.tracing.collector.persistence.TraceSummaryRepository;
 
 /**
- * Регистрирует ordinary/important readers, search и OpenSearch settings. Только operation projection остаётся в
- * {@link PersistenceAdaptersConfiguration}; backend-переключателя, dual write и PostgreSQL data migration здесь нет.
+ * Регистрирует все production OpenSearch adapters, включая versioned work/projection/lease и exact analytics.
+ * JDBC остаётся только вне этой конфигурации для partition infrastructure; dual write и DelegatingAnalytics нет.
  */
 @Configuration(proxyBeanMethods = false)
 class OpenSearchAdaptersConfiguration {
@@ -35,6 +37,58 @@ class OpenSearchAdaptersConfiguration {
     OpenSearchQueryExecutor openSearchQueryExecutor(OpenSearchClient client, QueryProperties properties) {
         Duration timeout = properties.statementTimeout();
         return new OpenSearchQueryExecutor(client, timeout, properties.queryPermits());
+    }
+
+    @Bean("operationProjectionOwner")
+    String operationProjectionOwner() {
+        return UUID.randomUUID().toString();
+    }
+
+    @Bean
+    OpenSearchLeaseRepository openSearchLeaseRepository(OpenSearchClient client) {
+        return new OpenSearchLeaseRepository(client, "tc");
+    }
+
+    @Bean
+    OpenSearchOperationWorkRequestRepository operationWorkRequestRepository(
+            OpenSearchClient client,
+            OpenSearchQueryExecutor executor,
+            OpenSearchLeaseRepository leases,
+            String operationProjectionOwner,
+            Clock clock) {
+        return new OpenSearchOperationWorkRequestRepository(
+                client, executor, leases, "tc", operationProjectionOwner, clock);
+    }
+
+    @Bean
+    OpenSearchOperationProjectionRepository operationProjectionRepository(
+            OpenSearchClient client,
+            OpenSearchQueryExecutor executor,
+            TraceSummaryRepository summaries,
+            OpenSearchImportantTraceMetadataRepository importantMetadata,
+            OpenSearchLeaseRepository leases,
+            String operationProjectionOwner,
+            Clock clock,
+            OperationProjectionProperties properties) {
+        return new OpenSearchOperationProjectionRepository(
+                client,
+                executor,
+                summaries,
+                importantMetadata,
+                leases,
+                "tc",
+                operationProjectionOwner,
+                clock,
+                properties.pollInterval().multipliedBy(5),
+                Duration.ofMinutes(1));
+    }
+
+    @Bean
+    OpenSearchImportantOperationRepository importantOperationRepository(
+            OpenSearchQueryExecutor executor,
+            OpenSearchOperationProjectionRepository projection,
+            OpenSearchImportantTraceMetadataRepository importantMetadata) {
+        return new OpenSearchImportantOperationRepository(executor, projection, importantMetadata, "tc");
     }
 
     @Bean
@@ -106,27 +160,11 @@ class OpenSearchAdaptersConfiguration {
     }
 
     @Bean
-    OpenSearchRequeueOperationWorkRequestRepository openSearchOperationWorkRequestRepository(
-            OpenSearchQueryExecutor executor, NamedParameterJdbcTemplate jdbc) {
-        return new OpenSearchRequeueOperationWorkRequestRepository(
-                executor, new JdbcOperationWorkRequestRepository(jdbc), "tc");
-    }
-
-    @Bean
     OpenSearchAnalyticsRepository openSearchAnalyticsRepository(
             OpenSearchQueryExecutor executor,
             OpenSearchAttributeSearchRepository search,
-            OpenSearchAttributeKeyRepository keys) {
-        return new OpenSearchAnalyticsRepository(executor, search, keys, "tc");
-    }
-
-    @Bean
-    DelegatingAnalyticsRepository analyticsRepository(
-            OpenSearchAnalyticsRepository openSearch,
-            OpenSearchQueryExecutor executor,
-            OpenSearchTraceAttributeLinks links,
-            NamedParameterJdbcTemplate jdbc) {
-        return new DelegatingAnalyticsRepository(
-                openSearch, new JdbcAnalyticsRepository(jdbc), new OpenSearchOperationCriteria(executor, links, "tc"));
+            OpenSearchAttributeKeyRepository keys,
+            OpenSearchOperationProjectionRepository projection) {
+        return new OpenSearchAnalyticsRepository(executor, search, keys, "tc", projection);
     }
 }
