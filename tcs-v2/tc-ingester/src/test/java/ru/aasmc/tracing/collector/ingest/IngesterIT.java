@@ -6,6 +6,8 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.ContextConfiguration;
+import ru.aasmc.tracing.testinfra.OpenSearchTestContextInitializer;
 import ru.aasmc.tracing.testinfra.TcContainersConfiguration;
 import ru.aasmc.tracing.testinfra.TcIntegrationTest;
 
@@ -18,5 +20,6 @@ import ru.aasmc.tracing.testinfra.TcIntegrationTest;
 @Retention(RetentionPolicy.RUNTIME)
 @Documented
 @TcIntegrationTest(properties = TcContainersConfiguration.POSTGRES_SERVICE_CONNECTION_PROPERTY + "=false")
+@ContextConfiguration(initializers = OpenSearchTestContextInitializer.class)
 @Import(IngesterTestConfiguration.class)
 public @interface IngesterIT {}

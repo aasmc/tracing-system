@@ -10,9 +10,9 @@ import org.springframework.scheduling.annotation.Scheduled;
  */
 public class PartitionMaintenanceScheduler {
 
-    private final PartitionMaintainer maintainer;
+    private final OrdinaryIndexMaintainer maintainer;
 
-    public PartitionMaintenanceScheduler(PartitionMaintainer maintainer) {
+    public PartitionMaintenanceScheduler(OrdinaryIndexMaintainer maintainer) {
         this.maintainer = maintainer;
     }
 

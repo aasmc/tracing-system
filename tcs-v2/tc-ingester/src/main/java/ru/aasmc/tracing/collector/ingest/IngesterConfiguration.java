@@ -2,6 +2,8 @@ package ru.aasmc.tracing.collector.ingest;
 
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
+import java.util.UUID;
+import org.opensearch.client.opensearch.OpenSearchClient;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -17,11 +19,15 @@ import ru.aasmc.tracing.collector.ingest.important.ImportantTraceMaintenance;
 import ru.aasmc.tracing.collector.ingest.important.ImportantTraceMaintenanceScheduler;
 import ru.aasmc.tracing.collector.ingest.kafka.DeadLetterPublisher;
 import ru.aasmc.tracing.collector.ingest.kafka.KafkaDeadLetterPublisher;
-import ru.aasmc.tracing.collector.ingest.partition.PartitionMaintainer;
+import ru.aasmc.tracing.collector.ingest.partition.OpenSearchIndexMaintainer;
+import ru.aasmc.tracing.collector.ingest.partition.OrdinaryIndexMaintainer;
 import ru.aasmc.tracing.collector.ingest.partition.PartitionMaintenanceScheduler;
 import ru.aasmc.tracing.collector.ingest.partition.StartupPartitionMaintenance;
 import ru.aasmc.tracing.collector.ingest.write.IngestBatchBuilder;
 import ru.aasmc.tracing.collector.ingest.write.ResourceWriteCache;
+import ru.aasmc.tracing.collector.opensearch.schema.OpenSearchIndexRepository;
+import ru.aasmc.tracing.collector.opensearch.schema.OpenSearchSchemaProvisioner;
+import ru.aasmc.tracing.collector.opensearch.write.OpenSearchSpanBatchWriter;
 import ru.aasmc.tracing.collector.persistence.ImportantRuleRepository;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceWriter;
 import ru.aasmc.tracing.collector.persistence.JdbcImportantRuleRepository;
@@ -29,7 +35,6 @@ import ru.aasmc.tracing.collector.persistence.JdbcImportantTraceWriter;
 import ru.aasmc.tracing.collector.persistence.JdbcOperationWorkRequestRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcPartitionRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcRuntimeSettingsRevisionRepository;
-import ru.aasmc.tracing.collector.persistence.JdbcSpanBatchWriter;
 import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.RuntimeSettingsRevisionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
@@ -43,7 +48,6 @@ import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 @Configuration(proxyBeanMethods = false)
 @EnableScheduling
 @Import({
-    JdbcSpanBatchWriter.class,
     JdbcPartitionRepository.class,
     JdbcImportantRuleRepository.class,
     JdbcRuntimeSettingsRevisionRepository.class,
@@ -73,6 +77,7 @@ public class IngesterConfiguration {
         return new ResourceWriteCache(
                 properties.retention().resourceRefreshInterval(),
                 properties.retention().window(),
+                properties.retention().partitionWidth(),
                 clock);
     }
 
@@ -83,6 +88,15 @@ public class IngesterConfiguration {
                 kafkaTemplate,
                 properties.ingest().deadLetterTopic(),
                 properties.ingest().deadLetterSendTimeout());
+    }
+
+    @Bean
+    SpanBatchWriter openSearchSpanBatchWriter(
+            OpenSearchClient client,
+            JdbcOperationWorkRequestRepository workRequests,
+            ResourceWriteCache resourceCache,
+            MeterRegistry registry) {
+        return new OpenSearchSpanBatchWriter(client, workRequests, "tc", registry, resourceCache::isStale);
     }
 
     @Bean
@@ -162,29 +176,25 @@ public class IngesterConfiguration {
     }
 
     @Bean
-    PartitionMaintainer partitionMaintainer(
-            PartitionRepository partitions,
-            IngesterProperties properties,
-            Clock clock,
-            PlatformTransactionManager transactionManager,
-            MeterRegistry registry) {
-        return new PartitionMaintainer(
-                partitions,
+    OpenSearchIndexMaintainer partitionMaintainer(
+            OpenSearchClient client, IngesterProperties properties, Clock clock, MeterRegistry registry) {
+        return new OpenSearchIndexMaintainer(
+                new OpenSearchSchemaProvisioner(client, "tc", clock),
+                new OpenSearchIndexRepository(client, "tc"),
                 properties.retentionWindow(),
-                properties.retention().dropLockTimeout(),
-                properties.retention().resourceRefreshInterval(),
                 clock,
-                transactionManager,
-                registry);
+                registry,
+                UUID.randomUUID().toString(),
+                properties.retention().maintenanceInterval().multipliedBy(2));
     }
 
     @Bean
-    StartupPartitionMaintenance startupPartitionMaintenance(PartitionMaintainer maintainer) {
+    StartupPartitionMaintenance startupPartitionMaintenance(OrdinaryIndexMaintainer maintainer) {
         return new StartupPartitionMaintenance(maintainer);
     }
 
     @Bean
-    PartitionMaintenanceScheduler partitionMaintenanceScheduler(PartitionMaintainer maintainer) {
+    PartitionMaintenanceScheduler partitionMaintenanceScheduler(OrdinaryIndexMaintainer maintainer) {
         return new PartitionMaintenanceScheduler(maintainer);
     }
 }

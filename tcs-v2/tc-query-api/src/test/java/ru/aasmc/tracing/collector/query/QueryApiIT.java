@@ -8,6 +8,8 @@ import java.lang.annotation.Target;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.annotation.AliasFor;
+import org.springframework.test.context.ContextConfiguration;
+import ru.aasmc.tracing.testinfra.OpenSearchTestContextInitializer;
 import ru.aasmc.tracing.testinfra.TcIntegrationTest;
 
 /**
@@ -20,6 +22,7 @@ import ru.aasmc.tracing.testinfra.TcIntegrationTest;
 @Retention(RetentionPolicy.RUNTIME)
 @Documented
 @TcIntegrationTest
+@ContextConfiguration(initializers = OpenSearchTestContextInitializer.class)
 @Import({QueryApiTestDataSourceConfiguration.class, QueryApiSecurityTestConfiguration.class})
 public @interface QueryApiIT {
 

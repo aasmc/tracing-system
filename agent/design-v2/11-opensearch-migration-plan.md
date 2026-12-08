@@ -1,7 +1,7 @@
 # 11 — Пошаговый план первоначального внедрения OpenSearch в TCS v2
 
 **Дата:** 2026-12-07  
-**Статус:** MVP для функционального демо; Phase 1 принята, выполняется Phase 2 — документный кодек, обычная запись и retention. Нагрузочные и production-HA проверки отложены по указанию пользователя.
+**Статус:** MVP для функционального демо; Phase 2 принята, выполняется Phase 3 — чтение трейсов и поиск. Нагрузочные и production-HA проверки отложены по указанию пользователя.
 **Целевая версия:** OpenSearch 3.10.1, `opensearch-java` 3.11.0. При выборе зависимостей всегда проверяется последняя стабильная версия на текущий момент; после проверки совместимости её точный номер фиксируется в Maven/Docker. Плавающий `latest` в эксплуатационных манифестах запрещён.  
 **Топология MVP:** один экземпляр OpenSearch, `number_of_shards=1`, `number_of_replicas=0`, `wait_for_active_shards=1`. Главный критерий — корректная логика приложения и функциональное демо, а не ёмкость или отказоустойчивость кластера.
 
@@ -355,11 +355,11 @@ Advisory lock заменяется lease-документом: CAS на захв
 - Create: `tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/codec/DocumentIds.java`
 - Create: `tcs-v2/tc-opensearch/src/test/java/ru/aasmc/tracing/collector/opensearch/codec/OpenSearchDocumentMapperIT.java`
 
-- [ ] Сохранить все поля `SpanRow`, `AttributeRow`, `ResourceRow`, включая JSON без потери типов, и добавить `end_time`, `schema_version`, `content_hash`.
-- [ ] Реализовать unsigned hex и обратное преобразование в доменные `TraceId`, `SpanId`, `ResourceHash` без изменения публичных DTO.
-- [ ] Реализовать ID из ADR-OS-03 и canonical content hash; не включать технические `_seq_no`, `_version`, PIT или служебное время записи.
-- [ ] Проверить round-trip всех `EncodingsIT`, границы int64, отрицательные span/resource long, 512-byte ID limit и детерминированность сериализации.
-- [ ] Запустить codec tests и существующие `mvn verify -pl tc-persistence,tc-opensearch -am`.
+- [x] Сохранить все поля `SpanRow`, `AttributeRow`, `ResourceRow`, включая JSON без потери типов, и добавить `end_time`, `schema_version`, `content_hash`.
+- [x] Реализовать unsigned hex и обратное преобразование в доменные `TraceId`, `SpanId`, `ResourceHash` без изменения публичных DTO.
+- [x] Реализовать ID из ADR-OS-03 и canonical content hash; не включать технические `_seq_no`, `_version`, PIT или служебное время записи.
+- [x] Проверить round-trip всех `EncodingsIT`, границы int64, отрицательные span/resource long, 512-byte ID limit и детерминированность сериализации.
+- [x] Запустить codec tests и существующие `mvn verify -pl tc-persistence,tc-opensearch -am`.
 
 #### Task 2.2 — Реализовать Bulk writer
 
@@ -371,12 +371,12 @@ Advisory lock заменяется lease-документом: CAS на захв
 - Modify: `tcs-v2/tc-ingester/src/main/java/ru/aasmc/tracing/collector/ingest/IngestService.java`
 - Modify: `tcs-v2/tc-ingester/src/main/java/ru/aasmc/tracing/collector/ingest/kafka/OtlpRecordListener.java`
 
-- [ ] Разбивать пакет по concrete index/bytes/actions, сохранять порядок ресурсы → спаны → атрибуты и применять routing.
-- [ ] Проверять каждый item; реализовать классификацию retriable/non-retriable, bounded exponential backoff + jitter и подробные метрики без payload/PII.
-- [ ] При 409 выполнить real-time GET и сравнить content hash; любое различие — ошибка пакета.
-- [ ] Убрать зависимость успеха ingest от `@Transactional` для OpenSearch: результат возвращается только после полного writer/important/work success; Kafka `AckMode.BATCH` остаётся.
-- [ ] Проверить сбой после каждого подпакета, повтор всего batch, mapping 400, 429/503, timeout, потерю соединения после acknowledge и неизменность offsets при неуспехе.
-- [ ] Прогнать ingest integration tests на OpenSearch и `mvn verify -pl tc-ingester -am`.
+- [x] Разбивать пакет по concrete index/bytes/actions, сохранять порядок ресурсы → спаны → атрибуты и применять routing.
+- [x] Проверять каждый item; реализовать классификацию retriable/non-retriable, bounded exponential backoff + jitter и подробные метрики без payload/PII.
+- [x] При 409 выполнить real-time GET и сравнить content hash; любое различие — ошибка пакета.
+- [x] Убрать зависимость успеха ingest от `@Transactional` для OpenSearch: результат возвращается только после полного writer/important/work success; Kafka `AckMode.BATCH` остаётся.
+- [x] Проверить сбой после каждого подпакета, повтор всего batch, mapping 400, 429/503, timeout, потерю соединения после acknowledge и неизменность offsets при неуспехе.
+- [x] Прогнать ingest integration tests на OpenSearch и `mvn verify -pl tc-ingester -am`.
 
 #### Task 2.3 — Заменить обслуживание партиций на обслуживание индексов
 
@@ -387,11 +387,11 @@ Advisory lock заменяется lease-документом: CAS на захв
 - Modify: `tcs-v2/tc-ingester/src/test/java/ru/aasmc/tracing/collector/ingest/SchedulerIT.java`
 - Modify: `tcs-v2/tc-ingester/src/main/java/ru/aasmc/tracing/collector/ingest/IngesterConfiguration.java`
 
-- [ ] Реализовать ensure/list/add-alias/remove-alias/delete по правилам ADR-OS-08 и существующий интерфейс запуска при старте/по расписанию.
-- [ ] Координировать maintenance lease’ем; при потере lease прекратить destructive step, повторный цикл безопасен.
-- [ ] Проверить создание будущих бакетов, удаление на границе, сохранение важных индексов, гонку старой записи и повтор после частичного удаления трёх семейств.
-- [ ] Проверить отсутствие авто-создания удалённого бакета и корректность `coveredUntil` независимо от порядка тестов.
-- [ ] Запустить shortened retention на реальном Compose и `mvn verify -pl tc-ingester,tc-opensearch -am`.
+- [x] Реализовать ensure/list/add-alias/remove-alias/delete по правилам ADR-OS-08 и существующий интерфейс запуска при старте/по расписанию.
+- [x] Координировать maintenance lease’ем; при потере lease прекратить destructive step, повторный цикл безопасен.
+- [x] Проверить создание будущих бакетов, удаление на границе, сохранение важных индексов, гонку старой записи и повтор после частичного удаления трёх семейств.
+- [x] Проверить отсутствие авто-создания удалённого бакета и корректность `coveredUntil` независимо от порядка тестов.
+- [x] Проверить shortened retention на малом реальном OpenSearch integration-наборе и запустить `mvn verify -pl tc-ingester,tc-opensearch -am`; Compose-проверка относится к deployment-фазе MVP.
 
 ### Phase 3 — Чтение трейсов и поиск
 

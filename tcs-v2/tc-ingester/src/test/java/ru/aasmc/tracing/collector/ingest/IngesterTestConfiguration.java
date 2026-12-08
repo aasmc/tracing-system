@@ -2,6 +2,8 @@ package ru.aasmc.tracing.collector.ingest;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
@@ -12,9 +14,14 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import ru.aasmc.tracing.collector.ingest.partition.OpenSearchIndexMaintainer;
+import ru.aasmc.tracing.collector.ingest.partition.OrdinaryIndexMaintainer;
+import ru.aasmc.tracing.collector.ingest.partition.PartitionMaintainer;
 import ru.aasmc.tracing.collector.persistence.IngestBatch;
 import ru.aasmc.tracing.collector.persistence.JdbcPartitionRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcSpanBatchWriter;
+import ru.aasmc.tracing.collector.persistence.OperationWorkRequestRepository;
 import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 import ru.aasmc.tracing.collector.testmodel.ingest.RecordingDeadLetterPublisher;
@@ -27,8 +34,10 @@ import ru.aasmc.tracing.testinfra.TcContainers;
  * суперпользователем контейнера, {@code SET ROLE} на каждой выдаче; без явной роли поток получает боевую
  * {@code tc_ingester} — так фоновые потоки слушателя и планировщика работают как в production) и записывающая
  * замена мёртвой очереди — она {@code @Primary}, поэтому сервис приёма получает её вместо Kafka-реализации.
- * Декораторы писателя и репозитория прозрачно делегируют и лишь записывают роль асинхронного потока в
- * {@link AsyncRoleProbe}.
+ * Прежние messaging contract fixtures по умолчанию сохраняют JDBC ordinary writer с наблюдением роли;
+ * {@code OpenSearchWriteFailureIT} отключает этот override и проверяет production OpenSearch writer отдельно.
+ * Репозиторий партиций только делегирует JDBC contract-вызовы и записывает роль в {@link AsyncRoleProbe}.
+ * Composite maintainer обеспечивает partitions обоих backends в старых fixtures и в production OpenSearch тесте.
  */
 @TestConfiguration(proxyBeanMethods = false)
 class IngesterTestConfiguration {
@@ -58,6 +67,44 @@ class IngesterTestConfiguration {
     }
 
     @Bean
+    PartitionMaintainer jdbcPartitionMaintainer(
+            PartitionRepository partitions,
+            IngesterProperties properties,
+            Clock clock,
+            PlatformTransactionManager transactionManager,
+            MeterRegistry registry) {
+        return new PartitionMaintainer(
+                partitions,
+                properties.retentionWindow(),
+                properties.retention().dropLockTimeout(),
+                properties.retention().resourceRefreshInterval(),
+                clock,
+                transactionManager,
+                registry);
+    }
+
+    @Bean
+    @Primary
+    OrdinaryIndexMaintainer compositeOrdinaryIndexMaintainer(
+            OpenSearchIndexMaintainer openSearch, PartitionMaintainer jdbc) {
+        return new OrdinaryIndexMaintainer() {
+            @Override
+            public boolean runOnce() {
+                boolean openSearchRan = openSearch.runOnce();
+                boolean jdbcRan = jdbc.runOnce();
+                return openSearchRan || jdbcRan;
+            }
+
+            @Override
+            public boolean ensureNow() {
+                boolean openSearchEnsured = openSearch.ensureNow();
+                boolean jdbcEnsured = jdbc.ensureNow();
+                return openSearchEnsured || jdbcEnsured;
+            }
+        };
+    }
+
+    @Bean
     AsyncRoleProbe asyncRoleProbe() {
         return new AsyncRoleProbe();
     }
@@ -65,8 +112,10 @@ class IngesterTestConfiguration {
     /** Писатель спанов с наблюдением роли: вызывается на потоке слушателя Kafka внутри транзакции приёма. */
     @Bean
     @Primary
+    @ConditionalOnProperty(name = "tc.test.jdbc-writer", havingValue = "true", matchIfMissing = true)
     SpanBatchWriter roleObservingSpanBatchWriter(
-            JdbcSpanBatchWriter delegate, NamedParameterJdbcTemplate jdbc, AsyncRoleProbe probe) {
+            NamedParameterJdbcTemplate jdbc, OperationWorkRequestRepository workRequests, AsyncRoleProbe probe) {
+        SpanBatchWriter delegate = new JdbcSpanBatchWriter(jdbc, workRequests);
         return new SpanBatchWriter() {
             @Override
             public void write(IngestBatch batch) {

@@ -24,13 +24,14 @@ import ru.aasmc.tracing.collector.ingest.important.ImportantTraceIngest;
 import ru.aasmc.tracing.collector.ingest.kafka.DeadLetterPublisher;
 import ru.aasmc.tracing.collector.ingest.write.IngestBatchBuilder;
 import ru.aasmc.tracing.collector.ingest.write.ResourceWriteCache;
+import ru.aasmc.tracing.collector.ingest.write.ResourceWriteCache.BucketResourceWrite;
 import ru.aasmc.tracing.collector.persistence.ImportantCopyResult;
 import ru.aasmc.tracing.collector.persistence.IngestBatch;
 import ru.aasmc.tracing.collector.persistence.ResourceRow;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 
 /**
- * Обрабатывает один пакет опроса Kafka в одной транзакции базы; смещения консьюмер фиксирует после её коммита.
+ * Обрабатывает один пакет опроса Kafka; смещения консьюмер фиксирует только после полного успешного возврата.
  *
  * <p>Судьба каждой записи решается по её метке (времени приёма) до разбора: запись старше окна хранения
  * пропускается (её смещение всё равно фиксируется — догонять её некуда, партиции уже удалены); запись дальше
@@ -38,13 +39,15 @@ import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
  * отклонённые — в мёртвую очередь с причиной, принятые — в пакет записи. Поисковые ключи каждой записи —
  * объединение заголовков {@code tcs-searchable-attribute} и настроенных дополнительных ключей.
  *
- * <p>Пакет пишется одной транзакцией; ресурсы, свежие в {@link ResourceWriteCache}, из upsert'а исключаются, а
- * записанные хеши попадают в кеш только после коммита. Любой сбой — недоступная база, недоступная мёртвая
- * очередь — откатывает пакет целиком, и консьюмер повторяет его: ничего не теряется и не задваивается, потому
- * что запись идемпотентна.
+ * <p>Ordinary OpenSearch documents записываются первыми, затем writer публикует существующий JDBC work request,
+ * и только после его возврата выполняется important processing. Эти шаги не образуют распределённую транзакцию:
+ * сбой work/important не откатывает OpenSearch. Kafka повторяет пакет, deterministic create подтверждает уже
+ * принятые documents по content hash, а JDBC work повторяется по прежним правилам. Ресурс исключается из ordinary
+ * записи только если он свеж во всех buckets пакета; новая bucket/resource пара не подавляется другим bucket.
+ * Хеши попадают в кеш только после commit оставшейся JDBC-транзакции, поэтому неуспешный пакет не скрывает их при повторе.
  *
- * <p>Метод не трогает метрики: итог возвращается {@link IngestResult} через прокси транзакции, и счётчики
- * записывает слушатель уже после коммита — иначе повтор пакета после сбоя коммита задваивал бы их.
+ * <p>Метод не трогает метрики: итог возвращается {@link IngestResult}, и счётчики записывает слушатель только
+ * после успешного возврата — иначе повтор пакета после сбоя задваивал бы их.
  */
 public class IngestService {
 
@@ -86,7 +89,7 @@ public class IngestService {
      * Обрабатывает пакет опроса.
      *
      * @param records записи пакета в порядке опроса
-     * @return итог обработки; вызывающий записывает по нему метрики после коммита транзакции
+     * @return итог обработки; вызывающий записывает по нему метрики только после полного успеха
      */
     @Transactional
     public IngestResult ingest(List<ConsumerRecord<String, byte[]>> records) {
@@ -127,8 +130,8 @@ public class IngestService {
         IngestBatchBuilder.BuiltBatch built = batchBuilder.build(accepted);
         IngestBatch batch = withoutFreshResources(built.batch());
         writer.write(batch);
-        // классификация и копия важных трейсов — в той же транзакции после обычной записи: текущий пакет
-        // уже виден в обычных таблицах, а сбой копии откатывает пакет целиком
+        // ordinary и work уже завершены; сбой important откатит только JDBC-часть, а Kafka replay
+        // подтвердит ordinary documents повторным deterministic create
         ImportantCopyResult important = importantIngest.ingest(batch, now);
         recordWrittenResources(batch);
         return IngestResult.of(
@@ -172,20 +175,45 @@ public class IngestService {
         return SearchableKeys.of(declared, configuredSearchableKeys);
     }
 
-    /** Убирает из upsert'а ресурсы, которые кеш считает свежими; строки спанов и атрибутов не меняются. */
+    /**
+     * Убирает ресурс только если он свеж во всех buckets спанов пакета. Даже одна новая bucket/resource пара
+     * сохраняет ResourceRow, но writer создаёт fan-out только в stale buckets; fresh pairs не попадают в Bulk и
+     * не обновляются в cache после записи.
+     */
     private IngestBatch withoutFreshResources(IngestBatch batch) {
+        List<BucketResourceWrite> writes = resourceWrites(batch);
         List<ResourceRow> stale = batch.resources().stream()
-                .filter(row -> resourceCache.isStale(row.hash(), row.seenAt()))
+                .filter(row -> writes.stream()
+                        .anyMatch(write -> write.resourceHash() == row.hash()
+                                && resourceCache.isStale(write.resourceHash(), write.bucket())))
                 .toList();
         return new IngestBatch(stale, batch.spans(), batch.attributes());
     }
 
+    /** Запоминает только фактически записанные stale пары, не обновляя freshness неизменных fresh buckets. */
     private void recordWrittenResources(IngestBatch batch) {
         if (batch.resources().isEmpty()) {
             return;
         }
-        Map<Long, Instant> written = new LinkedHashMap<>();
-        batch.resources().forEach(row -> written.put(row.hash(), row.seenAt()));
-        resourceCache.recordOnCommit(written);
+        List<BucketResourceWrite> actuallyWritten = resourceWrites(batch).stream()
+                .filter(write -> resourceCache.isStale(write.resourceHash(), write.bucket()))
+                .toList();
+        resourceCache.recordOnCommit(actuallyWritten);
+    }
+
+    /** Вычисляет различные bucket/resource пары и наибольшее receivedAt ресурса внутри каждого bucket. */
+    private List<BucketResourceWrite> resourceWrites(IngestBatch batch) {
+        Map<BucketResourceWrite, Instant> latestByBucket = new LinkedHashMap<>();
+        batch.spans().forEach(span -> {
+            BucketResourceWrite candidate = resourceCache.at(span.resourceHash(), span.receivedAt());
+            latestByBucket.merge(
+                    candidate,
+                    candidate.seenAt(),
+                    (existing, incoming) -> incoming.isAfter(existing) ? incoming : existing);
+        });
+        return latestByBucket.entrySet().stream()
+                .map(entry -> new BucketResourceWrite(
+                        entry.getKey().resourceHash(), entry.getKey().bucket(), entry.getValue()))
+                .toList();
     }
 }

@@ -206,7 +206,10 @@ class PartitionMaintainerIT {
     }
 
     private double gaugeValue() {
-        return registry.get("tcs.partitions.ahead").gauge().value();
+        return registry.get("tcs.partitions.ahead")
+                .tag("backend", "jdbc")
+                .gauge()
+                .value();
     }
 
     private double droppedCount(String table) {

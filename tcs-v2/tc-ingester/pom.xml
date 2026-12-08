@@ -10,7 +10,7 @@
 
     <artifactId>tc-ingester</artifactId>
     <name>tc-ingester</name>
-    <description>Consumes otlp-traces and writes traces to PostgreSQL</description>
+    <description>Consumes otlp-traces and writes ordinary traces to OpenSearch</description>
 
     <dependencies>
         <dependency>
@@ -20,6 +20,12 @@
         <dependency>
             <groupId>ru.aasmc</groupId>
             <artifactId>tc-opensearch</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>ru.aasmc</groupId>
+            <artifactId>tc-opensearch</artifactId>
+            <type>test-jar</type>
+            <scope>test</scope>
         </dependency>
         <!-- декодер записей: OTLP protobuf -->
         <dependency>

@@ -20,6 +20,7 @@ import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.data.elasticsearch.autoconfigure.DataElasticsearchAutoConfiguration;
 import org.springframework.boot.elasticsearch.autoconfigure.ElasticsearchClientAutoConfiguration;
 import org.springframework.boot.elasticsearch.autoconfigure.ElasticsearchRestClientAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.util.ClassUtils;
 import tools.jackson.databind.JsonNode;
@@ -140,7 +141,8 @@ class OpenSearchStarterIT {
             exclude = {
                 DataElasticsearchAutoConfiguration.class,
                 ElasticsearchRestClientAutoConfiguration.class,
-                ElasticsearchClientAutoConfiguration.class
+                ElasticsearchClientAutoConfiguration.class,
+                DataSourceAutoConfiguration.class
             })
     static class SpikeApplication {}
 }

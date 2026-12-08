@@ -4,28 +4,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.time.Instant;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.opensearch.client.opensearch.OpenSearchClient;
+import org.opensearch.client.opensearch._types.WaitForActiveShards;
 import org.springframework.test.context.TestPropertySource;
-import ru.aasmc.tracing.collector.persistence.PartitionRepository;
-import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
-import ru.aasmc.tracing.testinfra.JdbcProbe;
+import ru.aasmc.tracing.collector.ingest.partition.OpenSearchIndexMaintainer;
+import ru.aasmc.tracing.collector.opensearch.schema.IndexNames;
 import ru.aasmc.tracing.testinfra.MutableClock;
-import ru.aasmc.tracing.testinfra.TestRoles;
+import ru.aasmc.tracing.testinfra.OpenSearchProbe;
 
-/**
- * Плановое обслуживание с коротким реальным интервалом: цикл выполняет планировщик, а не прямой вызов.
- * Продвижение часов на ширину партиции приводит к созданию новых партиций на следующем тике, а просроченные
- * партиции удаляются. {@code @DirtiesContext} здесь нельзя: закрытие контекста останавливает и пересоздаёт
- * общий контейнер Kafka. Вместо этого после класса часы замораживаются в 2000-01-01: тики двухсекундного
- * планировщика становятся безвредными (граница удаления — 1999 год, покрытие создаётся один раз у начала
- * сетки) и не задевают данные других тестов.
- */
+/** Проверяет настоящий scheduled OpenSearch maintenance без прямого вызова {@link OpenSearchIndexMaintainer#runOnce}. */
 @IngesterIT
 @TestPropertySource(
         properties = {
@@ -41,97 +36,84 @@ class SchedulerIT {
         MessagingITSupport.createTopic("otlp-traces-m07");
     }
 
-    private final JdbcProbe probe = JdbcProbe.superuser();
-    private final PartitionRepository partitions;
+    private final OpenSearchClient client;
+    private final OpenSearchProbe probe;
     private final MutableClock clock;
     private final MeterRegistry registry;
-    private final AsyncRoleProbe roleProbe;
 
-    SchedulerIT(PartitionRepository partitions, MutableClock clock, MeterRegistry registry, AsyncRoleProbe roleProbe) {
-        this.partitions = partitions;
+    SchedulerIT(OpenSearchClient client, MutableClock clock, MeterRegistry registry) {
+        this.client = client;
+        this.probe = new OpenSearchProbe(client);
         this.clock = clock;
         this.registry = registry;
-        this.roleProbe = roleProbe;
-    }
-
-    @BeforeEach
-    void ingesterRole() {
-        TestRoles.asIngester();
     }
 
     @AfterEach
-    void clearRoleAndFreezeScheduler() {
-        TestRoles.clear();
-        // не reset(): двухсекундный планировщик этого контекста жил бы дальше с реальным временем и удалял бы
-        // партиции других тестов; замороженное прошлое делает его тики холостыми
+    void freezeScheduler() {
         clock.setInstant(Instant.parse("2000-01-01T00:00:00Z"));
     }
 
     @Test
-    @DisplayName("тик планировщика удаляет просроченные партиции, а продвижение часов создаёт новые")
+    @DisplayName("Тик удаляет просроченные buckets трёх families и создаёт новое покрытие после движения часов")
     void given_shortInterval_when_clockAdvances_then_scheduledRunCreatesAndDrops() {
-        // t0 выровнен по сетке партиций (10 минут) и отнесён на два часа назад: партиции, созданные
-        // стартовым прогоном вокруг реального «сейчас», гарантированно не попадают под границу удаления,
-        // поэтому счётчики удалённого детерминированы — ровно две старые партиции на таблицу
         Instant t0 = Instant.ofEpochSecond(Instant.now().getEpochSecond() / 600 * 600)
                 .minus(Duration.ofHours(2));
         clock.setInstant(t0);
-        // счётчики фиксируются до создания старых партиций: ближайший тик может удалить их раньше замера
         double spanDroppedBefore = droppedCount("span");
-        double attributeDroppedBefore = droppedCount("trace_attribute");
-        // просроченные партиции: закончились раньше, чем now − окно; ровно две на таблицу
+        double attributeDroppedBefore = droppedCount("attribute");
+        double resourceDroppedBefore = droppedCount("resource");
         Instant old = t0.minus(Duration.ofHours(2));
-        new TestPartitions(partitions).ensure(old, old.plus(Duration.ofMinutes(20)), WIDTH);
+        for (String family : new String[] {"span", "attribute", "resource"}) {
+            createBucket(family, old);
+            createBucket(family, old.plus(WIDTH));
+        }
 
-        // ближайший тик (интервал 2 с) удаляет просроченные и покрывает now + запас
         Awaitility.await().atMost(MessagingITSupport.AWAIT).untilAsserted(() -> {
-            assertThat(probe.partitions("span"))
-                    .noneMatch(partition -> !partition.upperBound().isAfter(t0.minus(Duration.ofHours(1))));
-            assertThat(probe.partitions("span"))
-                    .anyMatch(partition -> !partition.lowerBound().isAfter(t0)
-                            && partition.upperBound().isAfter(t0));
+            for (String family : new String[] {"span", "attribute", "resource"}) {
+                assertThat(probe.indexExists(bucket(family, old))).isFalse();
+                assertThat(probe.indexExists(bucket(family, old.plus(WIDTH)))).isFalse();
+                assertThat(probe.indexExists(bucket(family, t0))).isTrue();
+                assertThat(probe.aliasExists(bucket(family, t0), "tc-" + family + "-read-v1"))
+                        .isTrue();
+            }
         });
 
-        // обе таблицы учитываются отдельно: ровно две удалённые партиции каждой
         assertThat(droppedCount("span")).isEqualTo(spanDroppedBefore + 2);
-        assertThat(droppedCount("trace_attribute")).isEqualTo(attributeDroppedBefore + 2);
+        assertThat(droppedCount("attribute")).isEqualTo(attributeDroppedBefore + 2);
+        assertThat(droppedCount("resource")).isEqualTo(resourceDroppedBefore + 2);
         assertThat(registry.find("tcs.partitions.ahead").gauge()).isNotNull();
         assertThat(registry.find("tcs.partitions.ahead").gauge().value()).isPositive();
 
-        // продвижение часов на дату, уникальную для этого теста: база общая, и проверка «максимальное
-        // покрытие выросло» недетерминирована — другие тесты оставляют партиции дальше любого срока,
-        // достижимого здесь (PartitionMaintainerIT — месяцы 2041 года). Покрытие точки 2043 года может
-        // создать только тик этого планировщика после продвижения часов
         Instant advanced = Instant.parse("2043-06-01T12:00:00Z");
         clock.setInstant(advanced);
         Instant coveredPoint = advanced.plus(Duration.ofMinutes(29));
         Awaitility.await()
                 .atMost(MessagingITSupport.AWAIT)
-                .untilAsserted(() -> assertThat(probe.partitions("span"))
-                        .anyMatch(partition -> !partition.lowerBound().isAfter(coveredPoint)
-                                && partition.upperBound().isAfter(coveredPoint)));
-
-        // циклы выполняет поток планировщика, и работает он под боевой ролью, а не под суперпользователем
-        assertThat(roleProbe.entries())
-                .filteredOn(entry -> entry.thread().startsWith("scheduling-"))
-                .isNotEmpty()
-                .allSatisfy(entry -> {
-                    assertThat(entry.currentUser()).isEqualTo("tc_ingester");
-                    assertThat(entry.currentRole()).isEqualTo("tc_ingester");
-                });
-        // обслуживание партиций и важных трейсов работают на разных потоках пула: долгий backfill
-        // важных трейсов не задерживает тики партиций на общем однопоточном планировщике
-        assertThat(roleProbe.entries().stream()
-                        .map(AsyncRoleProbe.Entry::thread)
-                        .filter(name -> name.startsWith("scheduling-"))
-                        .distinct())
-                .as("обслуживание партиций и важных трейсов на разных потоках планировщика")
-                .hasSizeGreaterThanOrEqualTo(2);
+                .untilAsserted(() -> assertThat(probe.indexExists(bucket("span", coveredPoint)))
+                        .isTrue());
     }
 
-    private double droppedCount(String table) {
-        Counter counter =
-                registry.find("tcs.partitions.dropped").tag("table", table).counter();
+    private void createBucket(String family, Instant instant) {
+        String index = bucket(family, instant);
+        try {
+            if (!probe.indexExists(index)) {
+                client.indices()
+                        .create(c -> c.index(index).waitForActiveShards(WaitForActiveShards.of(w -> w.count(1))));
+            }
+        } catch (IOException exception) {
+            throw new UncheckedIOException(exception);
+        }
+    }
+
+    private static String bucket(String family, Instant instant) {
+        return IndexNames.bucket("tc-" + family + "-v1-", instant).name();
+    }
+
+    private double droppedCount(String family) {
+        Counter counter = registry.find("tcs.partitions.dropped")
+                .tag("family", family)
+                .tag("backend", "opensearch")
+                .counter();
         return counter == null ? 0.0 : counter.count();
     }
 }

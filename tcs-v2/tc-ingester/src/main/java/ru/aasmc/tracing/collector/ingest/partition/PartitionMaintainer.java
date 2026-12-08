@@ -30,11 +30,11 @@ import ru.aasmc.tracing.collector.persistence.PartitionRepository;
  * а следующий цикл пробует снова.
  *
  * <p>Gauge {@code tcs.partitions.ahead} — запас покрытия в секундах от текущего времени до
- * {@link PartitionRepository#coveredUntil()}; читается живьём при каждом опросе метрик, поэтому остановившееся
- * обслуживание видно как тающий запас. Счётчики {@code tcs.partitions.dropped{table=…}} растут по итогам
+ * {@link PartitionRepository#coveredUntil()} с tag {@code backend=jdbc}; читается живьём при каждом опросе метрик,
+ * поэтому остановившееся обслуживание видно как тающий запас. Счётчики {@code tcs.partitions.dropped{table=…}} растут по итогам
  * реально удалённых партиций — только после коммита шага удаления.
  */
-public class PartitionMaintainer {
+public class PartitionMaintainer implements OrdinaryIndexMaintainer {
 
     private final PartitionRepository partitions;
     private final RetentionWindow window;
@@ -62,6 +62,7 @@ public class PartitionMaintainer {
         this.registry = registry;
         // лямбда захватывает параметры, а не this: регистрация gauge в конструкторе не должна публиковать this
         Gauge.builder("tcs.partitions.ahead", () -> coveredAheadSeconds(partitions, clock))
+                .tag("backend", "jdbc")
                 .register(registry);
     }
 
@@ -75,6 +76,7 @@ public class PartitionMaintainer {
      * @throws org.springframework.dao.DataAccessException при сбое шага, например таймауте блокировки удаления
      *     (SQLSTATE {@code 55P03}); уже выполненные шаги остаются закоммиченными, невыполненные — нет
      */
+    @Override
     public boolean runOnce() {
         Instant now = clock.instant();
         TransactionTemplate tx = new TransactionTemplate(transactionManager);
@@ -106,6 +108,7 @@ public class PartitionMaintainer {
      * @return {@code true}, если блокировка получена и ensure выполнен; {@code false}, если блокировку держал
      *     другой экземпляр — тогда создаёт партиции он
      */
+    @Override
     public boolean ensureNow() {
         return ensurePartitions(new TransactionTemplate(transactionManager), clock.instant()) != null;
     }

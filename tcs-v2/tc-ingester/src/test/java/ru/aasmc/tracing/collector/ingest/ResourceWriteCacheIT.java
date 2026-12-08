@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -14,8 +15,8 @@ import ru.aasmc.tracing.collector.ingest.write.ResourceWriteCache;
 import ru.aasmc.tracing.testinfra.MutableClock;
 
 /**
- * Кеш записанных ресурсов: решение об обновлении принимается по времени записей, а запоминание привязано к
- * коммиту транзакции.
+ * Bucket-aware кеш записанных ресурсов: freshness проверяется по bucket/resourceHash и времени записей,
+ * а запоминание привязано к коммиту транзакции.
  */
 @IngesterIT
 class ResourceWriteCacheIT {
@@ -37,17 +38,40 @@ class ResourceWriteCacheIT {
         long hash = 4_200_000_001L;
         assertThat(cache.isStale(hash, T0)).isTrue();
 
-        tx.executeWithoutResult(status -> cache.recordOnCommit(Map.of(hash, T0)));
+        tx.executeWithoutResult(status -> cache.recordOnCommit(Map.of(hash, T0.plus(Duration.ofMinutes(5)))));
 
         assertThat(cache.isStale(hash, T0.plus(Duration.ofMinutes(5)))).isFalse();
-        assertThat(cache.isStale(hash, T0.minus(Duration.ofMinutes(5)))).isFalse();
-        assertThat(cache.isStale(hash, T0.plus(REFRESH).plusSeconds(1))).isTrue();
+        assertThat(cache.isStale(hash, T0)).isFalse();
+        assertThat(cache.isStale(hash, T0.plus(Duration.ofMinutes(15)).plusSeconds(1)))
+                .isTrue();
 
         // повторные записи двигают время только вперёд
         tx.executeWithoutResult(status -> cache.recordOnCommit(Map.of(hash, T0.minus(REFRESH))));
-        assertThat(cache.isStale(hash, T0.plus(REFRESH).plusSeconds(1))).isTrue();
+        assertThat(cache.isStale(hash, T0.plus(Duration.ofMinutes(15)).plusSeconds(1)))
+                .isTrue();
         tx.executeWithoutResult(status -> cache.recordOnCommit(Map.of(hash, T0.plus(REFRESH))));
-        assertThat(cache.isStale(hash, T0.plus(REFRESH).plusSeconds(1))).isFalse();
+        assertThat(cache.isStale(hash, T0.plus(Duration.ofMinutes(15)).plusSeconds(1)))
+                .isFalse();
+    }
+
+    @Test
+    @DisplayName("свежесть в одном bucket не подавляет новый bucket того же ресурса, повтор остаётся свежим")
+    void given_cachedResourceInFirstBucket_when_secondBucketChecked_then_itIsStaleOnce() {
+        long hash = 4_200_000_020L;
+        Instant secondBucket = T0.plus(Duration.ofMinutes(10));
+        ResourceWriteCache local = new ResourceWriteCache(REFRESH, Duration.ofMinutes(30), new MutableClock(T0));
+        tx.executeWithoutResult(status -> local.recordOnCommit(List.of(local.at(hash, T0))));
+
+        assertThat(local.isStale(hash, T0)).isFalse();
+        assertThat(local.isStale(hash, secondBucket)).isTrue();
+
+        tx.executeWithoutResult(status -> local.recordOnCommit(List.of(local.at(hash, secondBucket))));
+        tx.executeWithoutResult(
+                status -> local.recordOnCommit(List.of(local.at(hash, T0), local.at(hash, secondBucket))));
+
+        assertThat(local.size()).isEqualTo(2);
+        assertThat(local.isStale(hash, T0)).isFalse();
+        assertThat(local.isStale(hash, secondBucket)).isFalse();
     }
 
     @Test

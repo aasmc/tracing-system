@@ -21,10 +21,14 @@ import org.opensearch.client.opensearch.core.CreatePitResponse;
 import org.opensearch.client.opensearch.generic.Requests;
 import org.opensearch.client.transport.OpenSearchTransport;
 import org.springframework.context.ApplicationContext;
+import org.springframework.test.context.ContextConfiguration;
 import ru.aasmc.tracing.testinfra.OpenSearchProbe;
+import ru.aasmc.tracing.testinfra.OpenSearchTestContextInitializer;
 import ru.aasmc.tracing.testinfra.TcContainers;
+import ru.aasmc.tracing.testinfra.TcIntegrationTest;
 
-@InfraIT
+@TcIntegrationTest
+@ContextConfiguration(initializers = OpenSearchTestContextInitializer.class)
 class OpenSearchContainersIT {
 
     private static final String OWNER = "tc-test-infra-main";

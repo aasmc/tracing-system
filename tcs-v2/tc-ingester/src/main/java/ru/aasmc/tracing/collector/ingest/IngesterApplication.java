@@ -6,7 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 import org.springframework.context.annotation.Import;
 import ru.aasmc.tracing.collector.opensearch.OpenSearchClientConfiguration;
 
-/** Точка входа {@code tc-ingester} (читает otlp-traces и записывает трейсы в PostgreSQL). */
+/** Точка входа {@code tc-ingester}: ordinary traces в OpenSearch, important/work адаптеры пока в PostgreSQL. */
 @SpringBootApplication
 @ConfigurationPropertiesScan
 @Import(OpenSearchClientConfiguration.class)

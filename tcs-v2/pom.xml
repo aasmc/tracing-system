@@ -100,6 +100,12 @@
             </dependency>
             <dependency>
                 <groupId>ru.aasmc</groupId>
+                <artifactId>tc-opensearch</artifactId>
+                <version>${project.version}</version>
+                <type>test-jar</type>
+            </dependency>
+            <dependency>
+                <groupId>ru.aasmc</groupId>
                 <artifactId>tc-opensearch-migrator</artifactId>
                 <version>${project.version}</version>
             </dependency>

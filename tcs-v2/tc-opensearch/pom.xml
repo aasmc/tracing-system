@@ -20,6 +20,10 @@
 
     <dependencies>
         <dependency>
+            <groupId>ru.aasmc</groupId>
+            <artifactId>tc-persistence</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.opensearch.client</groupId>
             <artifactId>opensearch-java</artifactId>
             <version>${opensearch-java.version}</version>
@@ -51,6 +55,24 @@
         <dependency>
             <groupId>tools.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>ru.aasmc</groupId>
+            <artifactId>tc-persistence</artifactId>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>ru.aasmc</groupId>
+            <artifactId>tc-domain</artifactId>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>ru.aasmc</groupId>
+            <artifactId>tc-test-infra</artifactId>
+            <scope>test</scope>
         </dependency>
 
         <dependency>

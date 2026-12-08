@@ -10,10 +10,10 @@ import org.springframework.context.SmartLifecycle;
  */
 public class StartupPartitionMaintenance implements SmartLifecycle {
 
-    private final PartitionMaintainer maintainer;
+    private final OrdinaryIndexMaintainer maintainer;
     private volatile boolean running;
 
-    public StartupPartitionMaintenance(PartitionMaintainer maintainer) {
+    public StartupPartitionMaintenance(OrdinaryIndexMaintainer maintainer) {
         this.maintainer = maintainer;
     }
 

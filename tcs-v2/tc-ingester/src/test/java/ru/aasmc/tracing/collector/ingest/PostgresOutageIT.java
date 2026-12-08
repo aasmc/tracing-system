@@ -84,7 +84,11 @@ class PostgresOutageIT {
             assertThat(KafkaProbe.tcs().endOffsets(TOPIC).values()).anyMatch(end -> end > 0);
             // опрос метрик не падает вместе с базой: запрос покрытия обрывается по таймауту пула,
             // и gauge отдаёт нулевой запас, а не исключение
-            assertThat(registry.get("tcs.partitions.ahead").gauge().value()).isZero();
+            assertThat(registry.get("tcs.partitions.ahead")
+                            .tag("backend", "jdbc")
+                            .gauge()
+                            .value())
+                    .isZero();
         } finally {
             docker.unpauseContainerCmd(postgresId).exec();
         }

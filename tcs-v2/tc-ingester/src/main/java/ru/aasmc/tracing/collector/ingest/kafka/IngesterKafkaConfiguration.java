@@ -13,11 +13,11 @@ import org.springframework.util.backoff.ExponentialBackOff;
 import ru.aasmc.tracing.collector.ingest.IngestMetrics;
 import ru.aasmc.tracing.collector.ingest.IngestService;
 import ru.aasmc.tracing.collector.ingest.IngesterProperties;
-import ru.aasmc.tracing.collector.ingest.partition.PartitionMaintainer;
+import ru.aasmc.tracing.collector.ingest.partition.OrdinaryIndexMaintainer;
 
 /**
  * Консьюмер {@code otlp-traces}: пакетный контейнер с {@code AckMode.BATCH} — смещения фиксируются после
- * возврата слушателя, то есть после коммита транзакции базы. Свойства консьюмера (группа, десериализаторы,
+ * полного ordinary/work/important возврата слушателя. Свойства консьюмера (группа, десериализаторы,
  * размер пакета, изоляция) связываются из {@code spring.kafka.consumer.*}, а фабрика сначала настраивается
  * Boot-конфигуратором из {@code spring.kafka.listener.*} (параллельность 8 — по числу потребителей на
  * партиции production-топика), и только затем добавляет пакетность, подтверждения и обработчик ошибок.
@@ -47,7 +47,7 @@ public class IngesterKafkaConfiguration {
 
     @Bean
     OtlpRecordListener otlpRecordListener(
-            IngestService ingestService, PartitionMaintainer maintainer, IngestMetrics metrics) {
+            IngestService ingestService, OrdinaryIndexMaintainer maintainer, IngestMetrics metrics) {
         return new OtlpRecordListener(ingestService, maintainer, metrics);
     }
 

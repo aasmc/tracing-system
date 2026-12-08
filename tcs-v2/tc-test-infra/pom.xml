@@ -23,10 +23,6 @@
             <artifactId>tc-schema-changelog</artifactId>
         </dependency>
         <dependency>
-            <groupId>ru.aasmc</groupId>
-            <artifactId>tc-opensearch</artifactId>
-        </dependency>
-        <dependency>
             <groupId>org.opensearch</groupId>
             <artifactId>opensearch-testcontainers</artifactId>
             <version>4.0.1</version>
