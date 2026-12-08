@@ -20,7 +20,6 @@ import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 import ru.aasmc.tracing.collector.ingest.important.ImportantBackfill;
 import ru.aasmc.tracing.collector.ingest.important.ImportantTraceMaintenance;
 import ru.aasmc.tracing.collector.persistence.ImportantRuleRepository;
-import ru.aasmc.tracing.collector.persistence.RuntimeSettingsRevisionRepository;
 import ru.aasmc.tracing.collector.testmodel.domain.DomainIds;
 import ru.aasmc.tracing.collector.testmodel.ingest.OtlpRecords;
 import ru.aasmc.tracing.testinfra.JdbcProbe;
@@ -52,7 +51,6 @@ class ImportantBackfillPagingIT {
 
     private final JdbcProbe probe = JdbcProbe.superuser();
     private final ImportantRuleRepository rules;
-    private final RuntimeSettingsRevisionRepository revision;
     private final ImportantBackfill backfill;
     private final ImportantTraceMaintenance maintenance;
     private final MutableClock clock;
@@ -60,13 +58,11 @@ class ImportantBackfillPagingIT {
 
     ImportantBackfillPagingIT(
             ImportantRuleRepository rules,
-            RuntimeSettingsRevisionRepository revision,
             ImportantBackfill backfill,
             ImportantTraceMaintenance maintenance,
             MutableClock clock,
             OpenSearchClient openSearch) {
         this.rules = rules;
-        this.revision = revision;
         this.backfill = backfill;
         this.maintenance = maintenance;
         this.clock = clock;
@@ -112,14 +108,14 @@ class ImportantBackfillPagingIT {
 
         // версия 1 совпадает только со старшим трейсом: первая страница уводит курсор за младший
         ImportantTraceRule rule = ImportantRulesFixture.insertRule(
-                rules, revision, "paging", Duration.ofHours(2), new KeyValue("user_id", "a3-page"));
+                rules, "paging", Duration.ofHours(2), new KeyValue("user_id", "a3-page"));
         assertThat(maintenance.runOnce()).isTrue();
         assertThat(importantCount(HIGH_TRACE)).isEqualTo(1);
         assertThat(importantCount(LOW_TRACE)).isZero();
 
         // версия 2 совпадает только с младшим трейсом — он уже «позади» курсора версии 1
         ImportantRulesFixture.updateRuleCriteria(
-                rules, revision, rule, true, Duration.ofHours(2), new KeyValue("client_id", "a3-page-web"));
+                rules, rule, true, Duration.ofHours(2), new KeyValue("client_id", "a3-page-web"));
         for (int cycle = 0; cycle < 10 && backfill.pendingCount() > 0; cycle++) {
             assertThat(maintenance.runOnce()).isTrue();
         }

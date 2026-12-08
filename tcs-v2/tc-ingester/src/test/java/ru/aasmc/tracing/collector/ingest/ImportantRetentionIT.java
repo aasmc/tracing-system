@@ -23,7 +23,6 @@ import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 import ru.aasmc.tracing.collector.ingest.important.ImportantTraceMaintenance;
 import ru.aasmc.tracing.collector.ingest.partition.OrdinaryIndexMaintainer;
 import ru.aasmc.tracing.collector.persistence.ImportantRuleRepository;
-import ru.aasmc.tracing.collector.persistence.RuntimeSettingsRevisionRepository;
 import ru.aasmc.tracing.collector.testmodel.domain.DomainIds;
 import ru.aasmc.tracing.collector.testmodel.ingest.OtlpRecords;
 import ru.aasmc.tracing.testinfra.JdbcProbe;
@@ -53,7 +52,6 @@ class ImportantRetentionIT {
 
     private final JdbcProbe probe = JdbcProbe.superuser();
     private final ImportantRuleRepository rules;
-    private final RuntimeSettingsRevisionRepository revision;
     private final OrdinaryIndexMaintainer partitionMaintainer;
     private final ImportantTraceMaintenance importantMaintenance;
     private final MutableClock clock;
@@ -62,14 +60,12 @@ class ImportantRetentionIT {
 
     ImportantRetentionIT(
             ImportantRuleRepository rules,
-            RuntimeSettingsRevisionRepository revision,
             OrdinaryIndexMaintainer partitionMaintainer,
             ImportantTraceMaintenance importantMaintenance,
             MutableClock clock,
             MeterRegistry registry,
             OpenSearchClient openSearch) {
         this.rules = rules;
-        this.revision = revision;
         this.partitionMaintainer = partitionMaintainer;
         this.importantMaintenance = importantMaintenance;
         this.clock = clock;
@@ -94,9 +90,9 @@ class ImportantRetentionIT {
         Instant t0 = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         clock.setInstant(t0);
         ImportantRulesFixture.insertRule(
-                rules, revision, "a3c-expire", Duration.ofHours(2), new KeyValue("user_id", "a3c-expire"));
+                rules, "a3c-expire", Duration.ofHours(2), new KeyValue("user_id", "a3c-expire"));
         ImportantRulesFixture.insertRule(
-                rules, revision, "a3c-fresh", Duration.ofHours(24), new KeyValue("user_id", "a3c-fresh"));
+                rules, "a3c-fresh", Duration.ofHours(24), new KeyValue("user_id", "a3c-fresh"));
         RecordMetadata expiring = MessagingITSupport.produce(
                 TOPIC,
                 OtlpRecords.singleSpan(

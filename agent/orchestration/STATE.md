@@ -1,11 +1,11 @@
 # Состояние оркестрации
 
-Последнее обновление: 2026-12-08 (OpenSearch MVP Phase 4 ACCEPT; Phase 5 started)
+Последнее обновление: 2026-12-08 (OpenSearch MVP Phase 5 ACCEPT; Phase 6 started)
 
 ## Текущее положение
 
 - **Автономность:** постоянное указание пользователя — выполнять весь план без ревью человека на phase gates. Независимые ревью, acceptance, тесты и коммиты остаются обязательными автоматическими проверками. Остановка возможна только при подлинном внешнем блокере или завершении плана.
-- **Текущая работа:** MVP `design-v2/11-opensearch-migration-plan.md`, Phase 5 — settings repositories и ImportantRulesCache. Phase 0 `adf77a5`, Phase 1 `5ff33d2`, Phase 2 `0734271`, Phase 3 `a4fa19c`; Phase 4 имеет независимые APPROVE/ACCEPT, полный verify 585 тестов зелёные. Important registry/copies/readers/cleanup/backfill работают на OpenSearch, snapshots и DELETING fencing доказаны mutation-тестами. Production `tc-opensearch` не содержит Spring JDBC. Один node, один primary shard, ноль реплик; без нагрузок/HA. PostgreSQL demo остановлено без удаления volumes.
+- **Текущая работа:** MVP `design-v2/11-opensearch-migration-plan.md`, Phase 6 — operation work queue/lease/projection/merge/analytics. Phase 0 `adf77a5`, Phase 1 `5ff33d2`, Phase 2 `0734271`, Phase 3 `a4fa19c`, Phase 4 `0142262`; Phase 5 имеет независимые APPROVE/ACCEPT, полный verify 588 тестов зелёные. Settings хранятся одним документом с CAS, ImportantRulesCache revision-free, RuntimeSettingsRevisionRepository удалён. Production `tc-opensearch` не содержит Spring JDBC. Один node, один primary shard, ноль реплик; без нагрузок/HA. PostgreSQL demo остановлено без удаления volumes.
 - **Завершённый базовый объём:** функциональный план 09 принят. Phase 7-1…7-3 реализованы, независимо проверены и приняты. Полный backend — 366 тестов, демо — 28/28. Frozen-tree live `/tmp/tcs-live-functional-final-clean/` — **PASS**, L-08…L-12 и provenance зелёные. Финальная независимая приёмка — **ACCEPT** (`reports/7-functional-final.md`).
 - **Завершённые этапы:** 0, S, 1, 2, 3 — через `e311d97` с ревью `53ea330`/`677be5d`; Phase 4 — `e5fa722`/`14e18c4`; Phase 5 — `268ed6a`/`57301d0`; Phase 6 — `21fef33`/`e7bb4c0`; Phase 7-0 — `8111b93`/`b3400a2`; Phase 7-1 — `257dafd`, nested `a556f9b`; Phase 7-2 — `c251de5`/`d55fa86`; Phase 7-3 — `f0032fa`/`73a4942`.
 - **Исключено из текущего объёма по указанию пользователя:** Phase 7-4 failover, Phase 7-5 profile-M benchmarks и Phase 7-6 production deployment (Helm/Grafana/runbook). Их незавершённые артефакты удалены; возобновление возможно только по отдельному указанию.

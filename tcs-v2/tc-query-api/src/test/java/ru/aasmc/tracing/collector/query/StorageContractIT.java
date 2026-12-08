@@ -1032,11 +1032,23 @@ class StorageContractIT {
         jdbc.update("DELETE FROM tc.operation_work_request WHERE trace_id IN (:ids)", Map.of("ids", ids));
         jdbc.update(
                 "DELETE FROM tc.operation_work_request WHERE trace_id = :traceId", Map.of("traceId", FOREIGN_TRACE));
-        jdbc.update("DELETE FROM tc.analytics_widget WHERE id IN (:ids)", Map.of("ids", widgetIds()));
-        jdbc.update("DELETE FROM tc.analytics_widget WHERE id = :id", Map.of("id", FOREIGN_WIDGET));
-        jdbc.update("DELETE FROM tc.analytics_widget WHERE name LIKE 'contract-settings-%'", Map.of());
-        jdbc.update("DELETE FROM tc.important_rule WHERE name LIKE 'contract-settings-%'", Map.of());
+        deleteSettingsFixtures();
         importantWriter.deleteOrphanedResources(1000);
+    }
+
+    /** Удаляет OpenSearch settings и между фазами golden isolation test, не только через общий extension. */
+    private void deleteSettingsFixtures() {
+        try {
+            var response = openSearch.deleteByQuery(delete -> delete.index("tc-settings-v1")
+                    .query(query -> query.matchAll(all -> all))
+                    .conflicts(Conflicts.Abort)
+                    .refresh(Refresh.True));
+            if (!response.failures().isEmpty() || response.versionConflicts() > 0) {
+                throw new IllegalStateException("OpenSearch settings fixture cleanup failed");
+            }
+        } catch (IOException exception) {
+            throw new IllegalStateException("OpenSearch settings fixture cleanup failed", exception);
+        }
     }
 
     private List<UUID> widgetIds() {

@@ -5,39 +5,29 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import ru.aasmc.tracing.collector.domain.important.ImportantTraceRetention;
 import ru.aasmc.tracing.collector.domain.important.ImportantTraceRule;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 import ru.aasmc.tracing.collector.persistence.ImportantRuleRepository;
-import ru.aasmc.tracing.collector.persistence.RuntimeSettingsRevisionRepository;
 
-/** Транзакционные настройки правил; каждая успешная mutation увеличивает общую revision в той же транзакции. */
+/** Настройки правил в одном OpenSearch-документе; optimistic version и CAS заменяют общую SQL-ревизию. */
 @Service
 class ImportantRuleSettingsService {
 
     private final ImportantRuleRepository rules;
-    private final RuntimeSettingsRevisionRepository revisions;
     private final SettingsValidation validation;
     private final Clock clock;
 
-    ImportantRuleSettingsService(
-            ImportantRuleRepository rules,
-            RuntimeSettingsRevisionRepository revisions,
-            SettingsValidation validation,
-            Clock clock) {
+    ImportantRuleSettingsService(ImportantRuleRepository rules, SettingsValidation validation, Clock clock) {
         this.rules = rules;
-        this.revisions = revisions;
         this.validation = validation;
         this.clock = clock;
     }
 
-    @Transactional(readOnly = true)
     List<ImportantRuleResponse> list() {
         return rules.findAll().stream().map(ImportantRuleResponse::from).toList();
     }
 
-    @Transactional
     ImportantRuleResponse create(ImportantRuleCreateRequest request) {
         Instant now = clock.instant();
         ImportantTraceRule rule = new ImportantTraceRule(
@@ -51,11 +41,9 @@ class ImportantRuleSettingsService {
                 criteria(request.criteria()));
         validation.validate(rule);
         rules.insert(rule);
-        revisions.increment();
         return ImportantRuleResponse.from(rule);
     }
 
-    @Transactional
     ImportantRuleResponse update(UUID id, ImportantRuleUpdateRequest request) {
         ImportantTraceRule existing = rules.findById(id).orElseThrow(() -> notFound(id));
         if (existing.version() != request.version()) {
@@ -74,14 +62,11 @@ class ImportantRuleSettingsService {
         if (!rules.update(rule, request.version())) {
             throw conflict(id);
         }
-        revisions.increment();
         return ImportantRuleResponse.from(rule);
     }
 
-    @Transactional
     void delete(UUID id, long expectedVersion) {
         if (rules.delete(id, expectedVersion)) {
-            revisions.increment();
             return;
         }
         if (rules.findById(id).isPresent()) {

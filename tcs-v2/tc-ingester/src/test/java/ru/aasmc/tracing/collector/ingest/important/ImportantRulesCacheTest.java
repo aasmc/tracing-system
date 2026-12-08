@@ -7,108 +7,65 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import ru.aasmc.tracing.collector.domain.important.ImportantTraceRetention;
 import ru.aasmc.tracing.collector.domain.important.ImportantTraceRule;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
-import ru.aasmc.tracing.collector.persistence.ImportantRuleRepository;
-import ru.aasmc.tracing.collector.persistence.RuntimeSettingsRevisionRepository;
+import ru.aasmc.tracing.collector.opensearch.settings.ImportantRulesSnapshotStrategy;
 
-/**
- * Перезагрузка кэша правил по ревизии: снимок меняется только со сменой ревизии, отключённые правила в него
- * не попадают, а сбой чтения пробрасывается, а не превращается в молчаливый пустой снимок. Репозитории —
- * ручные реализации, чтобы считать обращения и управлять сбоями.
- */
+/** Каждый batch получает новый полный snapshot; revision shortcut и устаревшее кэширование отсутствуют. */
 class ImportantRulesCacheTest {
 
     private static final Instant T0 = Instant.parse("2026-12-05T10:00:00Z");
 
-    private final FakeRevision revision = new FakeRevision();
-    private final FakeRules rules = new FakeRules();
-    private final ImportantRulesCache cache = new ImportantRulesCache(rules, revision);
-
-    ImportantRulesCacheTest() {
-        rules.revision = revision;
-    }
+    private final FakeSnapshots snapshots = new FakeSnapshots();
+    private final ImportantRulesCache cache = new ImportantRulesCache(snapshots);
 
     @Test
-    @DisplayName("в снимок попадают только включённые правила")
+    @DisplayName("в снимок попадают только включённые правила с исходным порядком критериев")
     void given_disabledRule_when_snapshot_then_onlyEnabled() {
-        rules.rules.add(rule("on", true));
-        rules.rules.add(rule("off", false));
+        snapshots.rules.add(rule("on", true));
+        snapshots.rules.add(rule("off", false));
 
         ImportantRulesSnapshot snapshot = cache.snapshot();
 
         assertThat(snapshot.rules()).extracting(ImportantTraceRule::name).containsExactly("on");
-        assertThat(snapshot.revision()).isZero();
+        assertThat(snapshot.rules().getFirst().criteria())
+                .containsExactly(new KeyValue("user_id", "u-1"), new KeyValue("env", "prod"));
     }
 
     @Test
-    @DisplayName("без смены ревизии правила не перечитываются")
-    void given_sameRevision_when_snapshotTwice_then_singleLoad() {
-        rules.rules.add(rule("on", true));
-
-        cache.snapshot();
-        cache.snapshot();
-
-        assertThat(rules.loads).isEqualTo(1);
-    }
-
-    @Test
-    @DisplayName("смена ревизии перезагружает правила целиком")
-    void given_revisionAdvanced_when_snapshot_then_reloaded() {
-        rules.rules.add(rule("on", true));
+    @DisplayName("каждый вызов перечитывает полный список и видит mutation без revision")
+    void given_changedRules_when_snapshotTwice_then_freshSnapshotEachTime() {
+        snapshots.rules.add(rule("on", true));
         ImportantRulesSnapshot first = cache.snapshot();
+        snapshots.rules.add(rule("second", true));
 
-        rules.rules.add(rule("second", true));
-        revision.value = 7;
         ImportantRulesSnapshot second = cache.snapshot();
 
-        assertThat(second.revision()).isEqualTo(7);
-        assertThat(second.rules()).hasSize(2);
         assertThat(first.rules()).hasSize(1);
-        assertThat(rules.loads).isEqualTo(2);
+        assertThat(second.rules()).hasSize(2);
+        assertThat(second).isNotSameAs(first);
+        assertThat(snapshots.loads).isEqualTo(2);
     }
 
     @Test
-    @DisplayName("сбой чтения правил пробрасывается, а не даёт пустой снимок")
+    @DisplayName("сбой чтения правил пробрасывается, а не даёт пустой или прежний снимок")
     void given_loadFails_when_snapshot_then_exceptionPropagates() {
-        rules.failure = new IllegalStateException("database is down");
+        snapshots.rules.add(rule("on", true));
+        assertThat(cache.snapshot().rules()).hasSize(1);
+        snapshots.failure = new IllegalStateException("OpenSearch is down");
 
         assertThatThrownBy(cache::snapshot)
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("database is down");
+                .hasMessageContaining("OpenSearch is down");
 
-        // после восстановления базы снимок загружается обычным путём
-        rules.failure = null;
+        snapshots.failure = null;
+        snapshots.rules.clear();
         assertThat(cache.snapshot().rules()).isEmpty();
-    }
-
-    @Test
-    @DisplayName("смена ревизии посреди загрузки обнаруживается, и снимок перечитывается")
-    void given_revisionChangesDuringLoad_when_snapshot_then_reloaded() {
-        rules.rules.add(rule("on", true));
-        rules.bumpOnLoad = true;
-
-        ImportantRulesSnapshot snapshot = cache.snapshot();
-
-        assertThat(snapshot.revision()).isEqualTo(1);
-        assertThat(snapshot.rules()).hasSize(1);
-        assertThat(rules.loads).isEqualTo(2);
-    }
-
-    @Test
-    @DisplayName("нестабилизирующаяся ревизия — сбой загрузки, а не несогласованный снимок")
-    void given_revisionNeverStabilizes_when_snapshot_then_fails() {
-        rules.rules.add(rule("on", true));
-        rules.alwaysBump = true;
-
-        assertThatThrownBy(cache::snapshot)
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("keep changing");
+        assertThat(snapshots.loads).isEqualTo(3);
     }
 
     private static ImportantTraceRule rule(String name, boolean enabled) {
@@ -120,65 +77,22 @@ class ImportantRulesCacheTest {
                 1L,
                 T0,
                 T0,
-                List.of(new KeyValue("user_id", "u-1")));
+                List.of(new KeyValue("user_id", "u-1"), new KeyValue("env", "prod")));
     }
 
-    /** Ручная реализация ревизии с управляемым значением. */
-    private static final class FakeRevision implements RuntimeSettingsRevisionRepository {
-        private long value;
-
-        @Override
-        public long increment() {
-            return ++value;
-        }
-
-        @Override
-        public long current() {
-            return value;
-        }
-    }
-
-    /** Ручная реализация хранилища правил со счётчиком загрузок, управляемым сбоем и сменой ревизии посреди чтения. */
-    private static final class FakeRules implements ImportantRuleRepository {
+    /** Ручная стратегия считает полные загрузки и управляет сбоем без revision repository. */
+    private static final class FakeSnapshots implements ImportantRulesSnapshotStrategy {
         private final List<ImportantTraceRule> rules = new ArrayList<>();
-        private FakeRevision revision;
         private int loads;
         private RuntimeException failure;
-        private boolean bumpOnLoad;
-        private boolean alwaysBump;
 
         @Override
-        public List<ImportantTraceRule> findAll() {
+        public List<ImportantTraceRule> loadSnapshot() {
             loads++;
             if (failure != null) {
                 throw failure;
             }
-            if (alwaysBump || bumpOnLoad) {
-                // конкурентная мутация коммитится между чтениями родителя и критериев
-                revision.value++;
-                bumpOnLoad = false;
-            }
             return List.copyOf(rules);
-        }
-
-        @Override
-        public Optional<ImportantTraceRule> findById(UUID id) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public void insert(ImportantTraceRule rule) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public boolean update(ImportantTraceRule rule, long expectedVersion) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public boolean delete(UUID id, long expectedVersion) {
-            throw new UnsupportedOperationException();
         }
     }
 }

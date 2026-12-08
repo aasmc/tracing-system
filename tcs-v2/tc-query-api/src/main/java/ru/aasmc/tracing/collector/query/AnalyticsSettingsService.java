@@ -5,12 +5,11 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import ru.aasmc.tracing.collector.domain.analytics.AnalyticsWidget;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 import ru.aasmc.tracing.collector.persistence.AnalyticsWidgetRepository;
 
-/** Транзакционные настройки виджетов; изменение виджета не увеличивает revision правил ingester'а. */
+/** Настройки виджетов с независимой domain version и OpenSearch CAS, без revision правил ingester'а. */
 @Service
 class AnalyticsSettingsService {
 
@@ -24,12 +23,10 @@ class AnalyticsSettingsService {
         this.clock = clock;
     }
 
-    @Transactional(readOnly = true)
     List<AnalyticsWidgetResponse> list() {
         return widgets.findAll().stream().map(AnalyticsWidgetResponse::from).toList();
     }
 
-    @Transactional
     AnalyticsWidgetResponse create(AnalyticsWidgetCreateRequest request) {
         Instant now = clock.instant();
         AnalyticsWidget widget = new AnalyticsWidget(
@@ -49,7 +46,6 @@ class AnalyticsSettingsService {
         return AnalyticsWidgetResponse.from(widget);
     }
 
-    @Transactional
     AnalyticsWidgetResponse update(UUID id, AnalyticsWidgetUpdateRequest request) {
         AnalyticsWidget existing = widgets.findById(id).orElseThrow(() -> notFound(id));
         requireVersion(existing.version(), request.version());
@@ -72,7 +68,6 @@ class AnalyticsSettingsService {
         return AnalyticsWidgetResponse.from(widget);
     }
 
-    @Transactional
     void delete(UUID id, long expectedVersion) {
         if (widgets.delete(id, expectedVersion)) {
             return;

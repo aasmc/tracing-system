@@ -19,12 +19,14 @@ import ru.aasmc.tracing.collector.opensearch.query.OpenSearchRequeueOperationWor
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchTraceAttributeLinks;
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchTraceReader;
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchTraceSummaryRepository;
+import ru.aasmc.tracing.collector.opensearch.settings.OpenSearchAnalyticsWidgetRepository;
+import ru.aasmc.tracing.collector.opensearch.settings.OpenSearchImportantRuleRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcAnalyticsRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcOperationWorkRequestRepository;
 
 /**
- * Регистрирует ordinary и important OpenSearch readers/search. Settings и operation projection остаются в
- * {@link PersistenceAdaptersConfiguration}; backend-переключателя, dual read и PostgreSQL data migration здесь нет.
+ * Регистрирует ordinary/important readers, search и OpenSearch settings. Только operation projection остаётся в
+ * {@link PersistenceAdaptersConfiguration}; backend-переключателя, dual write и PostgreSQL data migration здесь нет.
  */
 @Configuration(proxyBeanMethods = false)
 class OpenSearchAdaptersConfiguration {
@@ -33,6 +35,18 @@ class OpenSearchAdaptersConfiguration {
     OpenSearchQueryExecutor openSearchQueryExecutor(OpenSearchClient client, QueryProperties properties) {
         Duration timeout = properties.statementTimeout();
         return new OpenSearchQueryExecutor(client, timeout, properties.queryPermits());
+    }
+
+    @Bean
+    OpenSearchImportantRuleRepository importantRuleRepository(
+            OpenSearchClient client, OpenSearchQueryExecutor executor) {
+        return new OpenSearchImportantRuleRepository(client, executor, "tc");
+    }
+
+    @Bean
+    OpenSearchAnalyticsWidgetRepository analyticsWidgetRepository(
+            OpenSearchClient client, OpenSearchQueryExecutor executor) {
+        return new OpenSearchAnalyticsWidgetRepository(client, executor, "tc");
     }
 
     @Bean

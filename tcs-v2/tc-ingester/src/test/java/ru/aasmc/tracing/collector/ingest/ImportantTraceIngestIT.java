@@ -27,7 +27,6 @@ import ru.aasmc.tracing.collector.domain.important.ImportantTraceRule;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 import ru.aasmc.tracing.collector.ingest.partition.OrdinaryIndexMaintainer;
 import ru.aasmc.tracing.collector.persistence.ImportantRuleRepository;
-import ru.aasmc.tracing.collector.persistence.RuntimeSettingsRevisionRepository;
 import ru.aasmc.tracing.collector.testmodel.domain.DomainIds;
 import ru.aasmc.tracing.collector.testmodel.ingest.OtlpRecords;
 import ru.aasmc.tracing.testinfra.JdbcProbe;
@@ -55,7 +54,6 @@ class ImportantTraceIngestIT {
     private final JdbcProbe probe = JdbcProbe.superuser();
     private final IngestService service;
     private final ImportantRuleRepository rules;
-    private final RuntimeSettingsRevisionRepository revision;
     private final OrdinaryIndexMaintainer partitionMaintainer;
     private final MutableClock clock;
     private final MeterRegistry registry;
@@ -65,7 +63,6 @@ class ImportantTraceIngestIT {
     ImportantTraceIngestIT(
             IngestService service,
             ImportantRuleRepository rules,
-            RuntimeSettingsRevisionRepository revision,
             OrdinaryIndexMaintainer partitionMaintainer,
             MutableClock clock,
             MeterRegistry registry,
@@ -73,7 +70,6 @@ class ImportantTraceIngestIT {
             OpenSearchClient openSearch) {
         this.service = service;
         this.rules = rules;
-        this.revision = revision;
         this.partitionMaintainer = partitionMaintainer;
         this.clock = clock;
         this.registry = registry;
@@ -97,7 +93,7 @@ class ImportantTraceIngestIT {
     void given_matchingRecord_when_consumed_then_registeredCopiedAndCounted() {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         ImportantTraceRule rule = ImportantRulesFixture.insertRule(
-                rules, revision, "vip-users", Duration.ofHours(2), new KeyValue("user_id", "a3-match"));
+                rules, "vip-users", Duration.ofHours(2), new KeyValue("user_id", "a3-match"));
         ConsumerRecord<String, byte[]> record = OtlpRecords.singleSpan(
                 "a3000000000000000000000000000001",
                 "a300000000000001",
@@ -132,7 +128,6 @@ class ImportantTraceIngestIT {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         ImportantRulesFixture.insertRule(
                 rules,
-                revision,
                 "strict",
                 Duration.ofHours(2),
                 new KeyValue("user_id", "a3-strict"),
@@ -157,10 +152,8 @@ class ImportantTraceIngestIT {
     @DisplayName("два совпавших правила дают два совпадения, а срок — наибольший из разрешённых")
     void given_twoMatchingRules_when_consumed_then_maxExpiryAndBothMatches() {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
-        ImportantRulesFixture.insertRule(
-                rules, revision, "short", Duration.ofHours(1), new KeyValue("user_id", "a3-two"));
-        ImportantRulesFixture.insertRule(
-                rules, revision, "long", Duration.ofHours(3), new KeyValue("client_id", "a3-two-web"));
+        ImportantRulesFixture.insertRule(rules, "short", Duration.ofHours(1), new KeyValue("user_id", "a3-two"));
+        ImportantRulesFixture.insertRule(rules, "long", Duration.ofHours(3), new KeyValue("client_id", "a3-two-web"));
         ConsumerRecord<String, byte[]> record = OtlpRecords.singleSpan(
                 "a3000000000000000000000000000003",
                 "a300000000000003",
@@ -182,7 +175,7 @@ class ImportantTraceIngestIT {
     void given_ruleDisabledAfterMatch_when_lateSpanConsumed_then_copiedWithoutExtension() {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         ImportantTraceRule rule = ImportantRulesFixture.insertRule(
-                rules, revision, "vip-users", Duration.ofHours(2), new KeyValue("user_id", "a3-late"));
+                rules, "vip-users", Duration.ofHours(2), new KeyValue("user_id", "a3-late"));
         MessagingITSupport.produce(
                 TOPIC,
                 OtlpRecords.singleSpan(
@@ -194,8 +187,7 @@ class ImportantTraceIngestIT {
                         List.of("user_id")));
         UUID traceId = awaitImportantTrace("a3000000000000000000000000000004");
 
-        ImportantRulesFixture.updateRule(
-                rules, revision, rule, false, rule.retention().duration());
+        ImportantRulesFixture.updateRule(rules, rule, false, rule.retention().duration());
         Instant lateAt = now.plusSeconds(5);
         RecordMetadata late = MessagingITSupport.produce(
                 TOPIC,
@@ -222,8 +214,7 @@ class ImportantTraceIngestIT {
     @DisplayName("признак ошибки липнет: поздний успешный спан его не сбрасывает")
     void given_errorSpan_when_successFollows_then_errorLatched() {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
-        ImportantRulesFixture.insertRule(
-                rules, revision, "vip-users", Duration.ofHours(2), new KeyValue("user_id", "a3-error"));
+        ImportantRulesFixture.insertRule(rules, "vip-users", Duration.ofHours(2), new KeyValue("user_id", "a3-error"));
         MessagingITSupport.produce(
                 TOPIC,
                 OtlpRecords.errorSpan(
@@ -258,7 +249,7 @@ class ImportantTraceIngestIT {
     void given_deletedRule_when_dataCopied_then_preserved() {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         ImportantTraceRule rule = ImportantRulesFixture.insertRule(
-                rules, revision, "vip-users", Duration.ofHours(2), new KeyValue("user_id", "a3-deleted"));
+                rules, "vip-users", Duration.ofHours(2), new KeyValue("user_id", "a3-deleted"));
         MessagingITSupport.produce(
                 TOPIC,
                 OtlpRecords.singleSpan(
@@ -270,7 +261,7 @@ class ImportantTraceIngestIT {
                         List.of("user_id")));
         UUID traceId = awaitImportantTrace("a3000000000000000000000000000006");
 
-        ImportantRulesFixture.deleteRule(rules, revision, rule);
+        ImportantRulesFixture.deleteRule(rules, rule);
 
         assertThat(important.registryCount(traceId)).isEqualTo(1);
         assertThat(important.matchCount(traceId)).isEqualTo(1);
@@ -281,8 +272,7 @@ class ImportantTraceIngestIT {
     @DisplayName("повторная доставка той же записи не создаёт дублей в долговременном хранилище")
     void given_replayedRecord_when_consumedTwice_then_noDuplicates() {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
-        ImportantRulesFixture.insertRule(
-                rules, revision, "vip-users", Duration.ofHours(2), new KeyValue("user_id", "a3-replay"));
+        ImportantRulesFixture.insertRule(rules, "vip-users", Duration.ofHours(2), new KeyValue("user_id", "a3-replay"));
         ConsumerRecord<String, byte[]> record = OtlpRecords.singleSpan(
                 "a3000000000000000000000000000007",
                 "a300000000000009",
@@ -307,7 +297,7 @@ class ImportantTraceIngestIT {
         Instant earlyAt = now.minus(Duration.ofMinutes(40));
         Instant lateAt = now.minus(Duration.ofMinutes(10));
         ImportantRulesFixture.insertRule(
-                rules, revision, "late-match", Duration.ofHours(1), new KeyValue("user_id", "a3-latematch"));
+                rules, "late-match", Duration.ofHours(1), new KeyValue("user_id", "a3-latematch"));
         // ранний спан без совпадения и с ошибкой: трейс ещё не важен, но уже лежит в хранилище
         MessagingITSupport.produce(
                 TOPIC,
@@ -346,7 +336,7 @@ class ImportantTraceIngestIT {
         Instant firstAt = now.minus(Duration.ofMinutes(40));
         Instant secondAt = now.minus(Duration.ofMinutes(10));
         ImportantRulesFixture.insertRule(
-                rules, revision, "first-rule", Duration.ofHours(1), new KeyValue("user_id", "a3-oldtrace"));
+                rules, "first-rule", Duration.ofHours(1), new KeyValue("user_id", "a3-oldtrace"));
         MessagingITSupport.produce(
                 TOPIC,
                 OtlpRecords.singleSpan(
@@ -360,7 +350,7 @@ class ImportantTraceIngestIT {
 
         // второе правило совпадает с уже важным трейсом поздним спаном
         ImportantRulesFixture.insertRule(
-                rules, revision, "second-rule", Duration.ofHours(3), new KeyValue("client_id", "a3-oldtrace-web"));
+                rules, "second-rule", Duration.ofHours(3), new KeyValue("client_id", "a3-oldtrace-web"));
         MessagingITSupport.produce(
                 TOPIC,
                 OtlpRecords.singleSpan(
@@ -384,8 +374,7 @@ class ImportantTraceIngestIT {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         Instant firstAt = now.minus(Duration.ofMinutes(40));
         Instant lateAt = now.minus(Duration.ofMinutes(10));
-        ImportantRulesFixture.insertRule(
-                rules, revision, "drop-first", Duration.ofHours(3), new KeyValue("user_id", "a3-drop"));
+        ImportantRulesFixture.insertRule(rules, "drop-first", Duration.ofHours(3), new KeyValue("user_id", "a3-drop"));
         MessagingITSupport.produce(
                 TOPIC,
                 OtlpRecords.singleSpan(
@@ -406,7 +395,7 @@ class ImportantTraceIngestIT {
 
         // поздний спан совпадает с новым правилом: срок — от сохранённого первого приёма трейса
         ImportantRulesFixture.insertRule(
-                rules, revision, "drop-second", Duration.ofHours(5), new KeyValue("client_id", "a3-drop-web"));
+                rules, "drop-second", Duration.ofHours(5), new KeyValue("client_id", "a3-drop-web"));
         MessagingITSupport.produce(
                 TOPIC,
                 OtlpRecords.singleSpan(
@@ -429,7 +418,7 @@ class ImportantTraceIngestIT {
     void given_transactionRolledBack_when_ingest_then_openSearchSurvivesAndReplayIdempotent() {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         ImportantRulesFixture.insertRule(
-                rules, revision, "vip-users", Duration.ofHours(2), new KeyValue("user_id", "a3-rollback"));
+                rules, "vip-users", Duration.ofHours(2), new KeyValue("user_id", "a3-rollback"));
         ConsumerRecord<String, byte[]> record = OtlpRecords.singleSpan(
                 "a3000000000000000000000000000008",
                 "a30000000000000a",

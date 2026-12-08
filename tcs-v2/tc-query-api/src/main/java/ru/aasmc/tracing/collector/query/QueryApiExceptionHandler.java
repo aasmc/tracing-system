@@ -1,5 +1,6 @@
 package ru.aasmc.tracing.collector.query;
 
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -35,6 +36,12 @@ class QueryApiExceptionHandler {
             case SETTINGS_VERSION_CONFLICT -> HttpStatus.CONFLICT;
         };
         return problem(status, exception.code().name(), exception.getMessage());
+    }
+
+    /** Duplicate deterministic settings ID использует тот же HTTP 409, что и устаревшая domain version. */
+    @ExceptionHandler(DuplicateKeyException.class)
+    ProblemDetail duplicateSettings(DuplicateKeyException exception) {
+        return problem(HttpStatus.CONFLICT, QueryErrorCode.SETTINGS_VERSION_CONFLICT.name(), exception.getMessage());
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)

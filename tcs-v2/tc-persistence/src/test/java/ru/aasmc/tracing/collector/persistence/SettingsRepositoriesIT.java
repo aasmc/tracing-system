@@ -30,17 +30,12 @@ class SettingsRepositoriesIT {
 
     private final AnalyticsWidgetRepository widgets;
     private final ImportantRuleRepository rules;
-    private final RuntimeSettingsRevisionRepository revisions;
     private final NamedParameterJdbcTemplate jdbc;
 
     SettingsRepositoriesIT(
-            AnalyticsWidgetRepository widgets,
-            ImportantRuleRepository rules,
-            RuntimeSettingsRevisionRepository revisions,
-            NamedParameterJdbcTemplate jdbc) {
+            AnalyticsWidgetRepository widgets, ImportantRuleRepository rules, NamedParameterJdbcTemplate jdbc) {
         this.widgets = widgets;
         this.rules = rules;
-        this.revisions = revisions;
         this.jdbc = jdbc;
     }
 
@@ -97,8 +92,8 @@ class SettingsRepositoriesIT {
     }
 
     @Test
-    @DisplayName("правило проходит CRUD, а ревизия атомарно увеличивается")
-    void given_rule_when_crudAndRevision_then_orderAndVersionsRetained() {
+    @DisplayName("правило проходит CRUD и сохраняет порядок критериев и optimistic versions")
+    void given_rule_when_crud_then_orderAndVersionsRetained() {
         ImportantTraceRule initial = rule(1, CRITERIA);
         rules.insert(initial);
         assertThat(rules.findById(RULE_ID)).contains(initial);
@@ -110,8 +105,6 @@ class SettingsRepositoriesIT {
         assertThat(rules.update(rule(3, CRITERIA), 1)).isFalse();
         assertThat(rules.delete(RULE_ID, 1)).isFalse();
 
-        long before = revisions.increment();
-        assertThat(revisions.increment()).isEqualTo(before + 1);
         assertThat(rules.delete(RULE_ID, 2)).isTrue();
         assertThat(rules.findById(RULE_ID)).isEmpty();
     }

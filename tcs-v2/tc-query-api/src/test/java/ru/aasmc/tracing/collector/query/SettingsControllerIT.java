@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Map;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -19,7 +18,6 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 import ru.aasmc.tracing.collector.testmodel.db.IngestBatchBuilder;
@@ -43,7 +41,6 @@ class SettingsControllerIT {
     private final ObjectMapper mapper;
     private final SpanBatchWriter writer;
     private final PartitionRepository partitions;
-    private final NamedParameterJdbcTemplate jdbc;
     private final String prefix = TestIds.name("a2-http");
     private final String indexedKey = TestIds.name("a2-http-key");
 
@@ -52,14 +49,12 @@ class SettingsControllerIT {
             TestJwtIssuer issuer,
             ObjectMapper mapper,
             SpanBatchWriter writer,
-            PartitionRepository partitions,
-            NamedParameterJdbcTemplate jdbc) {
+            PartitionRepository partitions) {
         this.rest = rest;
         this.issuer = issuer;
         this.mapper = mapper;
         this.writer = writer;
         this.partitions = partitions;
-        this.jdbc = jdbc;
     }
 
     @BeforeEach
@@ -86,8 +81,6 @@ class SettingsControllerIT {
     @AfterEach
     void cleanUp() {
         TestRoles.clear();
-        jdbc.update("DELETE FROM tc.analytics_widget WHERE name LIKE :prefix", Map.of("prefix", prefix + "%"));
-        jdbc.update("DELETE FROM tc.important_rule WHERE name LIKE :prefix", Map.of("prefix", prefix + "%"));
     }
 
     @Test

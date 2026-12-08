@@ -14,7 +14,7 @@ import org.springframework.test.context.junit.jupiter.SpringExtension;
 import ru.aasmc.tracing.collector.opensearch.schema.OpenSearchIndexRepository;
 import ru.aasmc.tracing.collector.opensearch.schema.OpenSearchSchemaProvisioner;
 
-/** Очищает ordinary buckets и permanent important documents перед и после каждого теста shared cluster. */
+/** Очищает ordinary buckets, permanent important documents и settings перед и после каждого теста shared cluster. */
 final class OpenSearchFixtureCleanupExtension implements BeforeEachCallback, AfterEachCallback {
 
     @Override
@@ -46,18 +46,18 @@ final class OpenSearchFixtureCleanupExtension implements BeforeEachCallback, Aft
     private static void deleteImportant(ExtensionContext context) {
         OpenSearchClient client = SpringExtension.getApplicationContext(context).getBean(OpenSearchClient.class);
         try {
-            for (String family :
-                    List.of("important-attribute", "important-span", "important-resource", "important-registry")) {
+            for (String family : List.of(
+                    "important-attribute", "important-span", "important-resource", "important-registry", "settings")) {
                 var response = client.deleteByQuery(delete -> delete.index("tc-" + family + "-v1")
                         .query(query -> query.matchAll(all -> all))
                         .conflicts(Conflicts.Abort)
                         .refresh(Refresh.True));
                 if (!response.failures().isEmpty() || response.versionConflicts() > 0) {
-                    throw new IllegalStateException("OpenSearch important fixture cleanup failed");
+                    throw new IllegalStateException("OpenSearch permanent fixture cleanup failed");
                 }
             }
         } catch (IOException exception) {
-            throw new UncheckedIOException("OpenSearch important fixture cleanup failed", exception);
+            throw new UncheckedIOException("OpenSearch permanent fixture cleanup failed", exception);
         }
     }
 }

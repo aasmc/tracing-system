@@ -6,15 +6,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import ru.aasmc.tracing.collector.domain.DomainViolationException;
@@ -45,7 +42,6 @@ class SettingsServicesIT {
     private final SpanBatchWriter writer;
     private final PartitionRepository partitions;
     private final MutableClock clock;
-    private final NamedParameterJdbcTemplate jdbc;
     private final TransactionTemplate transactions;
     private final String prefix = TestIds.name("a2-service");
     private final String indexedKey = TestIds.name("a2-settings-key");
@@ -57,7 +53,6 @@ class SettingsServicesIT {
             SpanBatchWriter writer,
             PartitionRepository partitions,
             MutableClock clock,
-            NamedParameterJdbcTemplate jdbc,
             PlatformTransactionManager transactionManager) {
         this.widgets = widgets;
         this.rules = rules;
@@ -65,7 +60,6 @@ class SettingsServicesIT {
         this.writer = writer;
         this.partitions = partitions;
         this.clock = clock;
-        this.jdbc = jdbc;
         this.transactions = new TransactionTemplate(transactionManager);
     }
 
@@ -95,15 +89,12 @@ class SettingsServicesIT {
     @AfterEach
     void cleanUp() {
         TestRoles.clear();
-        jdbc.update("DELETE FROM tc.analytics_widget WHERE name LIKE :prefix", Map.of("prefix", prefix + "%"));
-        jdbc.update("DELETE FROM tc.important_rule WHERE name LIKE :prefix", Map.of("prefix", prefix + "%"));
         clock.reset();
     }
 
     @Test
     @DisplayName("CRUD виджета сохраняет порядок критериев и отклоняет устаревшие версии")
     void given_widget_when_crudWithStaleVersions_then_orderedCriteriaAndStableErrors() {
-        long initialRevision = revision();
         AnalyticsWidgetResponse created = widgets.create(widgetCreate(criteria()));
         assertThat(created.version()).isEqualTo(1);
         assertThat(widgets.list()).extracting(AnalyticsWidgetResponse::id).contains(created.id());
@@ -121,7 +112,6 @@ class SettingsServicesIT {
         assertViolation(
                 QueryErrorCode.WIDGET_NOT_FOUND, () -> widgets.update(created.id(), widgetUpdate(2, criteria())));
         assertViolation(QueryErrorCode.WIDGET_NOT_FOUND, () -> widgets.delete(created.id(), 2));
-        assertThat(revision()).isEqualTo(initialRevision);
     }
 
     @Test
@@ -148,33 +138,26 @@ class SettingsServicesIT {
     }
 
     @Test
-    @DisplayName("каждая mutation правила увеличивает revision, а конфликты и not found не увеличивают")
-    void given_rule_when_crud_then_revisionTracksOnlySuccessfulMutations() {
-        long initial = revision();
+    @DisplayName("CRUD правила сохраняет optimistic versions и немедленно виден следующему list")
+    void given_rule_when_crud_then_versionsAndErrorsWithoutRevision() {
         ImportantRuleResponse created = rules.create(ruleCreate());
-        assertThat(revision()).isEqualTo(initial + 1);
         assertThat(rules.list()).extracting(ImportantRuleResponse::id).contains(created.id());
 
         ImportantRuleResponse updated = rules.update(created.id(), ruleUpdate(1));
         assertThat(updated.version()).isEqualTo(2);
         assertThat(updated.criteria()).containsExactlyElementsOf(criteria().reversed());
-        assertThat(revision()).isEqualTo(initial + 2);
 
         assertViolation(QueryErrorCode.SETTINGS_VERSION_CONFLICT, () -> rules.update(created.id(), ruleUpdate(1)));
         assertViolation(QueryErrorCode.SETTINGS_VERSION_CONFLICT, () -> rules.delete(created.id(), 1));
-        assertThat(revision()).isEqualTo(initial + 2);
 
         rules.delete(created.id(), 2);
-        assertThat(revision()).isEqualTo(initial + 3);
         assertViolation(QueryErrorCode.IMPORTANT_RULE_NOT_FOUND, () -> rules.update(created.id(), ruleUpdate(2)));
         assertViolation(QueryErrorCode.IMPORTANT_RULE_NOT_FOUND, () -> rules.delete(created.id(), 2));
-        assertThat(revision()).isEqualTo(initial + 3);
     }
 
     @Test
-    @DisplayName("откат внешней транзакции отменяет создание правила, критерии и увеличение revision")
-    void given_outerTransaction_when_rolledBack_then_ruleAndRevisionRollback() {
-        long initial = revision();
+    @DisplayName("OpenSearch mutation не откатывается вместе с внешней JDBC-транзакцией и не создаёт revision")
+    void given_outerTransaction_when_rolledBack_then_openSearchRuleRemains() {
         AtomicReference<UUID> id = new AtomicReference<>();
 
         transactions.executeWithoutResult(status -> {
@@ -184,19 +167,18 @@ class SettingsServicesIT {
             status.setRollbackOnly();
         });
 
-        assertThat(ruleRepository.findById(id.get())).isEmpty();
-        assertThat(revision()).isEqualTo(initial);
+        assertThat(ruleRepository.findById(id.get())).isPresent();
     }
 
     @Test
-    @DisplayName("доменная ошибка правила не изменяет хранилище и revision")
-    void given_emptyRuleCriteria_when_create_then_domainViolationAndNoRevisionChange() {
-        long initial = revision();
+    @DisplayName("доменная ошибка правила не изменяет OpenSearch-хранилище")
+    void given_emptyRuleCriteria_when_create_then_domainViolationAndNoStorageChange() {
+        int initial = rules.list().size();
         ImportantRuleCreateRequest invalid =
                 new ImportantRuleCreateRequest(prefix + "invalid", Duration.ofDays(1), true, List.of());
 
         assertThatThrownBy(() -> rules.create(invalid)).isInstanceOf(DomainViolationException.class);
-        assertThat(revision()).isEqualTo(initial);
+        assertThat(rules.list()).hasSize(initial);
     }
 
     private AnalyticsWidgetCreateRequest widgetCreate(List<AttributeCriterion> criteria) {
@@ -216,15 +198,6 @@ class SettingsServicesIT {
     private ImportantRuleUpdateRequest ruleUpdate(long version) {
         return new ImportantRuleUpdateRequest(
                 prefix + "rule", Duration.ofDays(2), true, version, criteria().reversed());
-    }
-
-    private long revision() {
-        return Objects.requireNonNull(
-                jdbc.queryForObject(
-                        "SELECT revision FROM tc.runtime_settings_revision WHERE singleton = true",
-                        Map.of(),
-                        Long.class),
-                "revision row is missing");
     }
 
     private static void assertViolation(QueryErrorCode code, Runnable action) {

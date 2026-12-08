@@ -29,6 +29,7 @@ final class IngesterOpenSearchCleanupExtension implements BeforeEachCallback, Af
             "tc-important-attribute-v1",
             "tc-important-resource-v1",
             "tc-important-registry-v1",
+            "tc-settings-v1",
             "tc-lease-v1");
 
     @Override

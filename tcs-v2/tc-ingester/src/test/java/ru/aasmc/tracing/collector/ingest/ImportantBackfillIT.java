@@ -26,7 +26,6 @@ import ru.aasmc.tracing.collector.ingest.important.ImportantBackfill;
 import ru.aasmc.tracing.collector.ingest.important.ImportantTraceMaintenance;
 import ru.aasmc.tracing.collector.persistence.ImportantRuleRepository;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceWriter;
-import ru.aasmc.tracing.collector.persistence.RuntimeSettingsRevisionRepository;
 import ru.aasmc.tracing.collector.testmodel.domain.DomainIds;
 import ru.aasmc.tracing.collector.testmodel.ingest.OtlpRecords;
 import ru.aasmc.tracing.testinfra.JdbcProbe;
@@ -51,7 +50,6 @@ class ImportantBackfillIT {
 
     private final JdbcProbe probe = JdbcProbe.superuser();
     private final ImportantRuleRepository rules;
-    private final RuntimeSettingsRevisionRepository revision;
     private final ImportantBackfill backfill;
     private final ImportantTraceMaintenance maintenance;
     private final MutableClock clock;
@@ -62,7 +60,6 @@ class ImportantBackfillIT {
 
     ImportantBackfillIT(
             ImportantRuleRepository rules,
-            RuntimeSettingsRevisionRepository revision,
             ImportantBackfill backfill,
             ImportantTraceMaintenance maintenance,
             MutableClock clock,
@@ -71,7 +68,6 @@ class ImportantBackfillIT {
             OpenSearchClient openSearch,
             ImportantTraceWriter importantWriter) {
         this.rules = rules;
-        this.revision = revision;
         this.backfill = backfill;
         this.maintenance = maintenance;
         this.clock = clock;
@@ -124,7 +120,7 @@ class ImportantBackfillIT {
         assertThat(importantCount("a3b00000000000000000000000000002")).isZero();
 
         ImportantRulesFixture.insertRule(
-                rules, revision, "backfill-users", Duration.ofHours(2), new KeyValue("user_id", "a3b-user"));
+                rules, "backfill-users", Duration.ofHours(2), new KeyValue("user_id", "a3b-user"));
         double backfilledBefore = counter("tcs.important.backfill.traces");
         assertThat(important.count(
                         "attribute",
@@ -170,7 +166,7 @@ class ImportantBackfillIT {
         MessagingITSupport.awaitCommittedOffsets("tc-ingester-a3b", TOPIC, List.of(metadata));
         MessagingITSupport.awaitSpanRow("a3b00000000000000000000000000003");
         ImportantRulesFixture.insertRule(
-                rules, revision, "backfill-idem", Duration.ofHours(2), new KeyValue("user_id", "a3b-idem"));
+                rules, "backfill-idem", Duration.ofHours(2), new KeyValue("user_id", "a3b-idem"));
         runMaintenanceUntilIdle();
         double backfilledAfterFirst = counter("tcs.important.backfill.traces");
 
@@ -196,13 +192,13 @@ class ImportantBackfillIT {
                         List.of("user_id")));
         MessagingITSupport.awaitSpanRow("a3b00000000000000000000000000004");
         ImportantTraceRule rule = ImportantRulesFixture.insertRule(
-                rules, revision, "backfill-retention", Duration.ofHours(2), new KeyValue("user_id", "a3b-retention"));
+                rules, "backfill-retention", Duration.ofHours(2), new KeyValue("user_id", "a3b-retention"));
         runMaintenanceUntilIdle();
         UUID traceId = DomainIds.traceId("a3b00000000000000000000000000004").toUuid();
         Instant expiryBefore = important.expiresAt(traceId);
         assertThat(expiryBefore).isEqualTo(important.firstReceivedAt(traceId).plus(Duration.ofHours(2)));
 
-        ImportantRulesFixture.updateRule(rules, revision, rule, true, Duration.ofHours(3));
+        ImportantRulesFixture.updateRule(rules, rule, true, Duration.ofHours(3));
         runMaintenanceUntilIdle();
 
         // повторная обработка того же совпадения срок не продлевает
@@ -225,7 +221,7 @@ class ImportantBackfillIT {
                         List.of("user_id")));
         MessagingITSupport.awaitSpanRow("a3b00000000000000000000000000005");
         ImportantRulesFixture.insertDisabledRule(
-                rules, revision, "backfill-disabled", Duration.ofHours(2), new KeyValue("user_id", "a3b-disabled"));
+                rules, "backfill-disabled", Duration.ofHours(2), new KeyValue("user_id", "a3b-disabled"));
 
         runMaintenanceUntilIdle();
 
@@ -247,7 +243,7 @@ class ImportantBackfillIT {
                         List.of("user_id")));
         MessagingITSupport.awaitSpanRow("a3b00000000000000000000000000006");
         ImportantRulesFixture.insertRule(
-                rules, revision, "backfill-rollback", Duration.ofHours(2), new KeyValue("user_id", "a3b-rollback"));
+                rules, "backfill-rollback", Duration.ofHours(2), new KeyValue("user_id", "a3b-rollback"));
         double backfilledBefore = counter("tcs.important.backfill.traces");
 
         // страница обрабатывается внутри транзакции, но транзакция откатывается

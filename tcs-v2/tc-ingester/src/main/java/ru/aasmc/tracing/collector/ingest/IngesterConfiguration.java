@@ -30,15 +30,12 @@ import ru.aasmc.tracing.collector.opensearch.important.OpenSearchImportantTraceW
 import ru.aasmc.tracing.collector.opensearch.query.OpenSearchQueryExecutor;
 import ru.aasmc.tracing.collector.opensearch.schema.OpenSearchIndexRepository;
 import ru.aasmc.tracing.collector.opensearch.schema.OpenSearchSchemaProvisioner;
+import ru.aasmc.tracing.collector.opensearch.settings.OpenSearchImportantRuleRepository;
 import ru.aasmc.tracing.collector.opensearch.write.OpenSearchSpanBatchWriter;
-import ru.aasmc.tracing.collector.persistence.ImportantRuleRepository;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceWriter;
-import ru.aasmc.tracing.collector.persistence.JdbcImportantRuleRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcOperationWorkRequestRepository;
 import ru.aasmc.tracing.collector.persistence.JdbcPartitionRepository;
-import ru.aasmc.tracing.collector.persistence.JdbcRuntimeSettingsRevisionRepository;
 import ru.aasmc.tracing.collector.persistence.PartitionRepository;
-import ru.aasmc.tracing.collector.persistence.RuntimeSettingsRevisionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 
 /**
@@ -49,12 +46,7 @@ import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
  */
 @Configuration(proxyBeanMethods = false)
 @EnableScheduling
-@Import({
-    JdbcPartitionRepository.class,
-    JdbcImportantRuleRepository.class,
-    JdbcRuntimeSettingsRevisionRepository.class,
-    JdbcOperationWorkRequestRepository.class
-})
+@Import({JdbcPartitionRepository.class, JdbcOperationWorkRequestRepository.class})
 public class IngesterConfiguration {
 
     @Bean
@@ -138,9 +130,17 @@ public class IngesterConfiguration {
                 importantIngest);
     }
 
+    /** Единственный production адаптер правил; JDBC settings и revision repository больше не регистрируются. */
     @Bean
-    ImportantRulesCache importantRulesCache(ImportantRuleRepository rules, RuntimeSettingsRevisionRepository revision) {
-        return new ImportantRulesCache(rules, revision);
+    OpenSearchImportantRuleRepository importantRuleRepository(
+            OpenSearchClient client, OpenSearchQueryExecutor executor) {
+        return new OpenSearchImportantRuleRepository(client, executor, "tc");
+    }
+
+    /** Каждый ingest batch получает новый согласованный PIT snapshot без revision shortcut. */
+    @Bean
+    ImportantRulesCache importantRulesCache(OpenSearchImportantRuleRepository rules) {
+        return new ImportantRulesCache(rules);
     }
 
     @Bean

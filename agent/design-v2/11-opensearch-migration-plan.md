@@ -1,7 +1,7 @@
 # 11 — Пошаговый план первоначального внедрения OpenSearch в TCS v2
 
 **Дата:** 2026-12-07  
-**Статус:** MVP для функционального демо; Phase 4 принята, выполняется Phase 5 — настройки. Нагрузочные и production-HA проверки отложены по указанию пользователя.
+**Статус:** MVP для функционального демо; Phase 5 принята, выполняется Phase 6 — операции и аналитика. Нагрузочные и production-HA проверки отложены по указанию пользователя.
 **Целевая версия:** OpenSearch 3.10.1, `opensearch-java` 3.11.0. При выборе зависимостей всегда проверяется последняя стабильная версия на текущий момент; после проверки совместимости её точный номер фиксируется в Maven/Docker. Плавающий `latest` в эксплуатационных манифестах запрещён.  
 **Топология MVP:** один экземпляр OpenSearch, `number_of_shards=1`, `number_of_replicas=0`, `wait_for_active_shards=1`. Главный критерий — корректная логика приложения и функциональное демо, а не ёмкость или отказоустойчивость кластера.
 
@@ -496,13 +496,13 @@ Advisory lock заменяется lease-документом: CAS на захв
 - Modify: `tcs-v2/tc-query-api/src/main/java/ru/aasmc/tracing/collector/query/ImportantRuleSettingsService.java`
 - Create: `tcs-v2/tc-opensearch/src/test/java/ru/aasmc/tracing/collector/opensearch/settings/OpenSearchSettingsRepositoriesIT.java`
 
-- [ ] Сохранять критерии и порядок в одном документе; create только через `create`, update/delete через CAS и текущую доменную версию.
-- [ ] Убрать из `ImportantRuleSettingsService` `RuntimeSettingsRevisionRepository` и вызовы `increment()`; после каждой успешной OpenSearch-мутации использовать `refresh=wait_for`.
-- [ ] Разнести ошибки 404/409/доступности в существующие `QueryErrorCode`, не превращая недоступность в конфликт версии.
-- [ ] Удалить revision-стратегию из алгоритма кэша и реализовать согласованное чтение полного списка OpenSearch по ADR-OS-10.
-- [ ] Сохранить поведение «изменение виджета не влияет на правила» и правило «изменение retention не пересчитывает старые expiry».
-- [ ] Проверить конкурентные update/delete, create с дублем ID, refresh списка, конкурентное изменение во время загрузки и чтение настроек ingester’ом.
-- [ ] Прогнать `SettingsRepositoriesIT`, `SettingsServicesIT`, `SettingsControllerIT` на OpenSearch.
+- [x] Сохранять критерии и порядок в одном документе; create только через `create`, update/delete через CAS и текущую доменную версию.
+- [x] Убрать из `ImportantRuleSettingsService` `RuntimeSettingsRevisionRepository` и вызовы `increment()`; после каждой успешной OpenSearch-мутации использовать `refresh=wait_for`.
+- [x] Разнести ошибки 404/409/доступности в существующие `QueryErrorCode`, не превращая недоступность в конфликт версии.
+- [x] Удалить revision-стратегию из алгоритма кэша и реализовать согласованное чтение полного списка OpenSearch по ADR-OS-10.
+- [x] Сохранить поведение «изменение виджета не влияет на правила» и правило «изменение retention не пересчитывает старые expiry».
+- [x] Проверить конкурентные update/delete, create с дублем ID, refresh списка, конкурентное изменение во время загрузки и чтение настроек ingester’ом.
+- [x] Прогнать `SettingsRepositoriesIT`, `SettingsServicesIT`, `SettingsControllerIT` на OpenSearch.
 
 ### Phase 6 — Операции и аналитика
 
