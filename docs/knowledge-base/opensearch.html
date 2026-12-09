@@ -259,9 +259,31 @@
   <p><code>translog.durability: request</code> заставляет index-запрос ждать записи и fsync translog на каждом доступном shard. Это durability записи, а не видимость в search и не замена snapshots. <code>wait_for_active_shards=1</code> требует один активный shard; при текущей топологии это единственный primary.</p>
   <p class="docs">Официально: <a href="https://docs.opensearch.org/latest/api-reference/document-apis/get-documents/#real-time-behavior">realtime GET</a>, <a href="https://docs.opensearch.org/latest/getting-started/concepts/#translog">translog и видимость до refresh</a>, <a href="https://docs.opensearch.org/latest/getting-started/concepts/#refresh">refresh</a>, <a href="https://docs.opensearch.org/latest/api-reference/document-apis/bulk/#refresh">refresh=false/true/wait_for</a>, <a href="https://docs.opensearch.org/latest/install-and-configure/configuring-opensearch/index-settings/">translog.durability, refresh_interval, codec и shards</a>, <a href="https://docs.opensearch.org/latest/api-reference/document-apis/bulk/#wait-for-active-shards">wait_for_active_shards</a>. Bulk-контракт: <code>tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/write/OpenSearchBulkExecutor.java:24</code>.</p>
 
-  <h3>PIT и search_after: страницы одного snapshot</h3>
-  <p><strong>Point in Time (PIT)</strong> фиксирует поисковый контекст выбранных indices. Все запросы одного бизнес-ответа получают один PIT: пара attribute + summaries или attribute + span + operation не смешивает разные моменты времени. <code>search_after</code> продолжает выдачу после sort-значений последнего hit, а не сдвигает OFFSET по изменяющемуся набору.</p>
-  <p>PIT не является realtime lock и не блокирует записи. Он короткоживущий: <code>keep_alive</code> вычисляется из query timeout, после ответа PIT явно удаляется. Публичный REST cursor содержит только доменный ключ, не серверный PIT ID.</p>
+  <h3 id="pit-basics">PIT простыми словами</h3>
+  <p><strong>Point in Time (PIT), или «точка во времени»</strong> — это идентификатор зафиксированного представления выбранных indices, к которому можно выполнять поисковые запросы. При создании PIT OpenSearch сохраняет доступ к Lucene segments, содержащим данные, уже видимые search на этот момент. Последующие indexing, update и delete продолжаются, но не меняют набор данных, который виден через этот PIT.</p>
+  <p>Можно представить PIT как <strong>фотографию поискового индекса</strong>: фотография фиксирует прошлое состояние, хотя сам индекс продолжает меняться. Это только аналогия: PIT не является файлом с копией всех документов. Подробнее см. <a href="https://docs.opensearch.org/latest/search-plugins/searching-data/point-in-time/">официальное объяснение Point in Time</a>.</p>
+  <div class="table-wrap"><table class="contract"><thead><tr><th>Момент</th><th>Что произошло с данными</th><th>Обычный search</th><th>Search с прежним PIT</th></tr></thead><tbody>
+    <tr><td>12:00 — создали PIT</td><td>Search видит документы <strong>A</strong> и <strong>B</strong>.</td><td>A, B</td><td>A, B</td></tr>
+    <tr><td>12:01 — добавили <strong>C</strong>, обновили <strong>B → B′</strong> и сделали refresh</td><td>Текущий index изменился, а прежний PIT сохранён.</td><td>A, B′, C</td><td>A, B</td></tr>
+    <tr><td>12:02 — выполняем другой query с тем же <code>pit.id</code></td><td>PIT не привязан к первому query.</td><td>Зависит от текущего index.</td><td>Прежние A, B; C не появится.</td></tr>
+  </tbody></table></div>
+  <p><strong>Зачем это нужно:</strong> без PIT новая запись может попасть на первую страницу, пока пользователь открывает вторую, и результаты сдвинутся. PIT фиксирует данные, а <code>search_after</code> фиксирует позицию внутри их порядка. Поэтому разные queries и страницы одного бизнес-ответа видят одно и то же состояние, а не независимые моменты времени.</p>
+  <div class="grid three">
+    <article class="card"><span class="kicker">Жизненный цикл</span><h3>Создание → чтение → удаление</h3><p><code>POST …/_search/point_in_time</code> возвращает <code>pit_id</code>. Он передаётся в <code>pit.id</code> каждого search без index в path. В конце <code>DELETE /_search/point_in_time</code> освобождает контекст.</p></article>
+    <article class="card"><span class="kicker">Не транзакция</span><h3>Записи не блокируются</h3><p>PIT не останавливает ingest, не откатывает mutations и не делает несколько записей атомарными. Это механизм согласованного <strong>чтения</strong>, а не database transaction.</p></article>
+    <article class="card"><span class="kicker">Не backup</span><h3>Нельзя восстановить данные</h3><p>PIT удерживает search resources/segments, а не создаёт резервную копию. При cluster/node failure PIT data теряется. Для восстановления нужен отдельный <a href="https://docs.opensearch.org/latest/tuning-your-cluster/availability-and-recovery/snapshots/snapshot-restore/">snapshot restore</a>.</p></article>
+  </div>
+  <p><code>keep_alive</code> — время, в течение которого контекст должен оставаться доступным между searches. Пока PIT открыт, он занимает ресурсы; при merge старые segments сохраняются. Поэтому TTL выбирается коротким, а явное удаление остаётся основным способом очистки, а не ожидание истечения TTL.</p>
+  <p>В TCS один бизнес-запрос открывает PIT только на необходимых aliases, например attribute + span + operation. Все repository-чтения используют его совместно, после ответа <code>OpenSearchReadSession.close()</code> удаляет PIT и освобождает query permit. Публичный REST cursor содержит только доменный ключ, не серверный PIT ID. Код: <code>tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchQueryExecutor.java:54</code> и <code>tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchReadSession.java:119</code>.</p>
+  <p class="docs">Официально: <a href="https://docs.opensearch.org/latest/search-plugins/searching-data/point-in-time/">PIT concepts и потеря контекста при failure</a>, <a href="https://docs.opensearch.org/latest/api-reference/search-apis/point-in-time-api/">Create/Delete PIT и keep_alive</a>, <a href="https://docs.opensearch.org/latest/search-plugins/searching-data/paginate/#point-in-time-with-search_after">PIT + search_after</a>.</p>
+
+  <h3>Чем PIT отличается от realtime GET и обычного search</h3>
+  <ul>
+    <li><strong>Обычный search</strong> работает с текущим refreshed состоянием indices: между страницами оно может измениться.</li>
+    <li><strong>Realtime GET</strong> возвращает последнюю версию одного документа по ID ещё до search refresh. Он не фиксирует набор данных и не заменяет PIT.</li>
+    <li><strong>PIT search</strong> выполняет один или несколько queries к состоянию, зафиксированному при создании PIT, пока контекст жив.</li>
+  </ul>
+  <p><code>search_after</code> сам по себе не создаёт такую фиксацию: он лишь сообщает, после каких sort values вернуть следующую страницу. Именно сочетание <code>PIT + search_after</code> даёт и стабильные данные, и стабильную позицию в них.</p>
 
   <h3>Composite и точные вычисления</h3>
   <p>Для потока уникальных trace IDs используется <code>composite</code>: OpenSearch возвращает до <code>size</code> buckets и <code>after_key</code>. Следующая страница передаёт именно полученный <code>after_key</code> в <code>after</code>. При нескольких критериях создаются независимые DESC/ASC-потоки, а Java выполняет bounded k-way intersection: trace ID выдаётся только если он присутствует во всех потоках. Поэтому разные пары атрибутов могут находиться на разных спанах одного трейса.</p>
@@ -1230,7 +1252,7 @@ PUT /tc-operation-checkpoint-v1/_doc/checkout?refresh=wait_for&amp;wait_for_acti
 </section>
 </main>
 <footer>
-  <p><strong>TCS v2 · отдельная база знаний OpenSearch.</strong> Обновлено 2026-12-09 по исходному коду snapshot <code>04b5497</code>; официальные ссылки OpenSearch проверены в тот же день.</p>
+  <p><strong>TCS v2 · отдельная база знаний OpenSearch.</strong> Обновлено 2026-12-09 по исходному коду snapshot <code>b673e73</code>; официальные ссылки OpenSearch проверены в тот же день.</p>
   <p><a href="index.html">Общая база знаний TCS v2</a> · Эта страница автономна: CSS и JavaScript встроены, внешние ресурсы не загружаются.</p>
 </footer>
 <script>
