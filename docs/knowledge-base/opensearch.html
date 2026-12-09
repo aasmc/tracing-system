@@ -71,6 +71,10 @@
   .query h4 { margin-bottom:4px; color:var(--navy); }
   .query .why { color:#36545b; }
   .docs { font-size:13.5px; }
+  .sources { margin:24px 0 4px; padding:15px 18px; background:var(--surface); border:1px solid var(--line); border-radius:13px; }
+  .sources summary { color:var(--navy); font-weight:750; cursor:pointer; }
+  .sources ul { margin:12px 0 0; font-size:13.5px; }
+  .sources li { margin:5px 0; }
   .table-wrap { max-width:100%; margin:17px 0; overflow-x:auto; border-radius:12px; }
   .contract { width:100%; border-collapse:collapse; background:var(--surface); font-size:13.5px; }
   .contract th,.contract td { padding:11px 13px; text-align:left; vertical-align:top; border:1px solid var(--line); overflow-wrap:anywhere; }
@@ -172,7 +176,7 @@
 <section id="concepts" data-nav>
   <div class="section-head"><span class="section-number">01</span><div><p class="eyebrow">С нуля</p><h2>Базовые концепции OpenSearch</h2></div></div>
   <h3>Кластер, узел, index и документ</h3>
-  <p><strong>Кластер</strong> — согласованная система из одного или нескольких <strong>узлов</strong> OpenSearch. В демо узел один. <strong>Index</strong> — именованное логическое хранилище документов со своими mapping и settings; это не одна запись и не аналог отдельной строки таблицы. <strong>Документ</strong> — JSON-объект, который TCS сохраняет как span, searchable attribute, resource, правило или бизнес-операцию.</p>
+  <p><strong>Кластер</strong> — согласованная система из одного или нескольких <strong>узлов</strong> OpenSearch. В демо узел один. <strong>Index</strong> — именованная коллекция связанных документов со своими mapping и settings; это не одна запись и не аналог отдельной строки таблицы. <strong>Документ</strong> — JSON-объект, который TCS сохраняет как span, searchable attribute, resource, правило или бизнес-операцию. См. <a href="https://docs.opensearch.org/latest/getting-started/concepts/">официальный глоссарий OpenSearch</a>.</p>
   <p>У документа есть метаданные и содержимое:</p>
   <ul>
     <li><code>_index</code> — concrete index, в котором лежит документ; alias в это поле не подставляется.</li>
@@ -183,9 +187,9 @@
   <p class="docs">Официально: <a href="https://docs.opensearch.org/latest/api-reference/document-apis/get-documents/">Get Document API</a>, <a href="https://docs.opensearch.org/latest/api-reference/document-apis/index-document/">Index Document API</a>. Идентификаторы TCS: <code>tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/codec/DocumentIds.java:15</code>.</p>
 
   <h3>Mapping: как OpenSearch понимает поля</h3>
-  <p><strong>Mapping</strong> заранее объявляет тип каждого индексируемого поля. От типа зависит, можно ли искать точное значение, сортировать, строить buckets и сравнивать время.</p>
+  <p><strong>Mapping</strong> — schema definition index: описывает поля документа и способ их хранения и индексирования. От типа зависит, можно ли искать точное значение, сортировать, строить buckets и сравнивать время. Это определение также взято из <a href="https://docs.opensearch.org/latest/getting-started/concepts/#basic-concepts">официального глоссария</a>.</p>
   <div class="table-wrap"><table class="contract"><thead><tr><th>Тип / параметр</th><th>Простое объяснение</th><th>Где и зачем в TCS</th></tr></thead><tbody>
-    <tr><td><code>keyword</code></td><td>Строка целиком, без разбиения на слова и анализа регистра.</td><td>Trace/span ID, attribute <code>key/value</code>, имена сервисов: точные <code>term</code>, <code>terms</code>, <code>prefix</code>, sort и composite.</td></tr>
+    <tr><td><code>keyword</code></td><td>Строка целиком, без analyzer; регистр сохраняется и учитывается при сравнении.</td><td>Trace/span ID, attribute <code>key/value</code>, имена сервисов: точные <code>term</code>, <code>terms</code>, <code>prefix</code>, sort и composite.</td></tr>
     <tr><td><code>text</code></td><td>Анализируемый текст для полнотекстового поиска.</td><td>Только <code>status_message</code>; точные атрибуты намеренно не хранятся как <code>text</code>.</td></tr>
     <tr><td><code>date_nanos</code></td><td>Момент времени с наносекундным разрешением.</td><td><code>start_time</code>, <code>end_time</code>, <code>received_at</code>: диапазоны и стабильная временная сортировка без потери точности.</td></tr>
     <tr><td><code>long</code>, <code>integer</code>, <code>boolean</code></td><td>Числа и логические значения.</td><td><code>duration_ns</code>, versions, generation, <code>fencing_token</code>, <code>pending</code>, <code>has_errors</code>.</td></tr>
@@ -194,12 +198,12 @@
     <tr><td><code>dynamic: false</code></td><td>Содержимое сохраняется в <code>_source</code>, но его поля не индексируются.</td><td>Произвольные OTLP <code>attributes/events/links</code>: исходный JSON доступен, но не создаёт неограниченное число mapping-полей.</td></tr>
     <tr><td><code>index: false</code></td><td>Поле доступно в <code>_source</code>, но не предназначено для поиска.</td><td><code>schema_url</code> ресурса.</td></tr>
   </tbody></table></div>
-  <p class="docs">Официально: <a href="https://docs.opensearch.org/latest/mappings/supported-field-types/keyword/">keyword</a>, <a href="https://docs.opensearch.org/latest/mappings/supported-field-types/date-nanos/">date_nanos</a>, <a href="https://docs.opensearch.org/latest/mappings/supported-field-types/nested/">nested</a>, <a href="https://docs.opensearch.org/latest/mappings/supported-field-types/object/">object и dynamic</a>. Эталонные mappings: <code>tcs-v2/tc-opensearch/src/main/resources/opensearch/templates/</code>.</p>
+  <p class="docs">Официально: <a href="https://docs.opensearch.org/latest/mappings/supported-field-types/keyword/">keyword</a>, <a href="https://docs.opensearch.org/latest/mappings/supported-field-types/text/">text</a>, <a href="https://docs.opensearch.org/latest/mappings/supported-field-types/date-nanos/">date_nanos</a>, <a href="https://docs.opensearch.org/latest/mappings/supported-field-types/numeric/">long/integer</a>, <a href="https://docs.opensearch.org/latest/mappings/supported-field-types/boolean/">boolean</a>, <a href="https://docs.opensearch.org/latest/mappings/supported-field-types/nested/">nested</a>, <a href="https://docs.opensearch.org/latest/mappings/supported-field-types/object/">object</a>, <a href="https://docs.opensearch.org/latest/mappings/mapping-parameters/dynamic/">dynamic strict/false</a>, <a href="https://docs.opensearch.org/latest/mappings/mapping-parameters/index-parameter/">index:false</a>. Эталонные mappings: <code>tcs-v2/tc-opensearch/src/main/resources/opensearch/templates/</code>.</p>
 
   <h3>Shards, replicas и routing</h3>
   <p>Index физически делится на <strong>primary shards</strong>. <strong>Replica</strong> — копия primary shard для чтения и восстановления при отказе. Это внутреннее распределение одного index, а не создание новых временных индексов. В MVP настроено <code>number_of_shards: 1</code> и <code>number_of_replicas: 0</code>, поэтому распределения и резервирования фактически нет.</p>
   <p><strong>Routing</strong> выбирает shard документа. Span и attribute получают routing = trace ID, resource — resource hash, important children — trace ID. Тот же routing обязателен при GET, update и delete. Даже с одним shard проект сохраняет корректный адресный контракт; это не означает, что настроено горизонтальное масштабирование.</p>
-  <p class="docs">Официально: <a href="https://docs.opensearch.org/latest/api-reference/document-apis/bulk/#routing">routing в Bulk API</a>. Код: <code>tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/write/OpenSearchBulkExecutor.java:388</code>.</p>
+  <p class="docs">Официально: <a href="https://docs.opensearch.org/latest/getting-started/concepts/#cluster-architecture">shards и replicas</a>, <a href="https://docs.opensearch.org/latest/api-reference/document-apis/bulk/#routing">routing в Bulk API</a>, <a href="https://docs.opensearch.org/latest/install-and-configure/configuring-opensearch/index-settings/">number_of_shards/number_of_replicas</a>. Код: <code>tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/write/OpenSearchBulkExecutor.java:388</code>.</p>
 
   <h3>Query, filter и aggregation</h3>
   <ul>
@@ -208,7 +212,7 @@
     <li><code>wildcard</code> по <code>_index</code> отделяет ordinary family внутри смешанного PIT. Для permanent operation используется точный <code>term</code> по <code>_index</code>: это защита от чтения других mappings в общем PIT.</li>
     <li><strong>Aggregation</strong> вычисляет сведение документов. <code>terms</code> строит buckets по значениям; <code>filter</code> считает подмножество; <code>composite</code> отдаёт уникальные комбинации страницами через <code>after_key</code>.</li>
   </ul>
-  <p class="docs">Официально: <a href="https://docs.opensearch.org/latest/query-dsl/">Query DSL</a>, <a href="https://docs.opensearch.org/latest/aggregations/bucket/terms/">terms</a>, <a href="https://docs.opensearch.org/latest/aggregations/bucket/composite/">composite</a>.</p>
+  <p class="docs">Официально: <a href="https://docs.opensearch.org/latest/query-dsl/term/term/">term</a>, <a href="https://docs.opensearch.org/latest/query-dsl/term/terms/">terms</a>, <a href="https://docs.opensearch.org/latest/query-dsl/term/range/">range</a>, <a href="https://docs.opensearch.org/latest/query-dsl/term/prefix/">prefix</a>, <a href="https://docs.opensearch.org/latest/query-dsl/term/wildcard/">wildcard</a>, <a href="https://docs.opensearch.org/latest/query-dsl/compound/bool/">bool/filter/should/must_not</a>; aggregations: <a href="https://docs.opensearch.org/latest/aggregations/bucket/terms/">terms</a>, <a href="https://docs.opensearch.org/latest/aggregations/bucket/filter/">filter</a>, <a href="https://docs.opensearch.org/latest/aggregations/bucket/composite/">composite</a>.</p>
 </section>
 
 <section id="model" data-nav>
@@ -250,9 +254,9 @@
 <section id="consistency" data-nav>
   <div class="section-head"><span class="section-number">03</span><div><p class="eyebrow">Когда данные видны</p><h2>NRT, realtime, PIT и CAS</h2></div></div>
   <h3>Search — near real time, GET — realtime</h3>
-  <p>После успешной записи документ сразу доступен по <strong>realtime GET по ID</strong>, но search увидит его после <strong>refresh</strong>. Поэтому hot path Bulk не делает принудительный refresh: обычный <code>refresh_interval</code> равен 1 секунде, а для проверки 409 используется realtime GET. Настройки и служебные CAS-мутации применяют <code>refresh=wait_for</code>, потому что следующий search должен увидеть новое состояние сразу.</p>
+  <p>После успешной записи документ сразу доступен по <strong>realtime GET по ID</strong>, но search увидит его после <strong>refresh</strong>. Поэтому hot path Bulk не делает принудительный refresh: обычный <code>refresh_interval</code> равен 1 секунде, а для проверки 409 используется realtime GET. Настройки, work queue, leases, operations и checkpoints применяют <code>refresh=wait_for</code>, потому что следующий search должен увидеть новое состояние сразу. Обычные create/update important registry и CAS important resource не задают <code>refresh</code>; <code>wait_for</code> добавляется только при переводе registry в DELETING.</p>
   <p><code>translog.durability: request</code> заставляет index-запрос ждать записи и fsync translog на каждом доступном shard. Это durability записи, а не видимость в search и не замена snapshots. <code>wait_for_active_shards=1</code> требует один активный shard; при текущей топологии это единственный primary.</p>
-  <p class="docs">Официально: <a href="https://docs.opensearch.org/latest/api-reference/document-apis/get-documents/#real-time-behavior">realtime GET</a>, <a href="https://docs.opensearch.org/latest/api-reference/document-apis/bulk/#refresh">refresh</a>, <a href="https://docs.opensearch.org/latest/install-and-configure/configuring-opensearch/index-settings/">index settings</a>. Bulk-контракт: <code>tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/write/OpenSearchBulkExecutor.java:24</code>.</p>
+  <p class="docs">Официально: <a href="https://docs.opensearch.org/latest/api-reference/document-apis/get-documents/#real-time-behavior">realtime GET</a>, <a href="https://docs.opensearch.org/latest/getting-started/concepts/#translog">translog и видимость до refresh</a>, <a href="https://docs.opensearch.org/latest/getting-started/concepts/#refresh">refresh</a>, <a href="https://docs.opensearch.org/latest/api-reference/document-apis/bulk/#refresh">refresh=false/true/wait_for</a>, <a href="https://docs.opensearch.org/latest/install-and-configure/configuring-opensearch/index-settings/">translog.durability, refresh_interval, codec и shards</a>, <a href="https://docs.opensearch.org/latest/api-reference/document-apis/bulk/#wait-for-active-shards">wait_for_active_shards</a>. Bulk-контракт: <code>tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/write/OpenSearchBulkExecutor.java:24</code>.</p>
 
   <h3>PIT и search_after: страницы одного snapshot</h3>
   <p><strong>Point in Time (PIT)</strong> фиксирует поисковый контекст выбранных indices. Все запросы одного бизнес-ответа получают один PIT: пара attribute + summaries или attribute + span + operation не смешивает разные моменты времени. <code>search_after</code> продолжает выдачу после sort-значений последнего hit, а не сдвигает OFFSET по изменяющемуся набору.</p>
@@ -261,10 +265,11 @@
   <h3>Composite и точные вычисления</h3>
   <p>Для потока уникальных trace IDs используется <code>composite</code>: OpenSearch возвращает до <code>size</code> buckets и <code>after_key</code>. Следующая страница передаёт именно полученный <code>after_key</code> в <code>after</code>. При нескольких критериях создаются независимые DESC/ASC-потоки, а Java выполняет bounded k-way intersection: trace ID выдаётся только если он присутствует во всех потоках. Поэтому разные пары атрибутов могут находиться на разных спанах одного трейса.</p>
   <p><code>cardinality</code> не используется: для аналитики нужны точные, а не приблизительные счётчики. IDs и группы дедуплицируются в Java. Единственная <code>terms</code>-агрегация для error IDs получает <code>size</code>, равный числу IDs страницы, и ответ отклоняется при ненулевом <code>sum_other_doc_count</code>.</p>
-  <p class="docs">Официально: <a href="https://docs.opensearch.org/latest/api-reference/search-apis/point-in-time-api/">Point in Time API</a>, <a href="https://docs.opensearch.org/latest/search-plugins/searching-data/paginate/">PIT + search_after</a>, <a href="https://docs.opensearch.org/latest/aggregations/bucket/composite/#paginating-composite-results">composite after_key</a>. Код: <code>tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchReadSession.java:16</code>, <code>tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/TraceIdCursorStream.java:17</code>.</p>
+  <p class="docs">Официально: <a href="https://docs.opensearch.org/latest/api-reference/search-apis/point-in-time-api/">Point in Time API</a>, <a href="https://docs.opensearch.org/latest/search-plugins/searching-data/paginate/">PIT + search_after</a>, <a href="https://docs.opensearch.org/latest/aggregations/bucket/composite/#paginating-composite-results">composite after_key</a>, <a href="https://docs.opensearch.org/latest/aggregations/metric/cardinality/">почему cardinality приблизительна</a>, <a href="https://docs.opensearch.org/latest/aggregations/bucket/terms/">terms и sum_other_doc_count</a>. Код: <code>tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchReadSession.java:16</code>, <code>tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/TraceIdCursorStream.java:17</code>.</p>
 
   <h3>CAS вместо распределённой транзакции</h3>
-  <p><strong>Compare-and-swap (CAS)</strong> здесь означает: realtime GET возвращает <code>_seq_no</code> и <code>_primary_term</code>, а последующий PUT/DELETE принимает их как <code>if_seq_no</code> и <code>if_primary_term</code>. Если другой writer успел изменить документ, OpenSearch отвечает 409; адаптер перечитывает и повторяет ограниченное число раз. Это защищает один документ, но не откатывает уже записанные другие documents. Поэтому порядок операций, deterministic IDs, registry DELETING и fencing tokens важны не меньше самого CAS.</p>
+  <p><strong>Compare-and-swap (CAS)</strong> здесь означает: realtime GET возвращает <code>_seq_no</code> и <code>_primary_term</code>, а последующий PUT/DELETE принимает их как <code>if_seq_no</code> и <code>if_primary_term</code>. Если другой writer успел изменить документ, OpenSearch отвечает 409. Адаптеры с собственным retry, например registry, work queue, lease и projection, перечитывают документ и повторяют ограниченное число раз; settings update/delete возвращают <code>false</code> вызывающему коду. Это защищает один документ, но не откатывает уже записанные другие documents. Поэтому порядок операций, deterministic IDs, registry DELETING и fencing tokens важны не меньше самого CAS.</p>
+  <p class="docs">Официально: optimistic concurrency control в <a href="https://docs.opensearch.org/latest/api-reference/document-apis/index-document/#optimistic-concurrency-control">Index Document API</a>, <a href="https://docs.opensearch.org/latest/api-reference/document-apis/delete-document/#optimistic-concurrency-control">Delete Document API</a> и <a href="https://docs.opensearch.org/latest/api-reference/document-apis/bulk/#optimistic-concurrency-control">Bulk API</a>.</p>
 </section>
 
 <section id="provisioning" data-nav>
@@ -313,7 +318,7 @@
   <p><strong>Что делает:</strong> GET читает существующий template; PUT выполняется только при его отсутствии. Template применяется при создании подходящего concrete index. <strong>Почему:</strong> централизованный неизменяемый контракт вместо динамического угадывания типов. Существующий template не перезаписывается: сначала выполняется semantic compatibility check.</p>
   <p>Аналогично регистрируются все 12 templates из каталога resources. У permanent families <code>index_patterns</code> содержит точное имя без <code>*</code>; important span/attribute повторяют ordinary mapping, important resource добавляет <code>trace_id</code> и <code>last_seen_at</code>, registry — <code>rule_matches</code> и DELETING-поля.</p>
   <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/schema/OpenSearchSchemaProvisioner.java:160 · tcs-v2/tc-opensearch/src/main/resources/opensearch/templates/attribute-v1.json:1</code>
-  <span class="docs"><a href="https://docs.opensearch.org/latest/im-plugin/index-templates/">Официальная документация: index templates</a></span></article>
+  <span class="docs"><a href="https://docs.opensearch.org/latest/api-reference/index-apis/index-templates/">Официальная документация: index template APIs</a></span></article>
 
   <article class="query" id="q-index"><h3>4.3. Проверка и создание concrete index</h3>
 <pre><code>HEAD /tc-span-v1-20261209t120000z
@@ -354,8 +359,17 @@ POST /_aliases
 
   <article class="query" id="q-info"><h3>4.7. Health check</h3>
 <pre><code>GET /</code></pre>
-  <p><strong>Что делает:</strong> запрашивает информацию об узле и извлекает <code>version.number</code>. <strong>Почему:</strong> health indicator проверяет реальный transport и версию, а не просто наличие Java bean. Ошибка превращается в DOWN.</p>
+  <p><strong>Что делает:</strong> запрашивает корневой cluster information response и извлекает <code>version.number</code>. <strong>Почему:</strong> health indicator проверяет реальный transport и версию, а не просто наличие Java bean. Ошибка превращается в DOWN.</p>
   <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/OpenSearchClientConfiguration.java:121</code></article>
+  <details class="sources"><summary>Официальные источники для раздела 4</summary><ul>
+    <li>4.1 — <a href="https://docs.opensearch.org/latest/api-reference/cluster-api/cluster-settings/">Cluster Settings API</a>.</li>
+    <li>4.2 — <a href="https://docs.opensearch.org/latest/api-reference/index-apis/create-index-template/">Create or Update Index Template</a>, <a href="https://docs.opensearch.org/latest/api-reference/index-apis/get-index-template/">Get Index Template</a>.</li>
+    <li>4.3 — <a href="https://docs.opensearch.org/latest/api-reference/index-apis/exists/">Index Exists</a>, <a href="https://docs.opensearch.org/latest/api-reference/index-apis/create-index/">Create Index и wait_for_active_shards</a>.</li>
+    <li>4.4 — <a href="https://docs.opensearch.org/latest/api-reference/index-apis/get-mapping/">Get Index Mappings</a>, <a href="https://docs.opensearch.org/latest/api-reference/index-apis/get-settings/">Get Index Settings</a>.</li>
+    <li>4.5 — <a href="https://docs.opensearch.org/latest/api-reference/cat/cat-indices/">CAT Indices</a>, <a href="https://docs.opensearch.org/latest/api-reference/index-apis/get-alias/">Get Alias</a>, <a href="https://docs.opensearch.org/latest/api-reference/index-apis/alias/">атомарный Manage Aliases</a>.</li>
+    <li>4.6 — <a href="https://docs.opensearch.org/latest/api-reference/index-apis/delete-index/">Delete Index</a>.</li>
+    <li>4.7 — <a href="https://docs.opensearch.org/latest/api-reference/cluster-api/info/">Cluster Information API: GET / и version.number</a>.</li>
+  </ul></details>
 </section>
 
 <section id="writes" data-nav>
@@ -366,7 +380,7 @@ POST /_aliases
 { "schema_version": 1, "content_hash": "SHA256", "trace_id": "0123456789abcdef0123456789abcdef", "span_id": "0123456789abcdef", "resource_hash": "fedcba9876543210", "received_at": "2026-12-09T12:00:00Z", "start_time": "2026-12-09T11:59:59.123456789Z", "end_time": "2026-12-09T11:59:59.223456789Z", "duration_ns": 100000000, "status_code": 0, "service_name": "checkout", "name": "POST /orders" }
 { "create": { "_index": "tc-attribute-v1-20261209t120000z", "_id": "SHA256_NATURAL_KEY", "routing": "0123456789abcdef0123456789abcdef" } }
 { "schema_version": 1, "content_hash": "SHA256", "trace_id": "0123456789abcdef0123456789abcdef", "span_id": "0123456789abcdef", "resource_hash": "fedcba9876543210", "received_at": "2026-12-09T12:00:00Z", "start_time": "2026-12-09T11:59:59.123456789Z", "key": "partner.id", "value": "partner-42" }</code></pre>
-  <p><strong>Что делает:</strong> каждая пара строк содержит action <code>create</code> и JSON source. Bulk разбивается не более чем на 5 000 actions и 15 MiB. Сначала пишутся resources, затем spans, затем attributes; следующий sub-bulk отправляется только после проверки предыдущего.</p>
+  <p><strong>Что делает:</strong> каждая пара строк содержит action <code>create</code> и JSON source. Bulk разбивается не более чем на 5 000 actions и 15 MiB. Ordinary buckets обрабатываются в порядке <code>receivedAt</code>; внутри каждого bucket сначала полностью пишутся resources, затем spans, затем attributes. Important writer использует другой порядок для каждого трейса: spans → attributes → resources. Следующий sub-bulk отправляется только после проверки предыдущего.</p>
   <p><strong>Почему <code>create</code>, а не <code>index</code>:</strong> <code>create</code> отклоняет существующий ID статусом 409, тогда как <code>index</code> перезаписал бы документ. Это основа идемпотентного повтора. Для important children используется тот же executor, но permanent index и IDs без <code>receivedAt</code>; resource important дополнительно изолируется trace ID.</p>
   <p><strong>Важно:</strong> Bulk — не транзакция. Каждый item проверяется: допустимы 201 и доказанный duplicate 409; shard failures, неполный items и другие ошибки отклоняются. Transport и статусы 408/425/429/500/502/503/504 получают ограниченный exponential backoff с jitter. Принудительный <code>refresh</code> на hot path отсутствует.</p>
   <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/write/OpenSearchBulkExecutor.java:134 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/write/OpenSearchBulkExecutor.java:376 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/OpenSearchImportantTraceWriter.java:170</code>
@@ -402,6 +416,12 @@ PUT /tc-important-resource-v1/_doc/0123456789abcdef0123456789abcdef:fedcba987654
   <p><strong>Что делает:</strong> создаёт registry только при отсутствии или заменяет текущую версию по seq/term. Resource merge аналогично сохраняет максимальный <code>last_seen_at</code>. При переходе registry в DELETING cleanup добавляет <code>refresh=wait_for</code>; итоговый DELETE registry использует CAS и <code>refresh=true</code>.</p>
   <p><strong>Почему:</strong> concurrent late spans не должны потерять обновления, а прежний cleanup owner не должен удалить уже изменённый registry. 409 приводит к realtime reread и ограниченному retry.</p>
   <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/ImportantOpenSearchStore.java:33 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/ImportantOpenSearchStore.java:121 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/ImportantOpenSearchStore.java:143</code></article>
+  <details class="sources"><summary>Официальные источники для раздела 5</summary><ul>
+    <li>5.1 — <a href="https://docs.opensearch.org/latest/api-reference/document-apis/bulk/">Bulk API</a>: NDJSON, независимые actions, create/index, routing, refresh, OCC и wait_for_active_shards.</li>
+    <li>5.2 — <a href="https://docs.opensearch.org/latest/api-reference/document-apis/get-documents/">Get Document API</a>: realtime, routing и _source.</li>
+    <li>5.3 — <a href="https://docs.opensearch.org/latest/api-reference/document-apis/multi-get/">Multi-get Documents API</a>.</li>
+    <li>5.4 — <a href="https://docs.opensearch.org/latest/api-reference/document-apis/index-document/">Index Document API</a>: op_type=create, refresh и if_seq_no/if_primary_term; <a href="https://docs.opensearch.org/latest/api-reference/document-apis/delete-document/">Delete Document API</a>.</li>
+  </ul></details>
 </section>
 
 <section id="ordinary" data-nav>
@@ -433,9 +453,9 @@ PUT /tc-important-resource-v1/_doc/0123456789abcdef0123456789abcdef:fedcba987654
   "sort": [
     { "start_time": "asc" }, { "span_id": "asc" }, { "received_at": "asc" }
   ],
-  "search_after": ["2026-12-09T11:59:59.123456789Z", "0123456789abcdef", "2026-12-09T12:00:00Z"]
+  "search_after": [1796817599123456789, "0123456789abcdef", 1796817600000000000]
 }</code></pre>
-  <p><strong>Что делает:</strong> возвращает до limit спанов трейса в хронологическом порядке. <code>search_after</code> показан только для следующей страницы; на первой его нет. <strong>Почему:</strong> три sort-ключа образуют детерминированный cursor даже при одинаковом времени и повторном natural ID в другом bucket. Важный reader использует тот же запрос на permanent index после realtime live-registry проверки.</p>
+  <p><strong>Что делает:</strong> возвращает до limit спанов трейса в хронологическом порядке. <code>search_after</code> показан только для следующей страницы; на первой его нет. Числа — nanoseconds since epoch из фактического массива <code>sort</code> последнего hit для полей <code>date_nanos</code>, как описано в <a href="https://docs.opensearch.org/latest/mappings/supported-field-types/date-nanos/">официальной документации date_nanos</a>. <strong>Почему:</strong> три sort-ключа образуют детерминированный cursor даже при одинаковом времени и повторном natural ID в другом bucket. Important reader использует на permanent index такую же search_after-механику с <code>term trace_id</code> и теми же тремя sort keys, но без дополнительного <code>received_at</code> range; перед этим он выполняет realtime live-registry проверку.</p>
   <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchTraceReader.java:76 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/OpenSearchImportantTraceReader.java:48</code></article>
 
   <article class="query" id="q-resources"><h3>6.3. Resources: realtime GET и поисковый fallback</h3>
@@ -615,6 +635,12 @@ PUT /tc-important-resource-v1/_doc/0123456789abcdef0123456789abcdef:fedcba987654
     <div class="flow-toolbar"><button class="flow-toggle" type="button" aria-pressed="false">Пауза</button><span class="flow-status" aria-live="polite">Ожидает появления на экране</span></div>
     <figcaption class="flow-description"><strong>Статичное чтение:</strong> каждый критерий — независимый точный поток; пересечение и сводки не видят разные моменты данных. PIT удаляется после ответа. Код: <code>tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchAttributeSearchRepository.java:11</code>.</figcaption>
   </figure>
+  <details class="sources"><summary>Официальные источники для раздела 6</summary><ul>
+    <li>6.1 и общий search contract — <a href="https://docs.opensearch.org/latest/api-reference/search-apis/point-in-time-api/">PIT API</a>, <a href="https://docs.opensearch.org/latest/api-reference/search-apis/search/">Search API</a>: pit, timeout, allow_partial_search_results, track_total_hits, _source и seq_no_primary_term.</li>
+    <li>6.2–6.5 — <a href="https://docs.opensearch.org/latest/search-plugins/searching-data/paginate/">PIT + search_after</a>, <a href="https://docs.opensearch.org/latest/query-dsl/term/term/">term</a>, <a href="https://docs.opensearch.org/latest/query-dsl/term/terms/">terms</a>, <a href="https://docs.opensearch.org/latest/query-dsl/term/range/">range</a>, <a href="https://docs.opensearch.org/latest/api-reference/search-apis/search/#source-filtering">source filtering</a>.</li>
+    <li>6.6–6.8 — <a href="https://docs.opensearch.org/latest/aggregations/bucket/composite/">composite и after_key</a>, <a href="https://docs.opensearch.org/latest/query-dsl/term/prefix/">prefix</a>, <a href="https://docs.opensearch.org/latest/query-dsl/compound/bool/">bool should/filter/minimum_should_match</a>, <a href="https://docs.opensearch.org/latest/query-dsl/term/wildcard/">wildcard</a>.</li>
+    <li>6.9 — <a href="https://docs.opensearch.org/latest/api-reference/search-apis/search/">Search API: sort, search_after и unmapped_type</a>. Специфические для TCS решения о merge с текущим batch подтверждаются ссылкой на исходник выше, а не общей документацией OpenSearch.</li>
+  </ul></details>
 </section>
 
 <section id="important" data-nav>
@@ -765,6 +791,12 @@ POST /tc-important-span-v1/_search
   <p><strong>Что делает:</strong> удаляет attributes, затем spans, затем resources одного трейса; registry удаляется последним. <strong>Почему:</strong> <code>conflicts=abort</code> не позволяет принять частичное удаление при concurrent mutation; <code>wait_for_completion=true</code> не создаёт неограниченные background tasks. Timeout, version conflicts и failures отклоняются. DELETING и token позволяют безопасно повторить операцию.</p>
   <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/OpenSearchImportantTraceMaintenanceRepository.java:119 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/ImportantOpenSearchStore.java:143</code>
   <span class="docs"><a href="https://docs.opensearch.org/latest/api-reference/document-apis/delete-by-query/">Официальная документация: Delete by Query API</a></span></article>
+  <details class="sources"><summary>Официальные источники для раздела 7</summary><ul>
+    <li>7.1 — <a href="https://docs.opensearch.org/latest/query-dsl/joining/nested/">Nested query</a>, <a href="https://docs.opensearch.org/latest/query-dsl/compound/bool/">bool filter/must_not</a>, <a href="https://docs.opensearch.org/latest/aggregations/bucket/composite/">composite</a>.</li>
+    <li>7.2–7.5 — <a href="https://docs.opensearch.org/latest/api-reference/search-apis/search/">Search API</a>: range, sort/search_after, exact track_total_hits и seq_no_primary_term; <a href="https://docs.opensearch.org/latest/aggregations/bucket/composite/">composite pagination</a>.</li>
+    <li>7.6 — <a href="https://docs.opensearch.org/latest/query-dsl/match-all/">match_all</a>, <a href="https://docs.opensearch.org/latest/api-reference/search-apis/search/#track-total-hits">точный hits.total</a>.</li>
+    <li>7.7 — <a href="https://docs.opensearch.org/latest/api-reference/document-apis/delete-by-query/">Delete by Query</a>: conflicts=abort, refresh, wait_for_completion и частичные side effects; <a href="https://docs.opensearch.org/latest/api-reference/document-apis/delete-document/">CAS Delete Document</a>.</li>
+  </ul></details>
 </section>
 
 <section id="operations" data-nav>
@@ -824,6 +856,7 @@ PUT /tc-operation-work-v1/_doc/0123456789abcdef0123456789abcdef?refresh=wait_for
   ] } }
 }</code></pre>
   <p><strong>Что делает:</strong> удаляет только закрытые и достаточно старые queue documents. <strong>Почему:</strong> <code>exists processed_version</code> не даёт принять просто <code>pending=false</code> за доказанное завершение; conflicts и failures не скрываются.</p>
+  <p class="docs"><strong>Особенность именно этого адаптера:</strong> код передаёт <code>conflicts: abort</code> в теле, как показано выше. <a href="https://docs.opensearch.org/latest/api-reference/document-apis/delete-by-query/">Официальная документация Delete by Query</a> описывает <code>conflicts</code> как query-параметр; пример 7.7 использует именно такой документированный вариант. Не стоит без отдельной проверки переносить форму из тела в другие адаптеры: документированный общий способ — query-параметр.</p>
   <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/operation/OpenSearchOperationWorkRequestRepository.java:142</code></article>
 
   <article class="query" id="q-requeue"><h3>8.5. Requeue ordinary и live important</h3>
@@ -917,6 +950,12 @@ PUT /tc-operation-checkpoint-v1/_doc/checkout?refresh=wait_for&amp;wait_for_acti
 }</code></pre>
   <p><strong>Что делает:</strong> возвращает один самый свежий attribute среди ключей definition. <strong>Почему:</strong> это диагностическая временная отметка retained ordinary aliases, полученная простым reverse sort без JDBC и без полного scan.</p>
   <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/operation/OpenSearchOperationProjectionRepository.java:324</code></article>
+  <details class="sources"><summary>Официальные источники для раздела 8</summary><ul>
+    <li>8.1, 8.3, 8.6, 8.8, 8.9 — <a href="https://docs.opensearch.org/latest/api-reference/document-apis/get-documents/">realtime Get Document</a>, <a href="https://docs.opensearch.org/latest/api-reference/document-apis/index-document/">_create/op_type, refresh и CAS Index Document</a>, <a href="https://docs.opensearch.org/latest/api-reference/document-apis/delete-document/">CAS Delete Document</a>.</li>
+    <li>8.2, 8.3, 8.5, 8.7, 8.10 — <a href="https://docs.opensearch.org/latest/api-reference/search-apis/search/">Search API</a>, <a href="https://docs.opensearch.org/latest/search-plugins/searching-data/paginate/">search_after</a>, <a href="https://docs.opensearch.org/latest/aggregations/bucket/composite/">composite</a>, <a href="https://docs.opensearch.org/latest/query-dsl/term/wildcard/">wildcard</a>.</li>
+    <li>8.4 — <a href="https://docs.opensearch.org/latest/query-dsl/term/exists/">Exists query</a>, <a href="https://docs.opensearch.org/latest/api-reference/document-apis/delete-by-query/">Delete by Query</a>.</li>
+    <li>Версии work/lease, fencing, tombstones и merge — проектная логика поверх document CAS, а не встроенные транзакции OpenSearch; первичным подтверждением являются приведённые исходники.</li>
+  </ul></details>
 </section>
 
 <section id="analytics" data-nav>
@@ -986,23 +1025,34 @@ PUT /tc-operation-checkpoint-v1/_doc/checkout?refresh=wait_for&amp;wait_for_acti
   <p><strong>Что делает:</strong> читает group values для текущих trace IDs. Trace groups дедуплицируют <code>(traceId,value)</code>. Operation groups сначала получают live winners общим operation scan, собирают все member IDs и дедуплицируют <code>(operationId,value)</code>, поэтому несколько members не увеличивают счёт операции.</p>
   <p><strong>Почему:</strong> search_after читает все значения страницами; сортировка результата <code>(count DESC,value ASC)</code> и предел 21 bucket выполняются в Java. Для operation analytics без criteria дополнительно применяется <code>started_at [from,to)</code>; с criteria winner включается, если хотя бы один member входит в точное trace-ID intersection. Опциональный <code>definition_name</code> добавляется к operation scan.</p>
   <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchAnalyticsRepository.java:97 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchAnalyticsRepository.java:144 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchAnalyticsRepository.java:180 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchAnalyticsRepository.java:312</code></article>
+  <details class="sources"><summary>Официальные источники для раздела 9</summary><ul>
+    <li>9.1 — <a href="https://docs.opensearch.org/latest/aggregations/bucket/composite/">Composite aggregation</a>: полная pagination уникальных buckets через after_key.</li>
+    <li>9.2 — <a href="https://docs.opensearch.org/latest/aggregations/bucket/terms/">Terms aggregation</a>: size и sum_other_doc_count; <a href="https://docs.opensearch.org/latest/aggregations/bucket/filter/">Filter aggregation</a>.</li>
+    <li>9.3 — <a href="https://docs.opensearch.org/latest/api-reference/search-apis/search/">Search API: source filtering, sort и search_after</a>.</li>
+    <li>Причина отказа от оценочного счётчика — <a href="https://docs.opensearch.org/latest/aggregations/metric/cardinality/">официально cardinality count is approximate</a>. Дедупликация и предел 21 — логика TCS в исходниках, а не серверная агрегация.</li>
+  </ul></details>
 </section>
 
 <section id="responses" data-nav>
   <div class="section-head"><span class="section-number">10</span><div><p class="eyebrow">Не только HTTP 200</p><h2>Что проект проверяет в ответах</h2></div></div>
-  <p>Успешный HTTP status не всегда означает полный результат. Адаптеры рассматривают ответ как контракт и отклоняют неполные данные, чтобы UI не показывал правдоподобную, но неполную картину.</p>
-  <div class="table-wrap"><table class="contract"><thead><tr><th>Операция</th><th>Обязательная проверка</th><th>Зачем</th></tr></thead><tbody>
+  <p>Успешный HTTP status не всегда означает полный результат. Ниже перечислены проверки <strong>конкретных адаптеров</strong>, а не универсальный контракт всех repositories: состав проверок зависит от сценария.</p>
+  <div class="table-wrap"><table class="contract"><thead><tr><th>Операция / адаптер</th><th>Фактическая проверка</th><th>Зачем</th></tr></thead><tbody>
     <tr><td>PIT create</td><td><code>allow_partial_pit_creation=false</code>; нет failed/incomplete shards.</td><td>Нельзя строить «согласованный» ответ на части snapshot.</td></tr>
     <tr><td>PIT search</td><td><code>timed_out=false</code>, все shards successful, <code>total.relation=eq</code>, <code>allow_partial_search_results=false</code>.</td><td>Timeout или partial results не превращаются в пустой/короткий ответ.</td></tr>
     <tr><td>Composite</td><td>Следующая страница использует возвращённый <code>after_key</code>; особая проверка <code>terminated_early</code>.</td><td>Полный поток уникальных IDs/values без приблизительного остатка.</td></tr>
     <tr><td>Terms errors</td><td><code>sum_other_doc_count=0</code>.</td><td>Исключает скрытое отбрасывание trace buckets.</td></tr>
     <tr><td>Bulk</td><td>Число items совпадает с actions; каждый item 201 или доказанный 409; shards complete.</td><td>Bulk не транзакционен и может быть частично принят.</td></tr>
-    <tr><td>Realtime/CAS</td><td>409 вызывает reread/retry; missing index отличается от missing document.</td><td>Не выдаёт конфликт версии за успех и не скрывает storage failure.</td></tr>
-    <tr><td>Delete by query</td><td><code>timed_out=false</code>, <code>version_conflicts=0</code>, пустые <code>failures</code>.</td><td>Уже удалённые documents не откатываются; неполное удаление повторяется.</td></tr>
+    <tr><td>Realtime/CAS</td><td>Registry/work/lease/projection выполняют bounded reread/retry; settings возвращают <code>false</code>. Settings и operation generic clients отличают missing index от missing document; important registry трактует любой 404 как отсутствие.</td><td>Конфликт версии обрабатывается по контракту конкретного repository, без единого для всех retry-правила.</td></tr>
+    <tr><td>Delete by query</td><td>Important cleanup требует <code>timed_out=false</code>, <code>version_conflicts=0</code> и пустые <code>failures</code>; completed-work cleanup проверяет только два последних условия.</td><td>Уже удалённые documents не откатываются; обработка неполного результата зависит от cleanup-адаптера.</td></tr>
     <tr><td>PIT delete</td><td>Ответ содержит ровно один matching PIT с <code>successful=true</code>; permit освобождается всегда.</td><td>Серверные contexts не накапливаются до keep_alive.</td></tr>
   </tbody></table></div>
   <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchReadSession.java:78 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/write/OpenSearchBulkExecutor.java:165 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/OpenSearchImportantTraceMaintenanceRepository.java:133</code>
   <div class="warning"><p><strong>Практический вывод для Dev Tools:</strong> при ручной диагностике не ограничивайтесь <code>hits.hits</code>. Смотрите <code>_shards</code>, <code>timed_out</code>, <code>hits.total.relation</code>, aggregation <code>after_key/sum_other_doc_count</code>, а для Bulk и delete — результат каждой операции.</p></div>
+  <details class="sources"><summary>Официальные источники для раздела 10</summary><ul>
+    <li><a href="https://docs.opensearch.org/latest/api-reference/search-apis/search/#response-body-fields">Search response: timed_out, _shards и hits.total</a>, <a href="https://docs.opensearch.org/latest/api-reference/search-apis/search/#track-total-hits">track_total_hits=true и relation=eq</a>.</li>
+    <li><a href="https://docs.opensearch.org/latest/aggregations/bucket/composite/#paginating-composite-results">Composite after_key</a>, <a href="https://docs.opensearch.org/latest/aggregations/bucket/terms/">sum_other_doc_count</a>.</li>
+    <li><a href="https://docs.opensearch.org/latest/api-reference/document-apis/bulk/#example-response">Bulk items/errors</a>, <a href="https://docs.opensearch.org/latest/api-reference/document-apis/delete-by-query/#example-response">Delete by Query response</a>, <a href="https://docs.opensearch.org/latest/api-reference/search-apis/point-in-time-api/#delete-pits">Delete PIT response</a>.</li>
+  </ul></details>
 </section>
 
 <section id="catalog" data-nav>
@@ -1053,7 +1103,7 @@ PUT /tc-operation-checkpoint-v1/_doc/checkout?refresh=wait_for&amp;wait_for_acti
 </section>
 </main>
 <footer>
-  <p><strong>TCS v2 · отдельная база знаний OpenSearch.</strong> Обновлено 2026-12-09 по исходному коду snapshot <code>667dbdc</code>.</p>
+  <p><strong>TCS v2 · отдельная база знаний OpenSearch.</strong> Обновлено 2026-12-09 по исходному коду snapshot <code>d240bb6</code>; официальные ссылки OpenSearch проверены в тот же день.</p>
   <p><a href="index.html">Общая база знаний TCS v2</a> · Эта страница автономна: CSS и JavaScript встроены, внешние ресурсы не загружаются.</p>
 </footer>
 <script>
