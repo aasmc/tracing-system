@@ -233,6 +233,21 @@
     <tr><td>operation-checkpoint</td><td><code>tc-operation-checkpoint-v1</code></td><td>Диагностический checkpoint, generation и fencing.</td></tr>
     <tr><td>lease</td><td><code>tc-lease-v1</code></td><td>Владелец maintenance/projector и монотонный fencing token.</td></tr>
   </tbody></table></div>
+  <h3 id="alias-basics">Alias простыми словами</h3>
+  <p><strong>Index alias</strong> — это виртуальное имя, которое указывает на один или несколько concrete indices. Оно не содержит собственных документов и не является копией index. При search OpenSearch разрешает alias в находящиеся за ним indices. Удаление alias само по себе не удаляет документы или indices. См. <a href="https://docs.opensearch.org/latest/im-plugin/index-alias/">официальное описание index aliases</a>.</p>
+  <p><strong>Зачем он нужен TCS:</strong> имена ordinary buckets постоянно меняются, а Query API должен оставаться стабильным. Вместо перечисления всех актуальных buckets в каждом запросе читатели обращаются к <code>tc-span-read-v1</code>, <code>tc-attribute-read-v1</code> и <code>tc-resource-read-v1</code>.</p>
+  <div class="table-wrap"><table class="contract"><thead><tr><th>Событие</th><th>Concrete buckets</th><th>Что видит читатель через <code>tc-span-read-v1</code></th></tr></thead><tbody>
+    <tr><td>Начальное состояние</td><td><code>…120000z</code>, <code>…121000z</code></td><td>Данные обоих buckets под одним именем.</td></tr>
+    <tr><td>Создан следующий bucket <code>…122000z</code></td><td>Maintenance добавляет его в alias через <code>add</code>.</td><td>Три buckets; текст запроса не изменился.</td></tr>
+    <tr><td>Прежний bucket <code>…120000z</code> истёк</td><td>Maintenance убирает его из alias через <code>remove</code>; удаление bucket — отдельная операция.</td><td>Оставшиеся retained buckets; приложение снова не меняется.</td></tr>
+  </tbody></table></div>
+  <div class="grid three">
+    <article class="card"><span class="kicker">Не автоматический список</span><h3>Новый bucket нужно добавить</h3><p>Даже wildcard разрешается при создании alias: indices, созданные позже, автоматически не включаются. Поэтому provisioner и maintenance сами вычисляют diff и отправляют <code>add/remove</code>.</p></article>
+    <article class="card"><span class="kicker">Атомарное обновление</span><h3>Нет промежуточного diff</h3><p>Все изменения одного alias отправляются одним <code>POST /_aliases</code>. Читатель видит прежний или новый набор, а не частично применённую последовательность действий.</p></article>
+    <article class="card"><span class="kicker">Read ≠ write</span><h3>Почему нет write index</h3><p>Запись через alias с несколькими indices требует <code>is_write_index</code>. TCS не пишет через read alias: Bulk адресуется в concrete bucket, поэтому назначать write index не требуется.</p></article>
+  </div>
+  <p><strong>Связь alias и PIT:</strong> при создании PIT по alias OpenSearch разрешает его в concrete indices и сохраняет их в PIT ID. Последующее добавление bucket в alias не меняет targets уже созданного PIT — иначе страницы перестали бы быть согласованными. Новый PIT увидит новый состав alias. Подтверждение: <a href="https://docs.opensearch.org/latest/api-reference/search-apis/point-in-time-api/">PIT IDs contain the underlying resolved indexes</a>.</p>
+  <p>Permanent important indices не имеют временных buckets, поэтому TCS обращается к ним напрямую без read alias. Код синхронизации: <code>tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/schema/OpenSearchSchemaProvisioner.java:314</code> и <code>tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/schema/OpenSearchIndexRepository.java:106</code>.</p>
   <div class="note"><p><strong>Временные buckets — не shards и не партиции PostgreSQL.</strong> Они нужны, чтобы ordinary retention удалял истёкшие данные целым index, а read alias объединял retained buckets. Внутри каждого bucket независимо задан один shard. Правила имён: <code>tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/schema/IndexNames.java:16</code>.</p></div>
 
   <figure class="flow" data-flow data-duration="8200" aria-labelledby="write-flow-title">
@@ -1252,7 +1267,7 @@ PUT /tc-operation-checkpoint-v1/_doc/checkout?refresh=wait_for&amp;wait_for_acti
 </section>
 </main>
 <footer>
-  <p><strong>TCS v2 · отдельная база знаний OpenSearch.</strong> Обновлено 2026-12-09 по исходному коду snapshot <code>b673e73</code>; официальные ссылки OpenSearch проверены в тот же день.</p>
+  <p><strong>TCS v2 · отдельная база знаний OpenSearch.</strong> Обновлено 2026-12-09 по исходному коду snapshot <code>5d8e5a9</code>; официальные ссылки OpenSearch проверены в тот же день.</p>
   <p><a href="index.html">Общая база знаний TCS v2</a> · Эта страница автономна: CSS и JavaScript встроены, внешние ресурсы не загружаются.</p>
 </footer>
 <script>
