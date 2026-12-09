@@ -229,7 +229,7 @@
     <tr><td>important registry</td><td><code>tc-important-registry-v1</code></td><td>Один документ на trace: LIVE/DELETING, expiry, errors и snapshots правил.</td></tr>
     <tr><td>settings</td><td><code>tc-settings-v1</code></td><td>Правила important и analytics widgets; ID = <code>kind:UUID</code>.</td></tr>
     <tr><td>operation</td><td><code>tc-operation-v1</code></td><td>Live winners и tombstones бизнес-операций, nested members/correlations.</td></tr>
-    <tr><td>operation-work</td><td><code>tc-operation-work-v1</code></td><td>Версионированная очередь trace IDs для projector.</td></tr>
+    <tr><td>operation-work</td><td><code>tc-operation-work-v1</code></td><td><a href="#projector-basics">Версионированная очередь trace IDs для projector</a>: один документ на трейс с request/processed versions.</td></tr>
     <tr><td>operation-checkpoint</td><td><code>tc-operation-checkpoint-v1</code></td><td>Диагностический checkpoint, generation и fencing.</td></tr>
     <tr><td>lease</td><td><code>tc-lease-v1</code></td><td>Владелец maintenance/projector и монотонный fencing token.</td></tr>
   </tbody></table></div>
@@ -865,6 +865,37 @@ DELETE /tc-settings-v1/_doc/important_rule:7a0f53a4-2ed4-4f8b-b82d-c9c8c82c2b11?
   <p><strong>Что делает:</strong> читает все documents одного kind в одном PIT; для widgets filter = <code>analytics_widget</code>, sort = <code>position,id</code>. <code>search_after</code> присутствует только на следующей странице. <strong>Почему:</strong> ingest загружает новый полный snapshot правил на каждый batch без revision shortcut; уникальный ID последним sort key исключает пропуски и повторы.</p>
   <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/settings/OpenSearchSettingsStore.java:110 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/settings/OpenSearchImportantRuleRepository.java:60 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/settings/OpenSearchAnalyticsWidgetRepository.java:30</code></article>
 
+  <h3 id="projector-basics">Projector и versioned work queue простыми словами</h3>
+  <p><strong>Projector</strong> — это не функция OpenSearch и не отдельный сервис, а фоновый компонент <code>OperationProjector</code> внутри <code>tc-query-api</code>. Его задача — превратить отдельные трейсы в сохранённые <strong>бизнес-операции</strong>, чтобы UI мог прочитать уже готовую операцию и не обходить граф связей при каждом запросе.</p>
+  <p>Например, определение <code>idp.login</code> задаёт correlation keys. Если один трейс начал вход пользователя, а другой содержит то же значение <code>session.id</code>, <code>OperationLinker</code> связывает их в одну операцию. При наличии новых значений поиск продолжается раундами: значения → другие трейсы → новые значения. Ограничения rounds/traces не дают обходу стать неограниченным. Код: <code>tcs-v2/tc-domain/src/main/java/ru/aasmc/tracing/collector/domain/operation/OperationLinker.java:14</code>.</p>
+  <p><strong>Versioned work queue</strong> — это список trace IDs, для которых такую проекцию нужно построить или обновить. Физически это documents в <code>tc-operation-work-v1</code>, <strong>не Kafka topic и не FIFO-очередь сообщений</strong>: один document на trace ID, выборка идёт по <code>pending=true</code> и <code>trace_id ASC</code>, а не по времени поступления.</p>
+  <ol>
+    <li><strong>Producer:</strong> после ordinary Bulk ingest публикует trace IDs через <code>request()</code>. Important copy делает то же самое; reset сменившейся definition повторно ставит ordinary и live important IDs.</li>
+    <li><strong>Scheduler:</strong> <code>OperationProjectionScheduler</code> раз в секунду вызывает <code>runOnce()</code>. Projector захватывает lease и читает ограниченную pending-страницу.</li>
+    <li><strong>Linking:</strong> каждый trace ID обрабатывается <strong>всеми business operation definitions</strong>. Projector получает members и correlations, объединяет пересекающиеся операции в минимальный UUID winner, а остальные превращает в tombstones.</li>
+    <li><strong>Projection:</strong> результат сохраняется в <code>tc-operation-v1</code>; UI читает его без повторного графового обхода. Checkpoints, important flags и cleanup обновляются после обработки.</li>
+    <li><strong>Completion:</strong> <code>markProcessed()</code> пытается закрыть именно захваченную версию работы, а не любое текущее состояние trace ID.</li>
+  </ol>
+  <p>Основной код: <code>tcs-v2/tc-query-api/src/main/java/ru/aasmc/tracing/collector/query/OperationProjector.java:63</code>, scheduler: <code>tcs-v2/tc-query-api/src/main/java/ru/aasmc/tracing/collector/query/OperationProjectionScheduler.java:18</code>, чтение готовой проекции: <code>tcs-v2/tc-query-api/src/main/java/ru/aasmc/tracing/collector/query/BusinessOperationServiceImpl.java:32</code>.</p>
+  <div class="table-wrap"><table class="contract"><thead><tr><th>Поле work document</th><th>Простое объяснение</th></tr></thead><tbody>
+    <tr><td><code>trace_id</code></td><td>Один work document на трейс; одновременно natural ID документа.</td></tr>
+    <tr><td><code>request_version</code></td><td>Номер последнего запроса на обработку. Каждый новый <code>request()</code> увеличивает его CAS и возвращает <code>pending=true</code>.</td></tr>
+    <tr><td><code>processed_version</code></td><td>Номер версии, которую projector уже полностью обработал. Изначально отсутствует.</td></tr>
+    <tr><td><code>pending</code></td><td>Нужна ли работа сейчас: <code>true</code> — выбирать projector, <code>false</code> — захваченная версия закрыта.</td></tr>
+    <tr><td><code>last_requested_at</code></td><td>Время последнего request; используется для checkpoint/cleanup и диагностики, а не как high-water filter для pending.</td></tr>
+    <tr><td><code>fencing_token</code></td><td>Эпоха владельца lease, защищающая запись от прежнего scheduler после takeover.</td></tr>
+  </tbody></table></div>
+  <p><strong>Зачем нужны версии:</strong> пока projector обрабатывает трейс, в ingest могут прийти новые спаны того же трейса. Без версии projector мог бы ошибочно отметить и их как обработанные. Версионирование оставляет новую работу pending:</p>
+  <div class="table-wrap"><table class="contract"><thead><tr><th>Шаг</th><th>Состояние / действие</th><th>Результат</th></tr></thead><tbody>
+    <tr><td>1. После request</td><td><code>request_version=3</code>, <code>processed_version=2</code>, <code>pending=true</code>.</td><td>Есть работа версии 3.</td></tr>
+    <tr><td>2. Projector выбрал работу</td><td>Захвачен tuple <code>(traceId, requestVersion=3)</code>.</td><td>Начата обработка версии 3.</td></tr>
+    <tr><td>3. Во время обработки пришли новые спаны</td><td><code>request()</code> записал <code>request_version=4</code>, <code>pending=true</code>.</td><td>Версия 4 ждёт отдельной обработки.</td></tr>
+    <tr><td>4. Projector вызвал <code>markProcessed(v3)</code></td><td>Realtime GET видит текущую <code>request_version=4</code>, поэтому ничего не закрывает.</td><td><code>pending=true</code> сохраняется; новые данные не теряются.</td></tr>
+    <tr><td>Если новых спанов не было</td><td>Текущая версия осталась 3.</td><td><code>processed_version=3</code>, <code>pending=false</code>; повторный <code>markProcessed(v3)</code> идемпотентен.</td></tr>
+  </tbody></table></div>
+  <p><strong>Lease и fencing нужны для другой гонки:</strong> прежний scheduler мог остановиться, потерять lease и позже продолжить работу. Realtime-проверка owner/token и CAS не позволяют ему закрыть работу нового владельца или перезаписать более новое состояние. Это защита от устаревшего <strong>writer</strong>, а request_version — от устаревшего <strong>снимка работы</strong>.</p>
+  <div class="note"><p><strong>Checkpoint не заменяет очередь.</strong> Checkpoint хранит диагностическую позицию и generation definition, но pending selection не ограничивается его high-water полями. Именно versioned work document отвечает на вопрос «что ещё нужно обработать». Код: <code>tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/operation/OpenSearchOperationWorkRequestRepository.java:34</code>.</p></div>
+
   <article class="query" id="q-work"><h3>8.3. Versioned work queue: pending и request/markProcessed</h3>
 <pre><code>POST /_search
 {
@@ -1267,7 +1298,7 @@ PUT /tc-operation-checkpoint-v1/_doc/checkout?refresh=wait_for&amp;wait_for_acti
 </section>
 </main>
 <footer>
-  <p><strong>TCS v2 · отдельная база знаний OpenSearch.</strong> Обновлено 2026-12-09 по исходному коду snapshot <code>5d8e5a9</code>; официальные ссылки OpenSearch проверены в тот же день.</p>
+  <p><strong>TCS v2 · отдельная база знаний OpenSearch.</strong> Обновлено 2026-12-09 по исходному коду snapshot <code>5942dd0</code>; официальные ссылки OpenSearch проверены в тот же день.</p>
   <p><a href="index.html">Общая база знаний TCS v2</a> · Эта страница автономна: CSS и JavaScript встроены, внешние ресурсы не загружаются.</p>
 </footer>
 <script>
