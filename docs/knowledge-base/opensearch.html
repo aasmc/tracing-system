@@ -1,0 +1,1190 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>TCS v2 — OpenSearch: концепции и все запросы</title>
+<style>
+  :root {
+    --paper:#f4f1e9; --surface:#fffdf8; --ink:#172b35; --muted:#5c6b70;
+    --line:#d8ddd7; --navy:#173d4b; --teal:#087f78; --teal-soft:#e0f1ec;
+    --orange:#c6542d; --orange-soft:#f8e8dc; --gold:#8b6418; --gold-soft:#f7edce;
+    --code:#eaf0ed; --sidebar:296px; --radius:17px;
+  }
+  * { box-sizing:border-box; }
+  html { scroll-behavior:smooth; scroll-padding-top:20px; }
+  body { margin:0; color:var(--ink); background:var(--paper); font:16px/1.67 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif; }
+  a { color:var(--teal); text-underline-offset:3px; }
+  a:focus-visible,button:focus-visible,summary:focus-visible { outline:3px solid var(--orange); outline-offset:4px; border-radius:4px; }
+  .skip-link { position:fixed; left:12px; top:-80px; z-index:100; padding:10px 16px; color:#fff; background:var(--navy); }
+  .skip-link:focus { top:0; }
+  #toc { position:fixed; inset:0 auto 0 0; width:var(--sidebar); overflow-y:auto; padding:29px 22px; color:#eef5f1; background:var(--navy); }
+  #toc .brand { margin:5px 0 0; color:#fff; font:700 28px/1.1 Georgia,serif; }
+  #toc .sub { margin:9px 0 20px; color:#b9d0cf; font-size:13px; line-height:1.5; }
+  #toc .links { display:grid; gap:2px; }
+  #toc a { display:block; padding:7px 10px; color:#e8f1ee; text-decoration:none; font-size:13px; line-height:1.4; border-left:2px solid transparent; border-radius:0 8px 8px 0; }
+  #toc a:hover { background:#25515e; }
+  #toc a[aria-current="true"] { color:#fff; background:#285864; border-left-color:#ef9167; font-weight:650; }
+  #toc .home-link { margin-bottom:13px; color:#a9d8ce; }
+  .toc-note { margin-top:22px; padding-top:16px; border-top:1px solid #3a5e68; color:#b9d0cf; font-size:12px; }
+  main { margin-left:var(--sidebar); padding:46px 48px 76px; max-width:1320px; }
+  .hero { margin-bottom:54px; padding:40px 42px 36px; color:#f8fbf7; background:var(--navy); border-radius:23px; }
+  .eyebrow { margin:0; color:var(--orange); font-size:11.5px; font-weight:750; letter-spacing:.13em; text-transform:uppercase; }
+  .hero .eyebrow { color:#efab88; }
+  h1 { max-width:850px; margin:12px 0 16px; font:700 clamp(36px,5vw,58px)/1.04 Georgia,serif; letter-spacing:-.04em; }
+  .hero .deck { max-width:790px; color:#d5e3df; font-size:18px; }
+  .hero-meta { display:flex; flex-wrap:wrap; gap:8px; margin-top:23px; }
+  .hero-meta span { padding:5px 10px; color:#e9f3ef; background:#26515d; border:1px solid #426a72; border-radius:999px; font-size:12px; }
+  section { margin:0 0 68px; scroll-margin-top:20px; }
+  .section-head { display:grid; grid-template-columns:52px 1fr; gap:15px; align-items:start; margin-bottom:20px; }
+  .section-number { padding-top:7px; color:var(--orange); border-top:3px solid var(--orange); font:700 16px/1 Georgia,serif; }
+  h2 { margin:4px 0 0; font:700 clamp(27px,3.4vw,38px)/1.14 Georgia,serif; letter-spacing:-.025em; overflow-wrap:anywhere; }
+  h3 { margin:34px 0 11px; padding-top:10px; border-top:1px solid var(--line); font:700 21px/1.28 Georgia,serif; scroll-margin-top:20px; overflow-wrap:anywhere; }
+  h4 { margin:20px 0 7px; font-size:16px; }
+  p { max-width:82ch; margin:10px 0; }
+  ul,ol { max-width:82ch; padding-left:23px; }
+  li { margin:7px 0; }
+  li::marker { color:var(--orange); }
+  code { font:.86em/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; padding:2px 5px; background:var(--code); border-radius:5px; overflow-wrap:anywhere; }
+  h2 code,h3 code { padding:0; background:none; font-size:.82em; }
+  pre { max-width:100%; margin:13px 0; overflow:auto; padding:17px 19px; color:#e7f0ed; background:#132c35; border-radius:13px; font-size:12.5px; line-height:1.58; tab-size:2; }
+  pre code { padding:0; color:inherit; background:none; overflow-wrap:normal; }
+  .path { display:block; max-width:100%; margin:11px 0; color:var(--muted); font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; overflow-wrap:anywhere; }
+  .lead { color:#314b55; font-size:18px; line-height:1.65; }
+  .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:13px; margin:17px 0; }
+  .grid.three { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .card { min-width:0; padding:18px 19px; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); }
+  .card h3,.card h4 { margin:0 0 8px; padding:0; border:0; }
+  .card h3 { font-size:18px; }
+  .card p,.card ul { font-size:14.5px; }
+  .card p:last-child,.card ul:last-child { margin-bottom:0; }
+  .kicker { display:block; margin-bottom:6px; color:var(--teal); font-size:11px; font-weight:750; letter-spacing:.08em; text-transform:uppercase; }
+  .note,.warning,.boundary { max-width:86ch; margin:16px 0; padding:14px 17px; border-left:4px solid var(--teal); background:var(--teal-soft); border-radius:0 12px 12px 0; }
+  .warning { border-left-color:var(--gold); background:var(--gold-soft); }
+  .boundary { border-left-color:var(--orange); background:var(--orange-soft); }
+  .note p:last-child,.warning p:last-child,.boundary p:last-child { margin-bottom:0; }
+  .note p:first-child,.warning p:first-child,.boundary p:first-child { margin-top:0; }
+  .tag { display:inline-block; margin:2px 4px 2px 0; padding:3px 8px; color:var(--navy); background:var(--teal-soft); border-radius:999px; font-size:11.5px; font-weight:650; white-space:nowrap; }
+  .query { margin:25px 0; padding:20px 21px; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); }
+  .query h3 { margin:0 0 8px; padding:0; border:0; font-size:20px; }
+  .query h4 { margin-bottom:4px; color:var(--navy); }
+  .query .why { color:#36545b; }
+  .docs { font-size:13.5px; }
+  .table-wrap { max-width:100%; margin:17px 0; overflow-x:auto; border-radius:12px; }
+  .contract { width:100%; border-collapse:collapse; background:var(--surface); font-size:13.5px; }
+  .contract th,.contract td { padding:11px 13px; text-align:left; vertical-align:top; border:1px solid var(--line); overflow-wrap:anywhere; }
+  .contract th { color:var(--navy); background:#e8efea; }
+  figure.flow { min-width:0; margin:21px 0; padding:19px; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); }
+  .flow-title { margin:0; color:var(--navy); font-size:13px; font-weight:750; letter-spacing:.05em; text-transform:uppercase; }
+  .flow svg { display:block; width:100%; height:auto; margin-top:9px; }
+  .flow-toolbar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:7px; }
+  .flow-toggle { min-height:38px; padding:8px 13px; color:var(--navy); background:var(--surface); border:1px solid #aabbb7; border-radius:9px; font:650 12.5px/1.2 inherit; cursor:pointer; }
+  .flow-status { margin-left:auto; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
+  .flow-description { margin:12px 0 0; font-size:14px; }
+  svg .node rect { fill:#fffdf8; stroke:#78918f; stroke-width:1.4; }
+  svg .node text { fill:var(--ink); font:600 12px -apple-system,"Segoe UI",sans-serif; }
+  svg .node .small { fill:var(--muted); font-size:10px; font-weight:400; }
+  svg .node.store rect { fill:var(--teal-soft); stroke:var(--teal); }
+  svg .node.hot rect { fill:var(--orange-soft); stroke:var(--orange); }
+  svg .motion-route { fill:none; stroke:#a9bbb7; stroke-width:2; stroke-dasharray:5 4; }
+  svg .edge-label { fill:var(--muted); font:10px -apple-system,"Segoe UI",sans-serif; }
+  svg .token { fill:var(--orange); stroke:var(--surface); stroke-width:2; opacity:0; }
+  .js svg .token { opacity:1; }
+  svg .token.alt { fill:var(--teal); }
+  footer { margin-left:var(--sidebar); padding:27px 48px 37px; color:var(--muted); border-top:1px solid var(--line); font-size:13px; }
+  footer p { margin:4px 0; }
+  @media (max-width:1120px) { main { padding-right:30px; padding-left:30px; } .grid.three { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+  @media (max-width:960px) {
+    #toc { position:static; width:auto; max-height:none; padding:21px 23px; }
+    #toc .links { grid-template-columns:repeat(3,minmax(0,1fr)); gap:3px 8px; }
+    #toc a { padding:6px 8px; border-left:0; border-radius:7px; }
+    #toc .home-link { margin-bottom:4px; }
+    .toc-note { display:none; }
+    main,footer { margin-left:0; }
+    main { padding-top:27px; }
+  }
+  @media (max-width:640px) {
+    body { font-size:15px; }
+    #toc { padding:18px 16px; }
+    #toc .links { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    #toc a { font-size:12px; overflow-wrap:anywhere; }
+    main { padding:18px 14px 53px; }
+    .hero { margin-bottom:42px; padding:28px 22px; border-radius:16px; }
+    .hero .deck { font-size:16px; }
+    section { margin-bottom:52px; }
+    .section-head { grid-template-columns:35px 1fr; gap:10px; }
+    .grid,.grid.three { grid-template-columns:1fr; }
+    .query { padding:15px 14px; }
+    pre { padding:14px; font-size:11.5px; }
+    figure.flow { padding:12px; }
+    .flow-status { width:100%; margin-left:0; }
+    .contract { font-size:12px; }
+    .contract th,.contract td { padding:8px; }
+    footer { padding:21px 16px 29px; }
+  }
+  @media (prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } *,*::before,*::after { transition:none!important; animation:none!important; } }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">К содержанию</a>
+<nav id="toc" aria-label="Содержание">
+  <p class="eyebrow">Система сбора трейсов</p>
+  <p class="brand">TCS v2 · OpenSearch</p>
+  <p class="sub">Концепции, модель данных<br>и фактические HTTP/JSON-запросы</p>
+  <div class="links">
+    <a class="home-link" href="index.html">← Общая база знаний</a>
+    <a href="#reading">Как читать примеры</a>
+    <a href="#concepts">Базовые концепции</a>
+    <a href="#model">Модель данных TCS</a>
+    <a href="#consistency">Видимость и согласованность</a>
+    <a href="#provisioning">Схема и обслуживание</a>
+    <a href="#writes">Запись документов</a>
+    <a href="#ordinary">Обычные трейсы и атрибуты</a>
+    <a href="#important">Важные трейсы</a>
+    <a href="#operations">Настройки, очередь и операции</a>
+    <a href="#analytics">Аналитика</a>
+    <a href="#responses">Проверка ответов</a>
+    <a href="#catalog">Полный каталог</a>
+  </div>
+  <p class="toc-note">Все примеры — HTTP/JSON DSL, как в OpenSearch Dashboards Dev Tools. Java используется только в ссылках на исходники.</p>
+</nav>
+<main id="main" tabindex="-1">
+<header class="hero">
+  <p class="eyebrow">Практический справочник по исходному коду</p>
+  <h1>OpenSearch без магии:<br>от документа до запроса</h1>
+  <p class="deck">Базовые понятия для первого знакомства с OpenSearch и полный разбор обращений TCS v2: что отправляется, какой результат требуется и почему выбран именно такой механизм.</p>
+  <div class="hero-meta"><span>OpenSearch 3.10.1</span><span>opensearch-java 3.11.0</span><span>HTTP / JSON DSL</span><span>1 узел · 1 shard · 0 replicas</span></div>
+</header>
+
+<section id="reading" data-nav>
+  <div class="section-head"><span class="section-number">00</span><div><p class="eyebrow">Перед началом</p><h2>Как читать примеры</h2></div></div>
+  <p class="lead">Каждый блок показывает метод, endpoint и тело запроса в форме OpenSearch Dashboards Dev Tools. Это не псевдо-Java: тело можно скопировать в консоль, заменить значения примера на свои и выполнить.</p>
+  <div class="grid">
+    <article class="card"><span class="kicker">Обозначения</span><p><code>tc</code> — production prefix. <code>0123456789abcdef0123456789abcdef</code> — пример trace ID; <code>0123456789abcdef</code> — span ID. <code>PIT_ID_ИЗ_ОТВЕТА</code> нужно заменить на реальный <code>pit_id</code>; значения <code>_seq_no</code> и <code>_primary_term</code> берутся из последнего GET.</p></article>
+    <article class="card"><span class="kicker">Полнота</span><p>Повтор одного HTTP-шаблона для ordinary и important описан один раз, если меняется только index. Разные filter, sort, aggregation и режимы записи показаны отдельно. Запросы тестовых fixtures в каталог не входят; health check production-приложения входит.</p></article>
+  </div>
+  <div class="note"><p>Query DSL, filters, sort и aggregations воспроизводят код. В mutation-примерах JSON source сокращён до характерных полей: полный документный контракт находится в templates. Не выполняйте примеры записи и удаления без подмены IDs, seq/term и осознанного выбора окружения.</p></div>
+  <div class="boundary"><p><strong>Это описание MVP, а не production-гарантия.</strong> В проекте один OpenSearch-узел, у каждого index один primary shard и ноль replicas. Многопоточная обработка сохранена, но отказоустойчивость кластера, production TLS/RBAC, snapshot restore и распределённое шардирование здесь не реализованы.</p></div>
+  <p>Версии зафиксированы в <code>tcs-v2/pom.xml:13</code>, <code>tcs-v2/pom.xml:51</code>, <code>tcs-v2/pom.xml:55</code> и <code>tcs-v2/pom.xml:130</code>. Клиент настроен явно, без Spring Data repositories: <code>tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/OpenSearchClientConfiguration.java:38</code>.</p>
+</section>
+
+<section id="concepts" data-nav>
+  <div class="section-head"><span class="section-number">01</span><div><p class="eyebrow">С нуля</p><h2>Базовые концепции OpenSearch</h2></div></div>
+  <h3>Кластер, узел, index и документ</h3>
+  <p><strong>Кластер</strong> — согласованная система из одного или нескольких <strong>узлов</strong> OpenSearch. В демо узел один. <strong>Index</strong> — именованное логическое хранилище документов со своими mapping и settings; это не одна запись и не аналог отдельной строки таблицы. <strong>Документ</strong> — JSON-объект, который TCS сохраняет как span, searchable attribute, resource, правило или бизнес-операцию.</p>
+  <p>У документа есть метаданные и содержимое:</p>
+  <ul>
+    <li><code>_index</code> — concrete index, в котором лежит документ; alias в это поле не подставляется.</li>
+    <li><code>_id</code> — идентификатор внутри index. TCS строит его детерминированно из естественного ключа, поэтому повтор Kafka не создаёт копию.</li>
+    <li><code>_source</code> — исходный JSON, возвращаемый при чтении. Все templates включают его.</li>
+    <li><code>_seq_no</code> и <code>_primary_term</code> — маркеры конкретной версии документа для optimistic concurrency control, то есть проверки «не изменился ли документ после моего чтения».</li>
+  </ul>
+  <p class="docs">Официально: <a href="https://docs.opensearch.org/latest/api-reference/document-apis/get-documents/">Get Document API</a>, <a href="https://docs.opensearch.org/latest/api-reference/document-apis/index-document/">Index Document API</a>. Идентификаторы TCS: <code>tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/codec/DocumentIds.java:15</code>.</p>
+
+  <h3>Mapping: как OpenSearch понимает поля</h3>
+  <p><strong>Mapping</strong> заранее объявляет тип каждого индексируемого поля. От типа зависит, можно ли искать точное значение, сортировать, строить buckets и сравнивать время.</p>
+  <div class="table-wrap"><table class="contract"><thead><tr><th>Тип / параметр</th><th>Простое объяснение</th><th>Где и зачем в TCS</th></tr></thead><tbody>
+    <tr><td><code>keyword</code></td><td>Строка целиком, без разбиения на слова и анализа регистра.</td><td>Trace/span ID, attribute <code>key/value</code>, имена сервисов: точные <code>term</code>, <code>terms</code>, <code>prefix</code>, sort и composite.</td></tr>
+    <tr><td><code>text</code></td><td>Анализируемый текст для полнотекстового поиска.</td><td>Только <code>status_message</code>; точные атрибуты намеренно не хранятся как <code>text</code>.</td></tr>
+    <tr><td><code>date_nanos</code></td><td>Момент времени с наносекундным разрешением.</td><td><code>start_time</code>, <code>end_time</code>, <code>received_at</code>: диапазоны и стабильная временная сортировка без потери точности.</td></tr>
+    <tr><td><code>long</code>, <code>integer</code>, <code>boolean</code></td><td>Числа и логические значения.</td><td><code>duration_ns</code>, versions, generation, <code>fencing_token</code>, <code>pending</code>, <code>has_errors</code>.</td></tr>
+    <tr><td><code>nested</code></td><td>Массив объектов, каждый элемент которого индексируется как связанный скрытый документ.</td><td><code>rule_matches</code>, <code>criteria</code>, operation <code>members/correlations</code>: элементы массива не склеиваются при nested-запросе.</td></tr>
+    <tr><td><code>dynamic: strict</code></td><td>Неизвестное поле отклоняется.</td><td>Корень каждого document: опечатка в контракте останавливает запись, а не меняет схему молча.</td></tr>
+    <tr><td><code>dynamic: false</code></td><td>Содержимое сохраняется в <code>_source</code>, но его поля не индексируются.</td><td>Произвольные OTLP <code>attributes/events/links</code>: исходный JSON доступен, но не создаёт неограниченное число mapping-полей.</td></tr>
+    <tr><td><code>index: false</code></td><td>Поле доступно в <code>_source</code>, но не предназначено для поиска.</td><td><code>schema_url</code> ресурса.</td></tr>
+  </tbody></table></div>
+  <p class="docs">Официально: <a href="https://docs.opensearch.org/latest/mappings/supported-field-types/keyword/">keyword</a>, <a href="https://docs.opensearch.org/latest/mappings/supported-field-types/date-nanos/">date_nanos</a>, <a href="https://docs.opensearch.org/latest/mappings/supported-field-types/nested/">nested</a>, <a href="https://docs.opensearch.org/latest/mappings/supported-field-types/object/">object и dynamic</a>. Эталонные mappings: <code>tcs-v2/tc-opensearch/src/main/resources/opensearch/templates/</code>.</p>
+
+  <h3>Shards, replicas и routing</h3>
+  <p>Index физически делится на <strong>primary shards</strong>. <strong>Replica</strong> — копия primary shard для чтения и восстановления при отказе. Это внутреннее распределение одного index, а не создание новых временных индексов. В MVP настроено <code>number_of_shards: 1</code> и <code>number_of_replicas: 0</code>, поэтому распределения и резервирования фактически нет.</p>
+  <p><strong>Routing</strong> выбирает shard документа. Span и attribute получают routing = trace ID, resource — resource hash, important children — trace ID. Тот же routing обязателен при GET, update и delete. Даже с одним shard проект сохраняет корректный адресный контракт; это не означает, что настроено горизонтальное масштабирование.</p>
+  <p class="docs">Официально: <a href="https://docs.opensearch.org/latest/api-reference/document-apis/bulk/#routing">routing в Bulk API</a>. Код: <code>tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/write/OpenSearchBulkExecutor.java:388</code>.</p>
+
+  <h3>Query, filter и aggregation</h3>
+  <ul>
+    <li><code>term</code> находит одно точное значение, <code>terms</code> — любое из списка, <code>range</code> — диапазон, <code>prefix</code> — начало keyword-строки.</li>
+    <li>В <code>bool.filter</code> условия объединяются по AND без вычисления relevance score. <code>should</code> с <code>minimum_should_match: 1</code> даёт OR. <code>must_not</code> исключает совпадения.</li>
+    <li><code>wildcard</code> по <code>_index</code> отделяет ordinary family внутри смешанного PIT. Для permanent operation используется точный <code>term</code> по <code>_index</code>: это защита от чтения других mappings в общем PIT.</li>
+    <li><strong>Aggregation</strong> вычисляет сведение документов. <code>terms</code> строит buckets по значениям; <code>filter</code> считает подмножество; <code>composite</code> отдаёт уникальные комбинации страницами через <code>after_key</code>.</li>
+  </ul>
+  <p class="docs">Официально: <a href="https://docs.opensearch.org/latest/query-dsl/">Query DSL</a>, <a href="https://docs.opensearch.org/latest/aggregations/bucket/terms/">terms</a>, <a href="https://docs.opensearch.org/latest/aggregations/bucket/composite/">composite</a>.</p>
+</section>
+
+<section id="model" data-nav>
+  <div class="section-head"><span class="section-number">02</span><div><p class="eyebrow">Адреса данных</p><h2>Модель данных TCS</h2></div></div>
+  <h3>Одна логическая запись может стать несколькими документами</h3>
+  <p>Исходный OTLP span сохраняется как <code>span</code>-document. Только выбранные searchable attributes дополнительно разворачиваются в плоские <code>attribute</code>-documents <code>(trace_id, span_id, key, value, …)</code>. Resource сохраняется отдельно. Такой плоский document позволяет выполнять точные запросы по атрибутам, не индексируя произвольный OTLP JSON целиком.</p>
+  <p>Клиентский starter передаёт имена выбранных атрибутов в Kafka header <code>tcs-searchable-attribute</code>: <code>tcs-v2/otlp-kafka-export-tracing-starter/src/main/java/ru/aasmc/tracing/starter/KafkaSpanExporter.java:35</code>. Это не HTTP-заголовок OpenSearch.</p>
+  <div class="table-wrap"><table class="contract"><thead><tr><th>Семейство</th><th>Concrete index / alias</th><th>Назначение и жизненный цикл</th></tr></thead><tbody>
+    <tr><td>ordinary span</td><td><code>tc-span-v1-yyyyMMddtHHmmssz</code><br>alias <code>tc-span-read-v1</code></td><td>Полные спаны; временные UTC-buckets по 10 минут по <code>receivedAt</code>.</td></tr>
+    <tr><td>ordinary attribute</td><td><code>tc-attribute-v1-*</code><br>alias <code>tc-attribute-read-v1</code></td><td>Плоские searchable pairs; тот же bucket, что у исходного спана.</td></tr>
+    <tr><td>ordinary resource</td><td><code>tc-resource-v1-*</code><br>alias <code>tc-resource-read-v1</code></td><td>Resource fan-out только в buckets, где есть его спаны.</td></tr>
+    <tr><td>important children</td><td><code>tc-important-span-v1</code><br><code>tc-important-attribute-v1</code><br><code>tc-important-resource-v1</code></td><td>Permanent копии; срок видимости задаёт registry, а не имя index.</td></tr>
+    <tr><td>important registry</td><td><code>tc-important-registry-v1</code></td><td>Один документ на trace: LIVE/DELETING, expiry, errors и snapshots правил.</td></tr>
+    <tr><td>settings</td><td><code>tc-settings-v1</code></td><td>Правила important и analytics widgets; ID = <code>kind:UUID</code>.</td></tr>
+    <tr><td>operation</td><td><code>tc-operation-v1</code></td><td>Live winners и tombstones бизнес-операций, nested members/correlations.</td></tr>
+    <tr><td>operation-work</td><td><code>tc-operation-work-v1</code></td><td>Версионированная очередь trace IDs для projector.</td></tr>
+    <tr><td>operation-checkpoint</td><td><code>tc-operation-checkpoint-v1</code></td><td>Диагностический checkpoint, generation и fencing.</td></tr>
+    <tr><td>lease</td><td><code>tc-lease-v1</code></td><td>Владелец maintenance/projector и монотонный fencing token.</td></tr>
+  </tbody></table></div>
+  <div class="note"><p><strong>Временные buckets — не shards и не партиции PostgreSQL.</strong> Они нужны, чтобы ordinary retention удалял истёкшие данные целым index, а read alias объединял retained buckets. Внутри каждого bucket независимо задан один shard. Правила имён: <code>tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/schema/IndexNames.java:16</code>.</p></div>
+
+  <figure class="flow" data-flow data-duration="8200" aria-labelledby="write-flow-title">
+    <p class="flow-title" id="write-flow-title">Путь OTLP-спана в документы</p>
+    <svg viewBox="0 0 760 220" role="img" aria-label="OTLP спан превращается в полный span, плоские атрибуты и resource в concrete временных индексах">
+      <path class="motion-route" id="write-route" d="M90 92 C165 35 215 35 280 92 S405 155 470 92 S600 42 674 92"/>
+      <g class="node hot"><rect x="24" y="64" width="126" height="58" rx="10"/><text x="87" y="88" text-anchor="middle">OTLP record</text><text class="small" x="87" y="106" text-anchor="middle">Kafka + receivedAt</text></g>
+      <g class="node"><rect x="214" y="64" width="132" height="58" rx="10"/><text x="280" y="88" text-anchor="middle">Batch mapper</text><text class="small" x="280" y="106" text-anchor="middle">deterministic IDs</text></g>
+      <g class="node store"><rect x="404" y="55" width="136" height="76" rx="10"/><text x="472" y="80" text-anchor="middle">Bulk create</text><text class="small" x="472" y="98" text-anchor="middle">span → attribute</text><text class="small" x="472" y="114" text-anchor="middle">resource fan-out</text></g>
+      <g class="node store"><rect x="604" y="55" width="128" height="76" rx="10"/><text x="668" y="80" text-anchor="middle">Concrete bucket</text><text class="small" x="668" y="98" text-anchor="middle">1 primary shard</text><text class="small" x="668" y="114" text-anchor="middle">NRT refresh</text></g>
+      <text class="edge-label" x="280" y="157" text-anchor="middle">content_hash</text><text class="edge-label" x="472" y="157" text-anchor="middle">routing в каждой action line</text>
+      <g class="node"><rect x="245" y="177" width="270" height="31" rx="8"/><text x="380" y="197" text-anchor="middle">Повтор: 409 → realtime GET → hash</text></g>
+      <circle class="token" r="6" data-route="write-route" data-offset="0"/><circle class="token alt" r="5" data-route="write-route" data-offset=".38"/><circle class="token" r="4" data-route="write-route" data-offset=".7"/>
+    </svg>
+    <div class="flow-toolbar"><button class="flow-toggle" type="button" aria-pressed="false">Пауза</button><span class="flow-status" aria-live="polite">Ожидает появления на экране</span></div>
+    <figcaption class="flow-description"><strong>Статичное чтение:</strong> запись идёт слева направо в concrete bucket, не в alias. Повторный пакет проходит тот же путь, но deterministic create позволяет доказать дубль. Код: <code>tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/write/OpenSearchSpanBatchWriter.java:29</code>.</figcaption>
+  </figure>
+</section>
+
+<section id="consistency" data-nav>
+  <div class="section-head"><span class="section-number">03</span><div><p class="eyebrow">Когда данные видны</p><h2>NRT, realtime, PIT и CAS</h2></div></div>
+  <h3>Search — near real time, GET — realtime</h3>
+  <p>После успешной записи документ сразу доступен по <strong>realtime GET по ID</strong>, но search увидит его после <strong>refresh</strong>. Поэтому hot path Bulk не делает принудительный refresh: обычный <code>refresh_interval</code> равен 1 секунде, а для проверки 409 используется realtime GET. Настройки и служебные CAS-мутации применяют <code>refresh=wait_for</code>, потому что следующий search должен увидеть новое состояние сразу.</p>
+  <p><code>translog.durability: request</code> заставляет index-запрос ждать записи и fsync translog на каждом доступном shard. Это durability записи, а не видимость в search и не замена snapshots. <code>wait_for_active_shards=1</code> требует один активный shard; при текущей топологии это единственный primary.</p>
+  <p class="docs">Официально: <a href="https://docs.opensearch.org/latest/api-reference/document-apis/get-documents/#real-time-behavior">realtime GET</a>, <a href="https://docs.opensearch.org/latest/api-reference/document-apis/bulk/#refresh">refresh</a>, <a href="https://docs.opensearch.org/latest/install-and-configure/configuring-opensearch/index-settings/">index settings</a>. Bulk-контракт: <code>tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/write/OpenSearchBulkExecutor.java:24</code>.</p>
+
+  <h3>PIT и search_after: страницы одного snapshot</h3>
+  <p><strong>Point in Time (PIT)</strong> фиксирует поисковый контекст выбранных indices. Все запросы одного бизнес-ответа получают один PIT: пара attribute + summaries или attribute + span + operation не смешивает разные моменты времени. <code>search_after</code> продолжает выдачу после sort-значений последнего hit, а не сдвигает OFFSET по изменяющемуся набору.</p>
+  <p>PIT не является realtime lock и не блокирует записи. Он короткоживущий: <code>keep_alive</code> вычисляется из query timeout, после ответа PIT явно удаляется. Публичный REST cursor содержит только доменный ключ, не серверный PIT ID.</p>
+
+  <h3>Composite и точные вычисления</h3>
+  <p>Для потока уникальных trace IDs используется <code>composite</code>: OpenSearch возвращает до <code>size</code> buckets и <code>after_key</code>. Следующая страница передаёт именно полученный <code>after_key</code> в <code>after</code>. При нескольких критериях создаются независимые DESC/ASC-потоки, а Java выполняет bounded k-way intersection: trace ID выдаётся только если он присутствует во всех потоках. Поэтому разные пары атрибутов могут находиться на разных спанах одного трейса.</p>
+  <p><code>cardinality</code> не используется: для аналитики нужны точные, а не приблизительные счётчики. IDs и группы дедуплицируются в Java. Единственная <code>terms</code>-агрегация для error IDs получает <code>size</code>, равный числу IDs страницы, и ответ отклоняется при ненулевом <code>sum_other_doc_count</code>.</p>
+  <p class="docs">Официально: <a href="https://docs.opensearch.org/latest/api-reference/search-apis/point-in-time-api/">Point in Time API</a>, <a href="https://docs.opensearch.org/latest/search-plugins/searching-data/paginate/">PIT + search_after</a>, <a href="https://docs.opensearch.org/latest/aggregations/bucket/composite/#paginating-composite-results">composite after_key</a>. Код: <code>tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchReadSession.java:16</code>, <code>tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/TraceIdCursorStream.java:17</code>.</p>
+
+  <h3>CAS вместо распределённой транзакции</h3>
+  <p><strong>Compare-and-swap (CAS)</strong> здесь означает: realtime GET возвращает <code>_seq_no</code> и <code>_primary_term</code>, а последующий PUT/DELETE принимает их как <code>if_seq_no</code> и <code>if_primary_term</code>. Если другой writer успел изменить документ, OpenSearch отвечает 409; адаптер перечитывает и повторяет ограниченное число раз. Это защищает один документ, но не откатывает уже записанные другие documents. Поэтому порядок операций, deterministic IDs, registry DELETING и fencing tokens важны не меньше самого CAS.</p>
+</section>
+
+<section id="provisioning" data-nav>
+  <div class="section-head"><span class="section-number">04</span><div><p class="eyebrow">Инициализация и retention</p><h2>Схема и обслуживание indices</h2></div></div>
+  <p class="lead">Provisioner не переносит и не перезаписывает данные. Он создаёт отсутствующие versioned resources, а существующие сравнивает с эталоном. Конфликт mapping или settings останавливает запуск.</p>
+
+  <article class="query" id="q-cluster-settings"><h3>4.1. Запрет автоматического создания indices</h3>
+<pre><code>PUT /_cluster/settings
+{
+  "persistent": {
+    "action.auto_create_index": "false"
+  }
+}</code></pre>
+  <p><strong>Что делает:</strong> запрещает OpenSearch создавать index неявно при первой записи. <strong>Почему:</strong> writer обязан использовать заранее созданный concrete bucket с проверенным mapping; опечатка или expired bucket не должны порождать новый index.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/schema/OpenSearchSchemaProvisioner.java:129</code></article>
+
+  <article class="query" id="q-template"><h3>4.2. Проверка и создание index template</h3>
+<pre><code>GET /_index_template/tc-attribute-v1</code></pre>
+<pre><code>PUT /_index_template/tc-attribute-v1
+{
+  "index_patterns": ["tc-attribute-v1-*"],
+  "priority": 100,
+  "version": 1,
+  "_meta": { "schema_version": "1" },
+  "template": {
+    "settings": {
+      "number_of_shards": 1, "number_of_replicas": 0,
+      "refresh_interval": "1s", "translog.durability": "request",
+      "codec": "best_compression"
+    },
+    "mappings": {
+      "dynamic": "strict", "_source": { "enabled": true },
+      "_routing": { "required": true },
+      "properties": {
+        "schema_version": { "type": "integer" },
+        "content_hash": { "type": "keyword" },
+        "trace_id": { "type": "keyword" }, "span_id": { "type": "keyword" },
+        "resource_hash": { "type": "keyword" },
+        "received_at": { "type": "date_nanos" },
+        "start_time": { "type": "date_nanos" },
+        "key": { "type": "keyword" }, "value": { "type": "keyword" }
+      }
+    }
+  }
+}</code></pre>
+  <p><strong>Что делает:</strong> GET читает существующий template; PUT выполняется только при его отсутствии. Template применяется при создании подходящего concrete index. <strong>Почему:</strong> централизованный неизменяемый контракт вместо динамического угадывания типов. Существующий template не перезаписывается: сначала выполняется semantic compatibility check.</p>
+  <p>Аналогично регистрируются все 12 templates из каталога resources. У permanent families <code>index_patterns</code> содержит точное имя без <code>*</code>; important span/attribute повторяют ordinary mapping, important resource добавляет <code>trace_id</code> и <code>last_seen_at</code>, registry — <code>rule_matches</code> и DELETING-поля.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/schema/OpenSearchSchemaProvisioner.java:160 · tcs-v2/tc-opensearch/src/main/resources/opensearch/templates/attribute-v1.json:1</code>
+  <span class="docs"><a href="https://docs.opensearch.org/latest/im-plugin/index-templates/">Официальная документация: index templates</a></span></article>
+
+  <article class="query" id="q-index"><h3>4.3. Проверка и создание concrete index</h3>
+<pre><code>HEAD /tc-span-v1-20261209t120000z
+
+PUT /tc-span-v1-20261209t120000z?wait_for_active_shards=1
+{}</code></pre>
+  <p><strong>Что делает:</strong> HEAD различает отсутствие и наличие; PUT создаёт index, к которому применяется template. <strong>Почему <code>wait_for_active_shards=1</code>:</strong> создание подтверждается только после активации требуемого primary. При запуске создаются current и next ordinary buckets, чтобы запись не падала на ближайшей границе; maintenance обеспечивает последующие.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/schema/OpenSearchSchemaProvisioner.java:228 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/schema/OpenSearchIndexRepository.java:68</code></article>
+
+  <article class="query" id="q-mapping-settings"><h3>4.4. Контроль фактических mapping и settings</h3>
+<pre><code>GET /tc-span-v1-20261209t120000z/_mapping
+
+GET /tc-span-v1-20261209t120000z/_settings</code></pre>
+  <p><strong>Что делает:</strong> читает реальное состояние после создания или повторного запуска. <strong>Почему:</strong> успешный HEAD недостаточен: проверяются strict mapping, один shard, ноль replicas, refresh, compression и request durability. Provisioner специально не исправляет расхождения PUT-запросами, чтобы молча не менять пользовательские данные.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/schema/OpenSearchSchemaProvisioner.java:233</code></article>
+
+  <article class="query" id="q-cat-alias"><h3>4.5. Каталог buckets и атомарная синхронизация read alias</h3>
+<pre><code>GET /_cat/indices/tc-span-v1-*?format=json&amp;h=index
+
+GET /_alias/tc-span-read-v1
+
+POST /_aliases
+{
+  "actions": [
+    { "remove": { "index": "tc-span-v1-20261209t115000z", "alias": "tc-span-read-v1" } },
+    { "add": { "index": "tc-span-v1-20261209t120000z", "alias": "tc-span-read-v1" } },
+    { "add": { "index": "tc-span-v1-20261209t121000z", "alias": "tc-span-read-v1" } }
+  ]
+}</code></pre>
+  <p><strong>Что делает:</strong> CAT возвращает только имена существующих buckets; alias diff добавляет недостающие и убирает посторонние concrete indices. <strong>Почему:</strong> все изменения выполняются одним атомарным <code>_aliases</code>, а читатели используют стабильное имя. Старые retained buckets остаются в alias; POST не отправляется при пустом diff.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/schema/OpenSearchSchemaProvisioner.java:301 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/schema/OpenSearchIndexRepository.java:106</code>
+  <span class="docs"><a href="https://docs.opensearch.org/latest/api-reference/index-apis/alias/">Официальная документация: атомарный Manage aliases API</a></span></article>
+
+  <article class="query" id="q-delete-index"><h3>4.6. Ordinary retention: удаление целого expired bucket</h3>
+<pre><code>DELETE /tc-span-v1-20261209t100000z</code></pre>
+  <p><strong>Что делает:</strong> удаляет один canonical concrete index; 404 трактуется как уже выполненное удаление. <strong>Почему:</strong> удаление целого bucket естественно для временного retention и не требует <code>delete_by_query</code> по всем ordinary документам. Имя предварительно строго разбирается, поэтому wildcard или permanent index сюда попасть не может.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/schema/OpenSearchIndexRepository.java:138</code></article>
+
+  <article class="query" id="q-info"><h3>4.7. Health check</h3>
+<pre><code>GET /</code></pre>
+  <p><strong>Что делает:</strong> запрашивает информацию об узле и извлекает <code>version.number</code>. <strong>Почему:</strong> health indicator проверяет реальный transport и версию, а не просто наличие Java bean. Ошибка превращается в DOWN.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/OpenSearchClientConfiguration.java:121</code></article>
+</section>
+
+<section id="writes" data-nav>
+  <div class="section-head"><span class="section-number">05</span><div><p class="eyebrow">Идемпотентная запись</p><h2>Bulk create, дубли и CAS</h2></div></div>
+  <article class="query" id="q-bulk"><h3>5.1. Ordinary и important children: NDJSON Bulk</h3>
+<pre><code>POST /_bulk?wait_for_active_shards=1
+{ "create": { "_index": "tc-span-v1-20261209t120000z", "_id": "0123456789abcdef0123456789abcdef:0123456789abcdef:1796817600000", "routing": "0123456789abcdef0123456789abcdef" } }
+{ "schema_version": 1, "content_hash": "SHA256", "trace_id": "0123456789abcdef0123456789abcdef", "span_id": "0123456789abcdef", "resource_hash": "fedcba9876543210", "received_at": "2026-12-09T12:00:00Z", "start_time": "2026-12-09T11:59:59.123456789Z", "end_time": "2026-12-09T11:59:59.223456789Z", "duration_ns": 100000000, "status_code": 0, "service_name": "checkout", "name": "POST /orders" }
+{ "create": { "_index": "tc-attribute-v1-20261209t120000z", "_id": "SHA256_NATURAL_KEY", "routing": "0123456789abcdef0123456789abcdef" } }
+{ "schema_version": 1, "content_hash": "SHA256", "trace_id": "0123456789abcdef0123456789abcdef", "span_id": "0123456789abcdef", "resource_hash": "fedcba9876543210", "received_at": "2026-12-09T12:00:00Z", "start_time": "2026-12-09T11:59:59.123456789Z", "key": "partner.id", "value": "partner-42" }</code></pre>
+  <p><strong>Что делает:</strong> каждая пара строк содержит action <code>create</code> и JSON source. Bulk разбивается не более чем на 5 000 actions и 15 MiB. Сначала пишутся resources, затем spans, затем attributes; следующий sub-bulk отправляется только после проверки предыдущего.</p>
+  <p><strong>Почему <code>create</code>, а не <code>index</code>:</strong> <code>create</code> отклоняет существующий ID статусом 409, тогда как <code>index</code> перезаписал бы документ. Это основа идемпотентного повтора. Для important children используется тот же executor, но permanent index и IDs без <code>receivedAt</code>; resource important дополнительно изолируется trace ID.</p>
+  <p><strong>Важно:</strong> Bulk — не транзакция. Каждый item проверяется: допустимы 201 и доказанный duplicate 409; shard failures, неполный items и другие ошибки отклоняются. Transport и статусы 408/425/429/500/502/503/504 получают ограниченный exponential backoff с jitter. Принудительный <code>refresh</code> на hot path отсутствует.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/write/OpenSearchBulkExecutor.java:134 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/write/OpenSearchBulkExecutor.java:376 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/OpenSearchImportantTraceWriter.java:170</code>
+  <span class="docs"><a href="https://docs.opensearch.org/latest/api-reference/document-apis/bulk/">Официальная документация: Bulk API и NDJSON</a></span></article>
+
+  <article class="query" id="q-duplicate-get"><h3>5.2. Доказательство duplicate после 409</h3>
+<pre><code>GET /tc-span-v1-20261209t120000z/_doc/0123456789abcdef0123456789abcdef:0123456789abcdef:1796817600000?routing=0123456789abcdef0123456789abcdef&amp;realtime=true</code></pre>
+  <p><strong>Что делает:</strong> читает конфликтующий документ по тому же ID и routing и сравнивает <code>_source.content_hash</code>. <strong>Почему:</strong> 409 сам по себе не доказывает, что существует именно наш документ. Совпадающий hash принимается как повтор; другой hash — конфликт. Ordinary resource допускает отличающийся <code>seen_at</code>, потому что его natural ID — hash содержимого.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/write/OpenSearchBulkExecutor.java:235</code></article>
+
+  <article class="query" id="q-mget"><h3>5.3. Realtime multi-get существующих important spans</h3>
+<pre><code>GET /tc-important-span-v1/_mget?realtime=true&amp;routing=0123456789abcdef0123456789abcdef
+{
+  "ids": [
+    "0123456789abcdef0123456789abcdef:0123456789abcdef",
+    "0123456789abcdef0123456789abcdef:fedcba9876543210"
+  ]
+}</code></pre>
+  <p><strong>Что делает:</strong> одним запросом возвращает, какие natural IDs уже существуют, чтобы посчитать именно новые copied spans. <strong>Почему:</strong> не требуется search refresh и N отдельных GET; общий per-trace routing сохраняет адресный контракт.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/ImportantOpenSearchStore.java:101</code></article>
+
+  <article class="query" id="q-important-cas"><h3>5.4. Registry и important resource: realtime GET + CAS</h3>
+<pre><code>GET /tc-important-registry-v1/_doc/0123456789abcdef0123456789abcdef?realtime=true&amp;routing=0123456789abcdef0123456789abcdef
+
+PUT /tc-important-registry-v1/_doc/0123456789abcdef0123456789abcdef?routing=0123456789abcdef0123456789abcdef&amp;wait_for_active_shards=1&amp;op_type=create
+{ "schema_version": 1, "trace_id": "0123456789abcdef0123456789abcdef", "state": "LIVE", "expires_at": "2027-01-09T12:00:00Z" }
+
+PUT /tc-important-registry-v1/_doc/0123456789abcdef0123456789abcdef?routing=0123456789abcdef0123456789abcdef&amp;wait_for_active_shards=1&amp;if_seq_no=17&amp;if_primary_term=1
+{ "schema_version": 1, "trace_id": "0123456789abcdef0123456789abcdef", "state": "LIVE", "expires_at": "2027-01-10T12:00:00Z" }
+
+PUT /tc-important-resource-v1/_doc/0123456789abcdef0123456789abcdef:fedcba9876543210?routing=0123456789abcdef0123456789abcdef&amp;wait_for_active_shards=1&amp;if_seq_no=8&amp;if_primary_term=1
+{ "schema_version": 1, "trace_id": "0123456789abcdef0123456789abcdef", "resource_hash": "fedcba9876543210", "last_seen_at": "2026-12-09T12:00:00Z" }</code></pre>
+  <p><strong>Что делает:</strong> создаёт registry только при отсутствии или заменяет текущую версию по seq/term. Resource merge аналогично сохраняет максимальный <code>last_seen_at</code>. При переходе registry в DELETING cleanup добавляет <code>refresh=wait_for</code>; итоговый DELETE registry использует CAS и <code>refresh=true</code>.</p>
+  <p><strong>Почему:</strong> concurrent late spans не должны потерять обновления, а прежний cleanup owner не должен удалить уже изменённый registry. 409 приводит к realtime reread и ограниченному retry.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/ImportantOpenSearchStore.java:33 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/ImportantOpenSearchStore.java:121 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/ImportantOpenSearchStore.java:143</code></article>
+</section>
+
+<section id="ordinary" data-nav>
+  <div class="section-head"><span class="section-number">06</span><div><p class="eyebrow">Чтение ordinary</p><h2>Трейсы, атрибуты и корреляции</h2></div></div>
+  <article class="query" id="q-pit"><h3>6.1. Открытие и закрытие PIT</h3>
+<pre><code>POST /tc-attribute-read-v1,tc-span-read-v1/_search/point_in_time?keep_alive=2000ms&amp;allow_partial_pit_creation=false</code></pre>
+<pre><code>DELETE /_search/point_in_time
+{
+  "pit_id": ["PIT_ID_ИЗ_ОТВЕТА"]
+}</code></pre>
+  <p><strong>Что делает:</strong> создаёт snapshot context только на нужных aliases и освобождает его после бизнес-ответа. <strong>Почему:</strong> <code>allow_partial_pit_creation=false</code> запрещает неполный snapshot. Для analytics к списку добавляется <code>tc-operation-v1</code>; для important search — registry и, при наличии критериев, important attribute.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchQueryExecutor.java:54 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchReadSession.java:119</code>
+  <span class="docs"><a href="https://docs.opensearch.org/latest/api-reference/search-apis/point-in-time-api/">Официальная документация: создание и удаление PIT</a></span></article>
+
+  <div class="note"><p><strong>Общие поля всех PIT search ниже:</strong> <code>allow_partial_search_results: false</code>, серверный <code>timeout</code>, <code>track_total_hits: true</code> и <code>pit.keep_alive</code>. Index в path и теле не указывается: PIT уже знает targets. Адаптер дополнительно требует <code>timed_out=false</code>, все successful shards и <code>hits.total.relation="eq"</code>. Исключение для <code>terminated_early</code> допускается только у завершённой composite-страницы с <code>after_key</code>. Код: <code>tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchReadSession.java:46</code>.</p></div>
+
+  <article class="query" id="q-spans"><h3>6.2. Спаны одного trace с retention и search_after</h3>
+<pre><code>POST /_search
+{
+  "size": 1000,
+  "track_total_hits": true,
+  "allow_partial_search_results": false,
+  "timeout": "2000ms",
+  "pit": { "id": "PIT_ID_ИЗ_ОТВЕТА", "keep_alive": "2000ms" },
+  "query": { "bool": { "filter": [
+    { "term": { "trace_id": "0123456789abcdef0123456789abcdef" } },
+    { "range": { "received_at": { "gte": "2026-12-09T00:00:00Z" } } }
+  ] } },
+  "sort": [
+    { "start_time": "asc" }, { "span_id": "asc" }, { "received_at": "asc" }
+  ],
+  "search_after": ["2026-12-09T11:59:59.123456789Z", "0123456789abcdef", "2026-12-09T12:00:00Z"]
+}</code></pre>
+  <p><strong>Что делает:</strong> возвращает до limit спанов трейса в хронологическом порядке. <code>search_after</code> показан только для следующей страницы; на первой его нет. <strong>Почему:</strong> три sort-ключа образуют детерминированный cursor даже при одинаковом времени и повторном natural ID в другом bucket. Важный reader использует тот же запрос на permanent index после realtime live-registry проверки.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchTraceReader.java:76 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/OpenSearchImportantTraceReader.java:48</code></article>
+
+  <article class="query" id="q-resources"><h3>6.3. Resources: realtime GET и поисковый fallback</h3>
+<pre><code>GET /tc-resource-v1-20261209t120000z/_doc/fedcba9876543210?routing=fedcba9876543210&amp;realtime=true</code></pre>
+<pre><code>POST /_search
+{
+  "size": 1000,
+  "track_total_hits": true,
+  "allow_partial_search_results": false,
+  "timeout": "2000ms",
+  "pit": { "id": "PIT_ID_ИЗ_ОТВЕТА", "keep_alive": "2000ms" },
+  "query": { "terms": { "resource_hash": ["fedcba9876543210", "0123456789abcdef"] } },
+  "sort": [{ "resource_hash": "asc" }, { "content_hash": "desc" }]
+}</code></pre>
+  <p><strong>Что делает:</strong> при известных buckets спанов ресурс читается точным realtime GET; прямой repository-вызов без buckets использует PIT search по hashes. <strong>Почему:</strong> resource имеет deterministic ID внутри bucket; search fallback дедуплицирует fan-out по hash в Java. Отсутствующий resource не считается ошибкой сборки.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchTraceReader.java:117 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchTraceReader.java:168</code></article>
+
+  <article class="query" id="q-span-id"><h3>6.4. Обратный поиск trace по span ID</h3>
+<pre><code>POST /_search
+{
+  "size": 1000,
+  "track_total_hits": true,
+  "allow_partial_search_results": false,
+  "timeout": "2000ms",
+  "pit": { "id": "PIT_ID_ИЗ_ОТВЕТА", "keep_alive": "2000ms" },
+  "query": { "term": { "span_id": "0123456789abcdef" } },
+  "sort": [
+    { "start_time": "desc" }, { "trace_id": "desc" },
+    { "span_id": "desc" }, { "received_at": "desc" }
+  ]
+}</code></pre>
+  <p><strong>Что делает:</strong> находит трейсы, содержащие конкретный span. <strong>Почему:</strong> точный keyword и keyset sort позволяют собрать обратную ссылку без сканирования UI. Important-вариант имеет три sort-ключа без <code>span_id</code> и отфильтровывает expired/DELETING через realtime registry до добавления результата.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchTraceReader.java:215 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/OpenSearchImportantTraceReader.java:127</code></article>
+
+  <article class="query" id="q-summaries"><h3>6.5. Точные trace summaries</h3>
+<pre><code>POST /_search
+{
+  "size": 1000,
+  "track_total_hits": true,
+  "allow_partial_search_results": false,
+  "timeout": "2000ms",
+  "pit": { "id": "PIT_ID_ИЗ_ОТВЕТА", "keep_alive": "2000ms" },
+  "_source": { "includes": ["trace_id", "span_id", "parent_span_id", "start_time", "end_time", "status_code", "service_name", "name", "received_at"] },
+  "query": { "bool": { "filter": [
+    { "terms": { "trace_id": ["0123456789abcdef0123456789abcdef"] } },
+    { "wildcard": { "_index": "tc-span-v1-*" } }
+  ] } },
+  "sort": [{ "start_time": "asc" }, { "span_id": "asc" }, { "received_at": "asc" }]
+}</code></pre>
+  <p><strong>Что делает:</strong> читает все спаны не более чем 100 трейсов страницами. Java вычисляет count, errors, services, start/end и root. <strong>Почему:</strong> это точный streaming accumulator, а не <code>terms + top_hits</code> и не приблизительная агрегация. <code>_source.includes</code> сокращает передачу; исходные timestamps сохраняют наносекунды. Important summary сначала оставляет только live registry IDs и использует точный <code>term</code> по <code>_index=tc-important-span-v1</code>.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchTraceSummaryRepository.java:59 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/OpenSearchImportantTraceSummaryRepository.java:28</code></article>
+
+  <article class="query" id="q-attribute-search"><h3>6.6. Поиск trace IDs по атрибуту: composite DESC</h3>
+<pre><code>POST /_search
+{
+  "size": 0,
+  "track_total_hits": true,
+  "allow_partial_search_results": false,
+  "timeout": "2000ms",
+  "pit": { "id": "PIT_ID_ИЗ_ОТВЕТА", "keep_alive": "2000ms" },
+  "query": { "bool": { "filter": [
+    { "wildcard": { "_index": "tc-attribute-v1-*" } },
+    { "term": { "key": "partner.id" } },
+    { "term": { "value": "partner-42" } },
+    { "range": { "received_at": { "gte": "2026-12-09T00:00:00Z" } } },
+    { "range": { "start_time": { "gte": "2026-12-09T11:00:00Z", "lt": "2026-12-09T12:00:00Z" } } }
+  ] } },
+  "aggs": { "traces": { "composite": {
+    "size": 1000,
+    "sources": [{ "trace_id": { "terms": { "field": "trace_id", "order": "desc" } } }],
+    "after": { "trace_id": "fedcba9876543210fedcba9876543210" }
+  } } }
+}</code></pre>
+  <p><strong>Что делает:</strong> отдаёт уникальные trace IDs одной точной пары key/value. <code>after</code> нужен только продолжению и берётся из <code>after_key</code> предыдущего ответа. <strong>Почему:</strong> composite даёт полный поток уникальных IDs без скрытого terms truncation; один PIT связывает все страницы и последующие summaries.</p>
+  <p>Для N критериев выполняется N таких запросов с разными pairs, а Java пересекает потоки. Возвращаемый трейс удовлетворяет всем критериям, но совпадения могут быть на разных его спанах. Backfill important использует ASC; API — DESC.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchAttributeSearchRepository.java:56 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/TraceIdCursorStream.java:64 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/IntersectingTraceIdStream.java:31</code></article>
+
+  <article class="query" id="q-autocomplete"><h3>6.7. Autocomplete ключей и значений</h3>
+<pre><code>POST /_search
+{
+  "size": 0, "track_total_hits": true,
+  "allow_partial_search_results": false, "timeout": "2000ms",
+  "pit": { "id": "PIT_ID_ИЗ_ОТВЕТА", "keep_alive": "2000ms" },
+  "aggs": { "values": { "composite": {
+    "size": 1000,
+    "sources": [{ "key": { "terms": { "field": "key", "order": "asc" } } }]
+  } } }
+}</code></pre>
+<pre><code>POST /_search
+{
+  "size": 0, "track_total_hits": true,
+  "allow_partial_search_results": false, "timeout": "2000ms",
+  "pit": { "id": "PIT_ID_ИЗ_ОТВЕТА", "keep_alive": "2000ms" },
+  "query": { "bool": { "filter": [
+    { "term": { "key": "partner.id" } },
+    { "prefix": { "value": "partner-" } }
+  ] } },
+  "aggs": { "values": { "composite": {
+    "size": 1000,
+    "sources": [
+      { "key": { "terms": { "field": "key", "order": "asc" } } },
+      { "value": { "terms": { "field": "value", "order": "asc" } } }
+    ]
+  } } }
+}</code></pre>
+  <p><strong>Что делает:</strong> первый запрос перечисляет все distinct keys; второй — значения конкретного key, необязательно по prefix. <strong>Почему:</strong> страницы читаются до исчерпания; для values запрашивается <code>limit+1</code>, чтобы обнаружить переполнение до обрезания REST-ответа. Без prefix второй query содержит только <code>term key</code>.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchAttributeKeyRepository.java:44 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchAttributeKeyRepository.java:78</code></article>
+
+  <article class="query" id="q-correlations"><h3>6.8. Correlation links: OR-кандидаты и batch valuesOf</h3>
+<pre><code>POST /_search
+{
+  "size": 0, "track_total_hits": true,
+  "allow_partial_search_results": false, "timeout": "2000ms",
+  "pit": { "id": "PIT_ID_ИЗ_ОТВЕТА", "keep_alive": "2000ms" },
+  "query": { "bool": {
+    "minimum_should_match": 1,
+    "should": [
+      { "bool": { "filter": [{ "term": { "key": "order.id" } }, { "term": { "value": "o-100" } }] } },
+      { "bool": { "filter": [{ "term": { "key": "payment.id" } }, { "term": { "value": "p-200" } }] } }
+    ]
+  } },
+  "aggs": { "traces": { "composite": {
+    "size": 1000,
+    "sources": [{ "trace_id": { "terms": { "field": "trace_id", "order": "asc" } } }]
+  } } }
+}</code></pre>
+<pre><code>POST /_search
+{
+  "size": 1000, "track_total_hits": true,
+  "allow_partial_search_results": false, "timeout": "2000ms",
+  "pit": { "id": "PIT_ID_ИЗ_ОТВЕТА", "keep_alive": "2000ms" },
+  "_source": { "includes": ["trace_id", "span_id", "key", "value", "start_time"] },
+  "query": { "bool": { "filter": [
+    { "terms": { "trace_id": ["0123456789abcdef0123456789abcdef"] } },
+    { "terms": { "key": ["order.id", "payment.id"] } }
+  ] } },
+  "sort": [
+    { "trace_id": "asc" }, { "start_time": "asc" },
+    { "span_id": "asc" }, { "received_at": "asc" }
+  ]
+}</code></pre>
+  <p><strong>Что делает:</strong> первый запрос находит трейсы хотя бы с одной корреляционной парой; второй одной серией search_after читает нужные keys для всего набора трейсов. <strong>Почему:</strong> OR расширяет связанную операцию, а batch valuesOf устраняет N+1 запросов. При analytics window добавляются те же <code>received_at</code> и <code>start_time</code> ranges. Important adapter предварительно оставляет live IDs.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchTraceAttributeLinks.java:55 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchTraceAttributeLinks.java:115</code></article>
+
+  <article class="query" id="q-important-load"><h3>6.9. Загрузка ordinary batch перед important copy</h3>
+<pre><code>POST /_search
+{
+  "size": 1000, "track_total_hits": true,
+  "allow_partial_search_results": false, "timeout": "2000ms",
+  "pit": { "id": "PIT_ID_ИЗ_ОТВЕТА", "keep_alive": "2000ms" },
+  "query": { "bool": { "filter": [
+    { "wildcard": { "_index": "tc-span-v1-*" } },
+    { "terms": { "trace_id": ["0123456789abcdef0123456789abcdef"] } }
+  ] } },
+  "sort": [
+    { "trace_id": { "order": "asc", "unmapped_type": "keyword" } },
+    { "start_time": { "order": "asc", "unmapped_type": "keyword" } },
+    { "span_id": { "order": "asc", "unmapped_type": "keyword" } },
+    { "received_at": { "order": "asc", "unmapped_type": "keyword" } }
+  ]
+}</code></pre>
+  <p><strong>Что делает:</strong> читает прежние ordinary spans выбранных трейсов в общем PIT span+attribute+resource и объединяет их с текущим, ещё возможно не refreshed, ingest batch. Attribute variant меняет wildcard и добавляет sort <code>key,value</code>. Resource variant фильтрует <code>resource_hash</code> и сортирует <code>resource_hash,seen_at,content_hash</code>.</p>
+  <p><strong>Почему:</strong> позднее совпадение с правилом копирует полный трейс, а не только последний пакет. Текущий batch имеет приоритет при совпадении natural ID.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/OrdinaryImportantBatchLoader.java:46 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/OrdinaryImportantBatchLoader.java:104</code></article>
+
+  <figure class="flow" data-flow data-duration="9000" aria-labelledby="read-flow-title">
+    <p class="flow-title" id="read-flow-title">Один бизнес-ответ — один согласованный PIT</p>
+    <svg viewBox="0 0 760 220" role="img" aria-label="Поисковые критерии проходят через composite потоки, пересекаются и дополняются сводками в одном PIT">
+      <path class="motion-route" id="read-route" d="M82 92 C160 36 210 36 278 92 S400 150 472 92 S596 38 678 92"/>
+      <g class="node hot"><rect x="20" y="62" width="128" height="62" rx="10"/><text x="84" y="87" text-anchor="middle">Search criteria</text><text class="small" x="84" y="105" text-anchor="middle">pairs + time window</text></g>
+      <g class="node"><rect x="210" y="54" width="138" height="78" rx="10"/><text x="279" y="78" text-anchor="middle">Composite streams</text><text class="small" x="279" y="97" text-anchor="middle">criterion 1 … N</text><text class="small" x="279" y="113" text-anchor="middle">after_key pages</text></g>
+      <g class="node"><rect x="408" y="62" width="128" height="62" rx="10"/><text x="472" y="87" text-anchor="middle">k-way AND</text><text class="small" x="472" y="105" text-anchor="middle">bounded Java merge</text></g>
+      <g class="node store"><rect x="600" y="54" width="138" height="78" rx="10"/><text x="669" y="78" text-anchor="middle">Trace summaries</text><text class="small" x="669" y="97" text-anchor="middle">тот же PIT</text><text class="small" x="669" y="113" text-anchor="middle">точный accumulator</text></g>
+      <g class="node store"><rect x="262" y="169" width="236" height="37" rx="8"/><text x="380" y="193" text-anchor="middle">PIT: attribute + span (+ operation)</text></g>
+      <circle class="token" r="6" data-route="read-route" data-offset="0"/><circle class="token alt" r="5" data-route="read-route" data-offset=".4"/><circle class="token" r="4" data-route="read-route" data-offset=".72"/>
+    </svg>
+    <div class="flow-toolbar"><button class="flow-toggle" type="button" aria-pressed="false">Пауза</button><span class="flow-status" aria-live="polite">Ожидает появления на экране</span></div>
+    <figcaption class="flow-description"><strong>Статичное чтение:</strong> каждый критерий — независимый точный поток; пересечение и сводки не видят разные моменты данных. PIT удаляется после ответа. Код: <code>tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchAttributeSearchRepository.java:11</code>.</figcaption>
+  </figure>
+</section>
+
+<section id="important" data-nav>
+  <div class="section-head"><span class="section-number">07</span><div><p class="eyebrow">Долговременные копии</p><h2>Важные трейсы: registry, поиск и cleanup</h2></div></div>
+  <p class="lead">Important children могут физически остаться после истечения срока или частичного cleanup, но не должны быть видимы. Поэтому чтение всегда проверяет live registry: <code>state=LIVE</code> и <code>expires_at &gt; now</code>. DELETING скрывает трейс до завершения удаления.</p>
+
+  <article class="query" id="q-important-search"><h3>7.1. Важное: live registry + attribute intersection</h3>
+<pre><code>POST /_search
+{
+  "size": 0, "track_total_hits": true,
+  "allow_partial_search_results": false, "timeout": "2000ms",
+  "pit": { "id": "PIT_ID_ИЗ_ОТВЕТА", "keep_alive": "2000ms" },
+  "query": { "bool": {
+    "filter": [
+      { "term": { "_index": "tc-important-registry-v1" } },
+      { "range": { "expires_at": { "gt": "2026-12-09T12:00:00Z" } } },
+      { "range": { "first_received_at": { "gte": "2026-12-09T00:00:00Z", "lt": "2026-12-10T00:00:00Z" } } },
+      { "term": { "has_errors": true } },
+      { "nested": { "path": "rule_matches", "query": {
+        "term": { "rule_matches.rule_id": "7a0f53a4-2ed4-4f8b-b82d-c9c8c82c2b11" }
+      } } }
+    ],
+    "must_not": [{ "term": { "state": "DELETING" } }]
+  } },
+  "aggs": { "traces": { "composite": {
+    "size": 1000,
+    "sources": [{ "trace_id": { "terms": { "field": "trace_id", "order": "desc" } } }]
+  } } }
+}</code></pre>
+<pre><code>POST /_search
+{
+  "size": 0, "track_total_hits": true,
+  "allow_partial_search_results": false, "timeout": "2000ms",
+  "pit": { "id": "PIT_ID_ИЗ_ОТВЕТА", "keep_alive": "2000ms" },
+  "query": { "bool": { "filter": [
+    { "term": { "_index": "tc-important-attribute-v1" } },
+    { "term": { "key": "partner.id" } },
+    { "term": { "value": "partner-42" } }
+  ] } },
+  "aggs": { "traces": { "composite": {
+    "size": 1000,
+    "sources": [{ "trace_id": { "terms": { "field": "trace_id", "order": "desc" } } }]
+  } } }
+}</code></pre>
+  <p><strong>Что делает:</strong> первый поток выбирает живые registry; второй создаётся для каждой attribute pair. Java пересекает их с остальными потоками. <code>has_errors</code> и nested <code>rule_matches</code> добавляются только при соответствующих фильтрах UI.</p>
+  <p><strong>Почему:</strong> один PIT связывает registry и attributes, а realtime registry дополнительно используется при чтении children и summaries. Nested rule filter относится к сохранённому snapshot правила, а не к его текущим настройкам.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/OpenSearchImportantTraceSearchRepository.java:45 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/OpenSearchImportantTraceSearchRepository.java:98</code></article>
+
+  <article class="query" id="q-important-backfill"><h3>7.2. Backfill: ordinary attribute candidates ASC</h3>
+<pre><code>POST /_search
+{
+  "size": 0, "track_total_hits": true,
+  "allow_partial_search_results": false, "timeout": "2000ms",
+  "pit": { "id": "PIT_ID_ИЗ_ОТВЕТА", "keep_alive": "2000ms" },
+  "query": { "bool": { "filter": [
+    { "term": { "key": "partner.id" } },
+    { "term": { "value": "partner-42" } }
+  ] } },
+  "aggs": { "traces": { "composite": {
+    "size": 1000,
+    "sources": [{ "trace_id": { "terms": { "field": "trace_id", "order": "asc" } } }],
+    "after": { "trace_id": "0123456789abcdef0123456789abcdef" }
+  } } }
+}</code></pre>
+  <p><strong>Что делает:</strong> ищет ordinary trace IDs для отложенного применения нового important rule. UUID zero превращается в отсутствие cursor, последующие страницы используют ASC after. <strong>Почему:</strong> bounded intersection можно возобновить после сбоя, не материализуя все совпадения и не применяя API-окно ordinary search, которого у backfill-фильтра нет.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/OpenSearchImportantTraceWriter.java:120</code></article>
+
+  <article class="query" id="q-important-stats"><h3>7.3. Точные totals важных трейсов</h3>
+<pre><code>POST /_search
+{
+  "size": 1000, "track_total_hits": true,
+  "allow_partial_search_results": false, "timeout": "2000ms",
+  "pit": { "id": "PIT_ID_ИЗ_ОТВЕТА", "keep_alive": "2000ms" },
+  "_source": { "includes": ["trace_id", "has_errors"] },
+  "query": { "bool": {
+    "filter": [
+      { "term": { "_index": "tc-important-registry-v1" } },
+      { "range": { "expires_at": { "gt": "2026-12-09T12:00:00Z" } } },
+      { "range": { "first_received_at": { "gte": "2026-12-09T00:00:00Z", "lt": "2026-12-10T00:00:00Z" } } }
+    ],
+    "must_not": [{ "term": { "state": "DELETING" } }]
+  } },
+  "sort": [{ "trace_id": "asc" }]
+}</code></pre>
+  <p><strong>Что делает:</strong> читает registry страницами search_after и считает total/errors в Java; attribute criteria в stats отдельно не применяются. <strong>Почему:</strong> один registry document на трейс даёт точные счётчики без <code>cardinality</code>; ограниченный <code>_source</code> не тащит snapshots правил.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/OpenSearchImportantTraceSearchRepository.java:63</code></article>
+
+  <article class="query" id="q-important-resources"><h3>7.4. Important resources с последующей live-проверкой</h3>
+<pre><code>POST /_search
+{
+  "size": 1000, "track_total_hits": true,
+  "allow_partial_search_results": false, "timeout": "2000ms",
+  "pit": { "id": "PIT_ID_ИЗ_ОТВЕТА", "keep_alive": "2000ms" },
+  "query": { "terms": { "resource_hash": ["fedcba9876543210"] } },
+  "sort": [
+    { "trace_id": "asc" }, { "resource_hash": "asc" }, { "content_hash": "asc" }
+  ]
+}</code></pre>
+  <p><strong>Что делает:</strong> читает ресурсы по hashes страницами. Для trace IDs текущей страницы затем выполняются realtime registry GET; resources expired/DELETING отбрасываются. <strong>Почему:</strong> PIT фиксирует children, но актуальная видимость определяется registry на момент ответа. Дедупликация по resource hash выполняется в Java.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/OpenSearchImportantTraceReader.java:86 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/OpenSearchImportantTraceMetadataRepository.java:23</code></article>
+
+  <article class="query" id="q-expired"><h3>7.5. Выбор expired или прерванных DELETING registry</h3>
+<pre><code>POST /tc-important-registry-v1/_search
+{
+  "size": 100,
+  "track_total_hits": true,
+  "seq_no_primary_term": true,
+  "query": { "bool": {
+    "minimum_should_match": 1,
+    "should": [
+      { "range": { "expires_at": { "lte": "2026-12-09T12:00:00Z" } } },
+      { "term": { "state": "DELETING" } }
+    ]
+  } },
+  "sort": ["expires_at", "trace_id"]
+}</code></pre>
+  <p><strong>Что делает:</strong> выбирает ограниченную cleanup-страницу вместе с seq/term. LIVE CAS-переводится в DELETING с новым nonzero fencing token; прежний DELETING продолжается с тем же token. LIVE, у которого expiry успели продлить, пропускается.</p>
+  <p><strong>Почему:</strong> после сбоя повтор видит незавершённую работу. Пока идёт cleanup, registry скрывает children. Token перечитывается realtime перед каждым family, поэтому смена владельца останавливает destructive steps.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/OpenSearchImportantTraceMaintenanceRepository.java:30</code></article>
+
+  <article class="query" id="q-orphans"><h3>7.6. Поиск orphaned important resources</h3>
+<pre><code>POST /tc-important-resource-v1/_search
+{
+  "size": 100,
+  "track_total_hits": true,
+  "query": { "match_all": {} },
+  "sort": ["trace_id", "resource_hash"]
+}
+
+POST /tc-important-span-v1/_search
+{
+  "size": 0,
+  "track_total_hits": true,
+  "query": { "bool": { "filter": [
+    { "term": { "trace_id": "0123456789abcdef0123456789abcdef" } },
+    { "term": { "resource_hash": "fedcba9876543210" } }
+  ] } }
+}</code></pre>
+  <p><strong>Что делает:</strong> перечисляет resources и для каждого проверяет точное число ссылающихся spans. При <code>hits.total.value=0</code> resource удаляется точным <code>delete_by_query</code> из следующего примера с дополнительным <code>term resource_hash</code>. <strong>Почему:</strong> проверка основана на фактических ссылках, а не на предположении о порядке предыдущего cleanup.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/OpenSearchImportantTraceMaintenanceRepository.java:85</code></article>
+
+  <article class="query" id="q-important-delete"><h3>7.7. Синхронное удаление children и финальный CAS registry</h3>
+<pre><code>POST /tc-important-attribute-v1/_delete_by_query?routing=0123456789abcdef0123456789abcdef&amp;conflicts=abort&amp;refresh=true&amp;wait_for_completion=true
+{
+  "query": { "term": { "trace_id": "0123456789abcdef0123456789abcdef" } }
+}</code></pre>
+<pre><code>DELETE /tc-important-registry-v1/_doc/0123456789abcdef0123456789abcdef?routing=0123456789abcdef0123456789abcdef&amp;if_seq_no=21&amp;if_primary_term=1&amp;refresh=true</code></pre>
+  <p><strong>Что делает:</strong> удаляет attributes, затем spans, затем resources одного трейса; registry удаляется последним. <strong>Почему:</strong> <code>conflicts=abort</code> не позволяет принять частичное удаление при concurrent mutation; <code>wait_for_completion=true</code> не создаёт неограниченные background tasks. Timeout, version conflicts и failures отклоняются. DELETING и token позволяют безопасно повторить операцию.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/OpenSearchImportantTraceMaintenanceRepository.java:119 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/ImportantOpenSearchStore.java:143</code>
+  <span class="docs"><a href="https://docs.opensearch.org/latest/api-reference/document-apis/delete-by-query/">Официальная документация: Delete by Query API</a></span></article>
+</section>
+
+<section id="operations" data-nav>
+  <div class="section-head"><span class="section-number">08</span><div><p class="eyebrow">Служебное состояние</p><h2>Настройки, очередь, leases и операции</h2></div></div>
+  <article class="query" id="q-settings"><h3>8.1. Settings: realtime CRUD с domain version + CAS</h3>
+<pre><code>GET /tc-settings-v1/_doc/important_rule:7a0f53a4-2ed4-4f8b-b82d-c9c8c82c2b11?realtime=true
+
+PUT /tc-settings-v1/_create/important_rule:7a0f53a4-2ed4-4f8b-b82d-c9c8c82c2b11?refresh=wait_for&amp;wait_for_active_shards=1
+{ "schema_version": 1, "kind": "important_rule", "id": "7a0f53a4-2ed4-4f8b-b82d-c9c8c82c2b11", "name": "VIP partners", "version": 1, "enabled": true }
+
+PUT /tc-settings-v1/_doc/important_rule:7a0f53a4-2ed4-4f8b-b82d-c9c8c82c2b11?if_seq_no=5&amp;if_primary_term=1&amp;refresh=wait_for&amp;wait_for_active_shards=1
+{ "schema_version": 1, "kind": "important_rule", "id": "7a0f53a4-2ed4-4f8b-b82d-c9c8c82c2b11", "name": "VIP partners", "version": 2, "enabled": true }
+
+DELETE /tc-settings-v1/_doc/important_rule:7a0f53a4-2ed4-4f8b-b82d-c9c8c82c2b11?if_seq_no=6&amp;if_primary_term=1&amp;refresh=wait_for&amp;wait_for_active_shards=1</code></pre>
+  <p><strong>Что делает:</strong> создаёт, читает, полностью заменяет и удаляет один document. Перед update/delete realtime GET проверяет ещё и доменное поле <code>version</code>. <strong>Почему:</strong> deterministic <code>kind:UUID</code> разделяет правила и widgets даже при одинаковом UUID; <code>_create</code> не перезаписывает дубликат, а CAS не теряет concurrent updates. <code>refresh=wait_for</code> делает изменение сразу доступным следующему search.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/settings/OpenSearchSettingsStore.java:50 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/settings/OpenSearchSettingsStore.java:78 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/settings/OpenSearchSettingsStore.java:94</code></article>
+
+  <article class="query" id="q-settings-list"><h3>8.2. Полный snapshot правил или widgets</h3>
+<pre><code>POST /_search
+{
+  "size": 100, "track_total_hits": true,
+  "allow_partial_search_results": false, "timeout": "2000ms",
+  "pit": { "id": "PIT_ID_ИЗ_ОТВЕТА", "keep_alive": "2000ms" },
+  "query": { "term": { "kind": "important_rule" } },
+  "sort": [{ "name": "asc" }, { "id": "asc" }],
+  "search_after": ["VIP partners", "7a0f53a4-2ed4-4f8b-b82d-c9c8c82c2b11"]
+}</code></pre>
+  <p><strong>Что делает:</strong> читает все documents одного kind в одном PIT; для widgets filter = <code>analytics_widget</code>, sort = <code>position,id</code>. <code>search_after</code> присутствует только на следующей странице. <strong>Почему:</strong> ingest загружает новый полный snapshot правил на каждый batch без revision shortcut; уникальный ID последним sort key исключает пропуски и повторы.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/settings/OpenSearchSettingsStore.java:110 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/settings/OpenSearchImportantRuleRepository.java:60 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/settings/OpenSearchAnalyticsWidgetRepository.java:30</code></article>
+
+  <article class="query" id="q-work"><h3>8.3. Versioned work queue: pending и request/markProcessed</h3>
+<pre><code>POST /_search
+{
+  "size": 100, "track_total_hits": true,
+  "allow_partial_search_results": false, "timeout": "2000ms",
+  "pit": { "id": "PIT_ID_ИЗ_ОТВЕТА", "keep_alive": "2000ms" },
+  "query": { "term": { "pending": true } },
+  "sort": [{ "trace_id": "asc" }]
+}
+
+GET /tc-operation-work-v1/_doc/0123456789abcdef0123456789abcdef?realtime=true
+
+PUT /tc-operation-work-v1/_doc/0123456789abcdef0123456789abcdef?refresh=wait_for&amp;wait_for_active_shards=1&amp;if_seq_no=9&amp;if_primary_term=1
+{ "schema_version": 1, "trace_id": "0123456789abcdef0123456789abcdef", "request_version": 4, "processed_version": 3, "pending": true, "last_requested_at": "2026-12-09T12:00:00Z", "fencing_token": 7 }</code></pre>
+  <p><strong>Что делает:</strong> scheduler получает ASC-страницу pending. Request realtime-читает document и увеличивает <code>request_version</code>; create использует <code>op_type=create</code>. <code>markProcessed</code> закрывает только захваченную версию текущим fencing owner: записывает <code>processed_version=request_version</code>, <code>pending=false</code>.</p>
+  <p><strong>Почему:</strong> request, пришедший во время project, остаётся pending с новой версией. Повтор processed идемпотентен, а stop-the-world прежнего scheduler не может закрыть работу нового владельца.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/operation/OpenSearchOperationWorkRequestRepository.java:71 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/operation/OpenSearchOperationWorkRequestRepository.java:100 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/operation/OpenSearchOperationWorkRequestRepository.java:161</code></article>
+
+  <article class="query" id="q-work-cleanup"><h3>8.4. Удаление completed work</h3>
+<pre><code>POST /tc-operation-work-v1/_delete_by_query?refresh=true
+{
+  "conflicts": "abort",
+  "query": { "bool": { "filter": [
+    { "term": { "pending": false } },
+    { "range": { "last_requested_at": { "lt": "2026-12-09T00:00:00Z" } } },
+    { "exists": { "field": "processed_version" } }
+  ] } }
+}</code></pre>
+  <p><strong>Что делает:</strong> удаляет только закрытые и достаточно старые queue documents. <strong>Почему:</strong> <code>exists processed_version</code> не даёт принять просто <code>pending=false</code> за доказанное завершение; conflicts и failures не скрываются.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/operation/OpenSearchOperationWorkRequestRepository.java:142</code></article>
+
+  <article class="query" id="q-requeue"><h3>8.5. Requeue ordinary и live important</h3>
+<pre><code>POST /_search
+{
+  "size": 0, "track_total_hits": true,
+  "allow_partial_search_results": false, "timeout": "2000ms",
+  "pit": { "id": "PIT_ID_ИЗ_ОТВЕТА", "keep_alive": "2000ms" },
+  "query": { "wildcard": { "_index": "tc-span-v1-*" } },
+  "aggs": { "traces": { "composite": {
+    "size": 1000,
+    "sources": [{ "trace_id": { "terms": { "field": "trace_id", "order": "desc" } } }]
+  } } }
+}</code></pre>
+<pre><code>POST /_search
+{
+  "size": 0, "track_total_hits": true,
+  "allow_partial_search_results": false, "timeout": "2000ms",
+  "pit": { "id": "PIT_ID_ИЗ_ОТВЕТА", "keep_alive": "2000ms" },
+  "query": { "bool": {
+    "filter": [{ "range": { "expires_at": { "gt": "2026-12-09T12:00:00Z" } } }],
+    "must_not": [{ "term": { "state": "DELETING" } }]
+  } },
+  "aggs": { "traces": { "composite": {
+    "size": 1000,
+    "sources": [{ "trace_id": { "terms": { "field": "trace_id", "order": "desc" } } }]
+  } } }
+}</code></pre>
+  <p><strong>Что делает:</strong> после reset перечисляет все ordinary IDs и все live important IDs отдельными PIT streams; каждая страница публикуется той же versioned request CAS-операцией. <strong>Почему:</strong> pending queue не ограничивается checkpoint high-watermark и не теряет трейсы при смене definition fingerprint.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/operation/OpenSearchOperationWorkRequestRepository.java:135 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/operation/OpenSearchOperationWorkRequestRepository.java:220</code></article>
+
+  <article class="query" id="q-lease"><h3>8.6. Lease acquire / renew / release / validate</h3>
+<pre><code>GET /tc-lease-v1/_doc/operation-projection?realtime=true
+
+PUT /tc-lease-v1/_doc/operation-projection?refresh=wait_for&amp;wait_for_active_shards=1&amp;op_type=create
+{ "schema_version": 1, "name": "operation-projection", "owner": "query-api-1", "acquired_at": "2026-12-09T12:00:00Z", "expires_at": "2026-12-09T12:00:30Z", "fencing_token": 1 }
+
+PUT /tc-lease-v1/_doc/operation-projection?if_seq_no=12&amp;if_primary_term=1&amp;refresh=wait_for&amp;wait_for_active_shards=1
+{ "schema_version": 1, "name": "operation-projection", "owner": "query-api-1", "acquired_at": "2026-12-09T12:00:00Z", "expires_at": "2026-12-09T12:01:00Z", "fencing_token": 2 }</code></pre>
+  <p><strong>Что делает:</strong> acquire создаёт lease или увеличивает token у expired/собственного lease; renew проверяет точные owner/token и неистёкший expiry, затем увеличивает token. Release не удаляет document, а делает <code>expires_at=now</code> тем же CAS. Current/validate — повторные realtime GET без изменения.</p>
+  <p><strong>Почему:</strong> сохранённый fencing token остаётся монотонной историей даже после release→reacquire. Прежний owner не может выполнить destructive write после takeover. Ordinary retention использует lease <code>ordinary-retention</code>.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/operation/OpenSearchLeaseRepository.java:34 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/operation/OpenSearchLeaseRepository.java:66 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/operation/OpenSearchLeaseRepository.java:87</code></article>
+
+  <article class="query" id="q-operation-scan"><h3>8.7. Operation scan с обязательным фильтром <code>_index</code></h3>
+<pre><code>POST /_search
+{
+  "size": 1000, "track_total_hits": true,
+  "allow_partial_search_results": false, "timeout": "2000ms",
+  "seq_no_primary_term": true,
+  "pit": { "id": "PIT_ID_ИЗ_ОТВЕТА", "keep_alive": "2000ms" },
+  "query": { "bool": { "filter": [
+    { "term": { "_index": "tc-operation-v1" } },
+    { "term": { "definition_name": "checkout" } }
+  ] } },
+  "sort": [{ "id": { "order": "asc", "unmapped_type": "keyword" } }]
+}</code></pre>
+  <p><strong>Что делает:</strong> читает страницы operation documents; <code>definition_name</code> опускается для scan всех definitions. <strong>Почему обязателен <code>_index</code>:</strong> analytics PIT также включает span и attribute; без фильтра их documents попали бы в operation reader и сломали mapping/merge.</p>
+  <p>Java разрешает цепочки <code>merged_into</code> до live winner и дедуплицирует winner. Nested <code>members/correlations</code> проверяются в Java после scan: текущий код не отправляет nested query по операциям. Important operations использует тот же scan, затем применяет <code>[from,to)</code> по <code>started_at</code>, errorsOnly, keyset <code>(startedAt,id)</code> и candidate expiry в Java; окончательную live-проверку members делает realtime registry.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/operation/OperationDocumentStore.java:91 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/operation/OpenSearchOperationProjectionRepository.java:351 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/operation/OpenSearchImportantOperationRepository.java:54</code></article>
+
+  <article class="query" id="q-operation-cas"><h3>8.8. Operation winner, tombstone и cleanup</h3>
+<pre><code>GET /tc-operation-v1/_doc/7a0f53a4-2ed4-4f8b-b82d-c9c8c82c2b11?realtime=true
+
+PUT /tc-operation-v1/_doc/7a0f53a4-2ed4-4f8b-b82d-c9c8c82c2b11?refresh=wait_for&amp;wait_for_active_shards=1&amp;if_seq_no=14&amp;if_primary_term=1
+{ "schema_version": 1, "id": "7a0f53a4-2ed4-4f8b-b82d-c9c8c82c2b11", "definition_name": "checkout", "generation": 1, "started_at": "2026-12-09T11:59:59Z", "ended_at": "2026-12-09T12:00:01Z", "has_errors": false, "updated_at": "2026-12-09T12:00:02Z", "fencing_token": 2, "members": [], "correlations": [] }
+
+DELETE /tc-operation-v1/_doc/7a0f53a4-2ed4-4f8b-b82d-c9c8c82c2b11?if_seq_no=15&amp;if_primary_term=1&amp;refresh=wait_for&amp;wait_for_active_shards=1</code></pre>
+  <p><strong>Что делает:</strong> создаёт deterministic winner (<code>op_type=create</code>) или CAS-заменяет его. Losers после успешного winner CAS превращаются в documents с <code>merged_into=winnerId</code>. Cleanup удаляет expired live operations и старые tombstones тем же CAS.</p>
+  <p><strong>Почему:</strong> слияние пересекающихся операций выбирает минимальный UUID, поэтому результат не зависит от порядка обнаружения. Tombstones не дают вернуть дубли, а fencing token отсекает прежнего projector owner. Merge сам выполняется в Java, не скриптом OpenSearch.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/operation/OperationDocumentStore.java:39 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/operation/OpenSearchOperationProjectionRepository.java:151 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/operation/OpenSearchOperationProjectionRepository.java:287</code></article>
+
+  <article class="query" id="q-checkpoint"><h3>8.9. Checkpoint: realtime GET и generation/fencing CAS</h3>
+<pre><code>GET /tc-operation-checkpoint-v1/_doc/checkout?realtime=true
+
+PUT /tc-operation-checkpoint-v1/_doc/checkout?refresh=wait_for&amp;wait_for_active_shards=1&amp;if_seq_no=4&amp;if_primary_term=1
+{ "schema_version": 1, "definition_name": "checkout", "definition_fingerprint": "FINGERPRINT", "generation": 2, "last_received_at": null, "last_trace_id": null, "projected_at": "2026-12-09T12:00:00Z", "fencing_token": 2 }</code></pre>
+  <p><strong>Что делает:</strong> читает/записывает checkpoint, generation и token. Новый document использует <code>op_type=create</code>, существующий — seq/term. <strong>Почему:</strong> reset сначала увеличивает generation, затем удаляет старые documents и requeue; старый owner не может перезаписать checkpoint с более новым fencing token. Pending queue никогда не ограничивается high-water полями checkpoint.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/operation/OpenSearchOperationProjectionRepository.java:116 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/operation/OpenSearchOperationProjectionRepository.java:496</code></article>
+
+  <article class="query" id="q-latest-received"><h3>8.10. Последний receivedAt среди definition keys</h3>
+<pre><code>POST /_search
+{
+  "size": 1, "track_total_hits": true,
+  "allow_partial_search_results": false, "timeout": "2000ms",
+  "pit": { "id": "PIT_ID_ИЗ_ОТВЕТА", "keep_alive": "2000ms" },
+  "query": { "bool": { "filter": [
+    { "wildcard": { "_index": "tc-attribute-v1-*" } },
+    { "terms": { "key": ["order.id", "payment.id"] } }
+  ] } },
+  "sort": [{ "received_at": "desc" }]
+}</code></pre>
+  <p><strong>Что делает:</strong> возвращает один самый свежий attribute среди ключей definition. <strong>Почему:</strong> это диагностическая временная отметка retained ordinary aliases, полученная простым reverse sort без JDBC и без полного scan.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/operation/OpenSearchOperationProjectionRepository.java:324</code></article>
+</section>
+
+<section id="analytics" data-nav>
+  <div class="section-head"><span class="section-number">09</span><div><p class="eyebrow">Точные счётчики</p><h2>Аналитика трейсов и операций</h2></div></div>
+  <p class="lead">Analytics повторно использует attribute intersection, PIT streams и operation scan. Приблизительная <code>cardinality</code>, <code>top_hits</code> и скрытое ограничение buckets не применяются.</p>
+
+  <article class="query" id="q-analytics-ids"><h3>9.1. Trace IDs без attribute criteria</h3>
+<pre><code>POST /_search
+{
+  "size": 0, "track_total_hits": true,
+  "allow_partial_search_results": false, "timeout": "2000ms",
+  "pit": { "id": "PIT_ID_ИЗ_ОТВЕТА", "keep_alive": "2000ms" },
+  "query": { "bool": { "filter": [
+    { "wildcard": { "_index": "tc-span-v1-*" } },
+    { "range": { "received_at": { "gte": "2026-12-09T00:00:00Z" } } },
+    { "range": { "start_time": { "gte": "2026-12-09T11:00:00Z", "lt": "2026-12-09T12:00:00Z" } } }
+  ] } },
+  "aggs": { "traces": { "composite": {
+    "size": 1000,
+    "sources": [{ "trace_id": { "terms": { "field": "trace_id", "order": "desc" } } }]
+  } } }
+}</code></pre>
+  <p><strong>Что делает:</strong> отдаёт distinct trace IDs в окне. Если criteria непусты, вместо этого используется ordinary attribute intersection из раздела 6.6 с теми же ranges. <strong>Почему:</strong> обе ветви дают точную последовательность страниц по 1000 IDs; scalar count — это сумма размеров страниц, а не оценка.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchAnalyticsRepository.java:69 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchAnalyticsRepository.java:263</code></article>
+
+  <article class="query" id="q-analytics-errors"><h3>9.2. Error IDs текущей страницы: terms + filter</h3>
+<pre><code>POST /_search
+{
+  "size": 0, "track_total_hits": true,
+  "allow_partial_search_results": false, "timeout": "2000ms",
+  "pit": { "id": "PIT_ID_ИЗ_ОТВЕТА", "keep_alive": "2000ms" },
+  "query": { "bool": { "filter": [
+    { "wildcard": { "_index": "tc-span-v1-*" } },
+    { "terms": { "trace_id": ["0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210"] } },
+    { "range": { "received_at": { "gte": "2026-12-09T00:00:00Z" } } },
+    { "range": { "start_time": { "gte": "2026-12-09T11:00:00Z", "lt": "2026-12-09T12:00:00Z" } } }
+  ] } },
+  "aggs": { "traces": {
+    "terms": { "field": "trace_id", "size": 2 },
+    "aggs": { "errors": { "filter": { "term": { "status_code": 2 } } } }
+  } }
+}</code></pre>
+  <p><strong>Что делает:</strong> строит bucket для каждого trace ID текущей страницы и считает в нём спаны с error status. IDs с <code>errors.doc_count &gt; 0</code> попадают в error set.</p>
+  <p><strong>Почему:</strong> <code>terms.size</code> равен числу переданных IDs, а <code>sum_other_doc_count</code> обязан быть нулём. Иначе ответ отклоняется, а не обрезается молча. Scalar errors и grouped errors затем вычисляются точно в Java.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchAnalyticsRepository.java:277</code></article>
+
+  <article class="query" id="q-analytics-groups"><h3>9.3. Group values для trace/operation groups</h3>
+<pre><code>POST /_search
+{
+  "size": 1000, "track_total_hits": true,
+  "allow_partial_search_results": false, "timeout": "2000ms",
+  "pit": { "id": "PIT_ID_ИЗ_ОТВЕТА", "keep_alive": "2000ms" },
+  "_source": { "includes": ["trace_id", "span_id", "value", "start_time", "received_at"] },
+  "query": { "bool": { "filter": [
+    { "terms": { "trace_id": ["0123456789abcdef0123456789abcdef"] } },
+    { "term": { "key": "partner.id" } },
+    { "range": { "received_at": { "gte": "2026-12-09T00:00:00Z" } } },
+    { "range": { "start_time": { "gte": "2026-12-09T11:00:00Z", "lt": "2026-12-09T12:00:00Z" } } }
+  ] } },
+  "sort": [
+    { "trace_id": { "order": "asc", "unmapped_type": "keyword" } },
+    { "start_time": { "order": "asc", "unmapped_type": "date" } },
+    { "span_id": { "order": "asc", "unmapped_type": "keyword" } },
+    { "received_at": { "order": "asc", "unmapped_type": "date" } }
+  ]
+}</code></pre>
+  <p><strong>Что делает:</strong> читает group values для текущих trace IDs. Trace groups дедуплицируют <code>(traceId,value)</code>. Operation groups сначала получают live winners общим operation scan, собирают все member IDs и дедуплицируют <code>(operationId,value)</code>, поэтому несколько members не увеличивают счёт операции.</p>
+  <p><strong>Почему:</strong> search_after читает все значения страницами; сортировка результата <code>(count DESC,value ASC)</code> и предел 21 bucket выполняются в Java. Для operation analytics без criteria дополнительно применяется <code>started_at [from,to)</code>; с criteria winner включается, если хотя бы один member входит в точное trace-ID intersection. Опциональный <code>definition_name</code> добавляется к operation scan.</p>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchAnalyticsRepository.java:97 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchAnalyticsRepository.java:144 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchAnalyticsRepository.java:180 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchAnalyticsRepository.java:312</code></article>
+</section>
+
+<section id="responses" data-nav>
+  <div class="section-head"><span class="section-number">10</span><div><p class="eyebrow">Не только HTTP 200</p><h2>Что проект проверяет в ответах</h2></div></div>
+  <p>Успешный HTTP status не всегда означает полный результат. Адаптеры рассматривают ответ как контракт и отклоняют неполные данные, чтобы UI не показывал правдоподобную, но неполную картину.</p>
+  <div class="table-wrap"><table class="contract"><thead><tr><th>Операция</th><th>Обязательная проверка</th><th>Зачем</th></tr></thead><tbody>
+    <tr><td>PIT create</td><td><code>allow_partial_pit_creation=false</code>; нет failed/incomplete shards.</td><td>Нельзя строить «согласованный» ответ на части snapshot.</td></tr>
+    <tr><td>PIT search</td><td><code>timed_out=false</code>, все shards successful, <code>total.relation=eq</code>, <code>allow_partial_search_results=false</code>.</td><td>Timeout или partial results не превращаются в пустой/короткий ответ.</td></tr>
+    <tr><td>Composite</td><td>Следующая страница использует возвращённый <code>after_key</code>; особая проверка <code>terminated_early</code>.</td><td>Полный поток уникальных IDs/values без приблизительного остатка.</td></tr>
+    <tr><td>Terms errors</td><td><code>sum_other_doc_count=0</code>.</td><td>Исключает скрытое отбрасывание trace buckets.</td></tr>
+    <tr><td>Bulk</td><td>Число items совпадает с actions; каждый item 201 или доказанный 409; shards complete.</td><td>Bulk не транзакционен и может быть частично принят.</td></tr>
+    <tr><td>Realtime/CAS</td><td>409 вызывает reread/retry; missing index отличается от missing document.</td><td>Не выдаёт конфликт версии за успех и не скрывает storage failure.</td></tr>
+    <tr><td>Delete by query</td><td><code>timed_out=false</code>, <code>version_conflicts=0</code>, пустые <code>failures</code>.</td><td>Уже удалённые documents не откатываются; неполное удаление повторяется.</td></tr>
+    <tr><td>PIT delete</td><td>Ответ содержит ровно один matching PIT с <code>successful=true</code>; permit освобождается всегда.</td><td>Серверные contexts не накапливаются до keep_alive.</td></tr>
+  </tbody></table></div>
+  <code class="path">tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/query/OpenSearchReadSession.java:78 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/write/OpenSearchBulkExecutor.java:165 · tcs-v2/tc-opensearch/src/main/java/ru/aasmc/tracing/collector/opensearch/important/OpenSearchImportantTraceMaintenanceRepository.java:133</code>
+  <div class="warning"><p><strong>Практический вывод для Dev Tools:</strong> при ручной диагностике не ограничивайтесь <code>hits.hits</code>. Смотрите <code>_shards</code>, <code>timed_out</code>, <code>hits.total.relation</code>, aggregation <code>after_key/sum_other_doc_count</code>, а для Bulk и delete — результат каждой операции.</p></div>
+</section>
+
+<section id="catalog" data-nav>
+  <div class="section-head"><span class="section-number">11</span><div><p class="eyebrow">Навигация по реализации</p><h2>Полный каталог обращений</h2></div></div>
+  <p>Таблица — контрольный перечень production code. Ссылки ведут на соответствующий HTTP/JSON-пример выше.</p>
+  <div class="table-wrap"><table class="contract"><thead><tr><th>Сценарий</th><th>HTTP API</th><th>Пример</th></tr></thead><tbody>
+    <tr><td>Health</td><td><code>GET /</code></td><td><a href="#q-info">4.7</a></td></tr>
+    <tr><td>Cluster contract</td><td><code>PUT /_cluster/settings</code></td><td><a href="#q-cluster-settings">4.1</a></td></tr>
+    <tr><td>Templates</td><td><code>GET/PUT /_index_template/{name}</code></td><td><a href="#q-template">4.2</a></td></tr>
+    <tr><td>Concrete indices</td><td><code>HEAD/PUT /{index}</code></td><td><a href="#q-index">4.3</a></td></tr>
+    <tr><td>Schema verification</td><td><code>GET /{index}/_mapping</code>, <code>GET /{index}/_settings</code></td><td><a href="#q-mapping-settings">4.4</a></td></tr>
+    <tr><td>Buckets и aliases</td><td><code>GET /_cat/indices/{pattern}</code>, <code>GET /_alias/{alias}</code>, <code>POST /_aliases</code></td><td><a href="#q-cat-alias">4.5</a></td></tr>
+    <tr><td>Ordinary retention</td><td><code>DELETE /{bucket}</code></td><td><a href="#q-delete-index">4.6</a></td></tr>
+    <tr><td>Ordinary/important children</td><td><code>POST /_bulk</code> с <code>create</code></td><td><a href="#q-bulk">5.1</a></td></tr>
+    <tr><td>Duplicate proof</td><td><code>GET /{index}/_doc/{id}?realtime=true</code></td><td><a href="#q-duplicate-get">5.2</a></td></tr>
+    <tr><td>Important existing IDs</td><td><code>GET /tc-important-span-v1/_mget</code></td><td><a href="#q-mget">5.3</a></td></tr>
+    <tr><td>Registry/resource mutations</td><td>realtime GET, <code>PUT _doc</code>, create/CAS</td><td><a href="#q-important-cas">5.4</a></td></tr>
+    <tr><td>Read sessions</td><td><code>POST …/_search/point_in_time</code>, <code>DELETE /_search/point_in_time</code></td><td><a href="#q-pit">6.1</a></td></tr>
+    <tr><td>Trace spans</td><td>PIT search + term/range + search_after</td><td><a href="#q-spans">6.2</a></td></tr>
+    <tr><td>Resources</td><td>realtime GET или PIT terms/search_after</td><td><a href="#q-resources">6.3</a></td></tr>
+    <tr><td>Span → traces</td><td>PIT exact span_id + DESC search_after</td><td><a href="#q-span-id">6.4</a></td></tr>
+    <tr><td>Summaries</td><td>PIT terms + family filter + streaming hits</td><td><a href="#q-summaries">6.5</a></td></tr>
+    <tr><td>Attribute search</td><td>PIT exact pairs + composite + after_key + k-way AND</td><td><a href="#q-attribute-search">6.6</a></td></tr>
+    <tr><td>Autocomplete</td><td>composite key или key/value + optional prefix</td><td><a href="#q-autocomplete">6.7</a></td></tr>
+    <tr><td>Correlations</td><td>bool should + composite; terms + search_after</td><td><a href="#q-correlations">6.8</a></td></tr>
+    <tr><td>Important source batch</td><td>Общий PIT span/attribute/resource</td><td><a href="#q-important-load">6.9</a></td></tr>
+    <tr><td>Important search</td><td>Live registry + attribute composite streams</td><td><a href="#q-important-search">7.1</a></td></tr>
+    <tr><td>Important backfill</td><td>Ordinary attribute composite ASC</td><td><a href="#q-important-backfill">7.2</a></td></tr>
+    <tr><td>Important stats</td><td>Registry search_after + Java totals</td><td><a href="#q-important-stats">7.3</a></td></tr>
+    <tr><td>Important resources</td><td>Terms/search_after + realtime registry</td><td><a href="#q-important-resources">7.4</a></td></tr>
+    <tr><td>Expired selection</td><td>Direct registry search + seq_no_primary_term</td><td><a href="#q-expired">7.5</a></td></tr>
+    <tr><td>Orphan resources</td><td>match_all + exact reference count</td><td><a href="#q-orphans">7.6</a></td></tr>
+    <tr><td>Important cleanup</td><td><code>POST …/_delete_by_query</code>, CAS DELETE registry</td><td><a href="#q-important-delete">7.7</a></td></tr>
+    <tr><td>Settings CRUD</td><td>GET, <code>PUT _create</code>, CAS PUT/DELETE</td><td><a href="#q-settings">8.1</a></td></tr>
+    <tr><td>Settings snapshot</td><td>PIT kind + search_after</td><td><a href="#q-settings-list">8.2</a></td></tr>
+    <tr><td>Work queue</td><td>pending search + realtime versioned CAS</td><td><a href="#q-work">8.3</a></td></tr>
+    <tr><td>Completed cleanup</td><td><code>POST /tc-operation-work-v1/_delete_by_query</code></td><td><a href="#q-work-cleanup">8.4</a></td></tr>
+    <tr><td>Requeue</td><td>Ordinary span + live registry composite streams</td><td><a href="#q-requeue">8.5</a></td></tr>
+    <tr><td>Leases</td><td>Realtime GET + create/CAS PUT</td><td><a href="#q-lease">8.6</a></td></tr>
+    <tr><td>Operation projection/read</td><td>PIT exact _index/definition + search_after</td><td><a href="#q-operation-scan">8.7</a></td></tr>
+    <tr><td>Winner/tombstone/cleanup</td><td>Realtime GET + CAS PUT/DELETE</td><td><a href="#q-operation-cas">8.8</a></td></tr>
+    <tr><td>Checkpoint</td><td>Realtime GET + generation/fencing CAS</td><td><a href="#q-checkpoint">8.9</a></td></tr>
+    <tr><td>Latest receivedAt</td><td>PIT definition keys + received_at DESC</td><td><a href="#q-latest-received">8.10</a></td></tr>
+    <tr><td>Analytics IDs</td><td>Span composite или attribute intersection</td><td><a href="#q-analytics-ids">9.1</a></td></tr>
+    <tr><td>Analytics errors</td><td>Terms + nested filter aggregation</td><td><a href="#q-analytics-errors">9.2</a></td></tr>
+    <tr><td>Analytics groups/operations</td><td>Attribute search_after + operation scan + Java dedup</td><td><a href="#q-analytics-groups">9.3</a></td></tr>
+  </tbody></table></div>
+</section>
+</main>
+<footer>
+  <p><strong>TCS v2 · отдельная база знаний OpenSearch.</strong> Обновлено 2026-12-09 по исходному коду snapshot <code>667dbdc</code>.</p>
+  <p><a href="index.html">Общая база знаний TCS v2</a> · Эта страница автономна: CSS и JavaScript встроены, внешние ресурсы не загружаются.</p>
+</footer>
+<script>
+document.documentElement.classList.add("js");
+(function () {
+  "use strict";
+  var motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+  var figures = Array.prototype.slice.call(document.querySelectorAll("[data-flow]"));
+  var frameId = 0;
+  var previousTime = 0;
+
+  figures.forEach(function (figure) {
+    var state = {
+      figure: figure,
+      duration: Number(figure.getAttribute("data-duration")) || 8000,
+      elapsed: 0,
+      visible: false,
+      paused: false,
+      button: figure.querySelector(".flow-toggle"),
+      status: figure.querySelector(".flow-status"),
+      tokens: []
+    };
+    figure.__flowState = state;
+    figure.querySelectorAll(".token").forEach(function (token) {
+      var route = document.getElementById(token.getAttribute("data-route"));
+      if (route) {
+        state.tokens.push({ element: token, route: route, length: route.getTotalLength(), offset: Number(token.getAttribute("data-offset")) || 0 });
+      }
+    });
+    state.button.addEventListener("click", function () {
+      if (motionQuery.matches) { return; }
+      state.paused = !state.paused;
+      render(state);
+      schedule();
+    });
+  });
+
+  function render(state) {
+    var reduced = motionQuery.matches;
+    var progress = reduced ? 0.62 : (state.elapsed % state.duration) / state.duration;
+    state.tokens.forEach(function (item) {
+      var point = item.route.getPointAtLength(((progress + item.offset) % 1) * item.length);
+      item.element.setAttribute("cx", point.x.toFixed(2));
+      item.element.setAttribute("cy", point.y.toFixed(2));
+    });
+    state.button.disabled = reduced;
+    state.button.textContent = reduced ? "Без анимации" : state.paused ? "Продолжить" : "Пауза";
+    state.button.setAttribute("aria-pressed", state.paused && !reduced ? "true" : "false");
+    if (reduced) {
+      state.figure.setAttribute("data-state", "static");
+      state.status.textContent = "Статичное overview · reduced motion";
+    } else if (document.hidden) {
+      state.figure.setAttribute("data-state", "hidden");
+      state.status.textContent = "Страница скрыта · цикл приостановлен";
+    } else if (!state.visible) {
+      state.figure.setAttribute("data-state", "offscreen");
+      state.status.textContent = "Вне экрана · цикл приостановлен";
+    } else if (state.paused) {
+      state.figure.setAttribute("data-state", "paused");
+      state.status.textContent = "Пауза · " + Math.floor(progress * 100) + "% цикла";
+    } else {
+      state.figure.setAttribute("data-state", "running");
+      state.status.textContent = "Автоцикл · " + Math.floor(progress * 100) + "%";
+    }
+  }
+
+  function active() {
+    return !motionQuery.matches && !document.hidden && figures.some(function (figure) {
+      var state = figure.__flowState;
+      return state.visible && !state.paused;
+    });
+  }
+
+  function tick(time) {
+    frameId = 0;
+    if (!active()) { previousTime = 0; return; }
+    var delta = previousTime ? Math.min(time - previousTime, 80) : 0;
+    previousTime = time;
+    figures.forEach(function (figure) {
+      var state = figure.__flowState;
+      if (state.visible && !state.paused) { state.elapsed += delta; render(state); }
+    });
+    if (active()) { frameId = requestAnimationFrame(tick); }
+  }
+
+  function schedule() {
+    if (frameId) { cancelAnimationFrame(frameId); frameId = 0; }
+    previousTime = 0;
+    figures.forEach(function (figure) { render(figure.__flowState); });
+    if (active()) { frameId = requestAnimationFrame(tick); }
+  }
+
+  var flowObserver = new IntersectionObserver(function (entries) {
+    entries.forEach(function (entry) {
+      entry.target.__flowState.visible = entry.isIntersecting;
+      render(entry.target.__flowState);
+    });
+    schedule();
+  }, { rootMargin: "80px 0px", threshold: 0.05 });
+  figures.forEach(function (figure) { render(figure.__flowState); flowObserver.observe(figure); });
+  document.addEventListener("visibilitychange", schedule);
+  if (typeof motionQuery.addEventListener === "function") {
+    motionQuery.addEventListener("change", function () {
+      figures.forEach(function (figure) { figure.__flowState.elapsed = 0; render(figure.__flowState); });
+      schedule();
+    });
+  } else if (typeof motionQuery.addListener === "function") {
+    motionQuery.addListener(schedule);
+  }
+
+  var navLinks = Array.prototype.slice.call(document.querySelectorAll('#toc a[href^="#"]'));
+  var sections = Array.prototype.slice.call(document.querySelectorAll("section[data-nav]"));
+  function markCurrent(id) {
+    navLinks.forEach(function (link) {
+      if (link.getAttribute("href") === "#" + id) { link.setAttribute("aria-current", "true"); }
+      else { link.removeAttribute("aria-current"); }
+    });
+  }
+  var navObserver = new IntersectionObserver(function (entries) {
+    var visible = entries.filter(function (entry) { return entry.isIntersecting; })
+      .sort(function (a, b) { return a.boundingClientRect.top - b.boundingClientRect.top; });
+    if (visible.length) { markCurrent(visible[0].target.id); }
+  }, { rootMargin: "-8% 0px -72% 0px", threshold: 0 });
+  sections.forEach(function (section) { navObserver.observe(section); });
+  navLinks.forEach(function (link) {
+    link.addEventListener("click", function () { markCurrent(link.getAttribute("href").substring(1)); });
+  });
+  if (location.hash && document.getElementById(location.hash.substring(1))) {
+    markCurrent(location.hash.substring(1));
+  } else { markCurrent("reading"); }
+}());
+</script>
+</body>
+</html>
