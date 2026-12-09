@@ -23,13 +23,11 @@ import org.springframework.http.ResponseEntity;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceCopy;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceWriter;
-import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 import ru.aasmc.tracing.collector.testmodel.db.IngestBatchBuilder;
 import ru.aasmc.tracing.collector.testmodel.domain.IdpScenario;
 import ru.aasmc.tracing.testinfra.MutableClock;
 import ru.aasmc.tracing.testinfra.TestJwtIssuer;
-import ru.aasmc.tracing.testinfra.TestRoles;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -51,7 +49,6 @@ class ImportantOperationControllerIT {
     private final TestJwtIssuer issuer;
     private final ObjectMapper mapper;
     private final SpanBatchWriter writer;
-    private final PartitionRepository partitions;
     private final ImportantTraceWriter importantWriter;
     private final OpenSearchOrdinaryFixture ordinary;
     private final OperationProjector projector;
@@ -65,7 +62,6 @@ class ImportantOperationControllerIT {
             TestJwtIssuer issuer,
             ObjectMapper mapper,
             SpanBatchWriter writer,
-            PartitionRepository partitions,
             ImportantTraceWriter importantWriter,
             OpenSearchOrdinaryFixture ordinary,
             OperationProjector projector,
@@ -75,18 +71,16 @@ class ImportantOperationControllerIT {
         this.issuer = issuer;
         this.mapper = mapper;
         this.writer = writer;
-        this.partitions = partitions;
         this.importantWriter = importantWriter;
         this.ordinary = ordinary;
         this.projector = projector;
         this.projection = projection;
         this.clock = clock;
-        this.fixture = new IdpLoginFixture(writer, partitions);
+        this.fixture = new IdpLoginFixture(writer);
     }
 
     @AfterEach
     void cleanUp() {
-        TestRoles.clear();
         importantWriter.deleteOrphanedResources(100);
         clock.reset();
     }
@@ -168,7 +162,6 @@ class ImportantOperationControllerIT {
         TraceId traceId = TestTraces.traceId();
         traceIds.add(traceId);
         clock.setInstant(NOW);
-        TestRoles.asIngester();
         var span = aSpan().traceId(traceId)
                 .spanId(TestTraces.spanId().toHex())
                 .start(start)
@@ -178,12 +171,10 @@ class ImportantOperationControllerIT {
                 .searchableKeys(IdpScenario.SESSION_KEY)
                 .span(span.build(), "important-operation-test")
                 .build());
-        TestRoles.asQuery();
         return traceId;
     }
 
     private void copyImportant(TraceId traceId, Instant expiresAt) {
-        TestRoles.asIngester();
         importantWriter.copyImportant(
                 List.of(new ImportantTraceCopy(
                         traceId.toUuid(),
@@ -193,13 +184,10 @@ class ImportantOperationControllerIT {
                         List.of(new ImportantTraceCopy.RuleMatch(UUID.randomUUID(), "Important", expiresAt)))),
                 NOW);
         ordinary.refreshImportant();
-        TestRoles.asQuery();
     }
 
     private void dropOrdinary(TraceId traceId) {
-        TestRoles.clear();
         ordinary.delete(traceId);
-        TestRoles.asQuery();
     }
 
     private JsonNode okJson(String path) {

@@ -17,8 +17,6 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param clockSkewAllowance допуск на расхождение часов продюсеров и брокера: нижняя граница времени приёма
  *     вычисляется как начало поиска минус этот допуск
  * @param attributeKeysCacheTtl как долго кэшируется список ключей атрибутов
- * @param fallbackHealthCacheTtl как долго кэшируется результат проверки здоровья реплики, прежде чем чтения
- *     пойдут на primary
  * @param queryPermits число одновременных коротких OpenSearch read sessions; по умолчанию 4
  * @param aggregationPageSize размер одной composite-страницы criterion stream; по умолчанию 1000
  */
@@ -32,7 +30,6 @@ public record QueryProperties(
         int maxPageSize,
         Duration clockSkewAllowance,
         Duration attributeKeysCacheTtl,
-        Duration fallbackHealthCacheTtl,
         Integer queryPermits,
         Integer aggregationPageSize) {
 
@@ -47,7 +44,6 @@ public record QueryProperties(
         requireMillisecondResolution(statementTimeout, "statementTimeout");
         requirePositive(clockSkewAllowance, "clockSkewAllowance");
         requirePositive(attributeKeysCacheTtl, "attributeKeysCacheTtl");
-        requirePositive(fallbackHealthCacheTtl, "fallbackHealthCacheTtl");
         if (maxSpansPerTrace < 1 || maxSpanMatches < 1 || maxCriteria < 1 || defaultPageSize < 1 || maxPageSize < 1) {
             throw new IllegalArgumentException(
                     "query limits must be positive: max spans per trace " + maxSpansPerTrace + ", max span matches "

@@ -17,11 +17,9 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import ru.aasmc.tracing.collector.persistence.OperationProjectionRepository;
-import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 import ru.aasmc.tracing.collector.testmodel.domain.IdpScenario;
 import ru.aasmc.tracing.testinfra.TestJwtIssuer;
-import ru.aasmc.tracing.testinfra.TestRoles;
 
 /**
  * Дымовая проверка REST-монтажа шага a: каждая конечная точка отвечает через настоящий HTTP с настоящим JWT,
@@ -52,13 +50,12 @@ class RestWiringSmokeIT {
             TestRestTemplate rest,
             TestJwtIssuer issuer,
             SpanBatchWriter writer,
-            PartitionRepository partitions,
             OperationProjector projector,
             OperationProjectionRepository projection,
             BusinessOperationProperties definitions) {
         this.rest = rest;
         this.issuer = issuer;
-        this.fixture = new IdpLoginFixture(writer, partitions);
+        this.fixture = new IdpLoginFixture(writer);
         this.projector = projector;
         this.projection = projection;
         this.definitions = definitions;
@@ -66,14 +63,12 @@ class RestWiringSmokeIT {
 
     @BeforeEach
     void resetProjection() {
-        TestRoles.asQuery();
         ProjectionTestSupport.reset(projection, definitions);
     }
 
     @AfterEach
     void clearRole() {
         // фикстура оставляет роль tc_query на потоке теста
-        TestRoles.clear();
     }
 
     @Test

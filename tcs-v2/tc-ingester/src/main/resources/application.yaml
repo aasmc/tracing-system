@@ -7,10 +7,6 @@ spring:
         # два потока: обслуживание партиций и обслуживание важных трейсов не должны задерживать друг друга —
         # долгий backfill важных трейсов иначе блокирует тики партиций на общем однопоточном планировщике
         size: 2
-  datasource:
-    hikari:
-      # каждое соединение TCS работает в UTC; опция JDBC URL не побеждает зону JVM по умолчанию
-      connection-init-sql: SET TIME ZONE 'UTC'
   kafka:
     listener:
       # потребителей на экземпляр — по числу партиций production-топика, чтобы партиции не простаивали
@@ -53,7 +49,6 @@ tcs:
     partition-width: 10m
     partitions-ahead: 30m
     drop-grace: 1m
-    drop-lock-timeout: 2s
     maintenance-interval: 1m
     resource-refresh-interval: 10m
   important:

@@ -8,7 +8,6 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
@@ -19,10 +18,10 @@ import ru.aasmc.tracing.collector.opensearch.schema.OpenSearchSchemaProvisioner;
  * Короткоживущее Boot-задание начальной инициализации схемы OpenSearch. Контекст сначала полностью создаётся, затем
  * main вызывает provisioner один раз и закрывает контекст вместе с transport в try-with-resources. Исключение
  * provisioning не подавляется: процесс возвращает nonzero exit code, но resources освобождаются и на failure path.
- * DataSource auto-configuration отключён: модуль схемы не открывает JDBC-соединения даже при наличии persistence
- * rows на classpath маппера документов.
+ * Модуль схемы не открывает JDBC-соединения: persistence rows используются только как DTO маппера документов,
+ * а JDBC-зависимости из reactor удалены.
  */
-@SpringBootApplication(exclude = DataSourceAutoConfiguration.class)
+@SpringBootApplication
 @Import(OpenSearchClientConfiguration.class)
 @EnableConfigurationProperties(OpenSearchMigratorProperties.class)
 public class OpenSearchMigratorApplication {

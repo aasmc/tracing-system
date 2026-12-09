@@ -4,7 +4,6 @@ import java.time.Clock;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
-import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -12,9 +11,9 @@ import ru.aasmc.tracing.collector.opensearch.OpenSearchClientConfiguration;
 
 /**
  * Точка входа {@code tc-query-api}: чтение трейсов, поиск, настройки аналитики и правил важности в OpenSearch.
- * JDBC fixtures прежних контрактных тестов регистрируют собственный DataSource явно, production его не создаёт.
+ * JDBC и DataSource в production и тестовом classpath не используются.
  */
-@SpringBootApplication(exclude = DataSourceAutoConfiguration.class)
+@SpringBootApplication
 @EnableScheduling
 @ConfigurationPropertiesScan
 @Import({OpenSearchClientConfiguration.class, OpenSearchAdaptersConfiguration.class})

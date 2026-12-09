@@ -21,7 +21,6 @@ import ru.aasmc.tracing.collector.testmodel.ingest.OtlpRecords;
 import ru.aasmc.tracing.collector.testmodel.ingest.RecordingDeadLetterPublisher;
 import ru.aasmc.tracing.testinfra.KafkaProbe;
 import ru.aasmc.tracing.testinfra.MutableClock;
-import ru.aasmc.tracing.testinfra.TestRoles;
 
 /**
  * Повторное чтение: после сброса группы на начало топика записи перечитываются, но строки не дублируются —
@@ -60,13 +59,10 @@ class ReplayIT {
     void realClockAndIngesterRole() {
         clock.reset();
         deadLetters.reset();
-        TestRoles.asIngester();
     }
 
     @AfterEach
-    void clearRole() {
-        TestRoles.clear();
-    }
+    void clearRole() {}
 
     @Test
     @DisplayName("повторное чтение не создаёт новых строк и мёртвых записей, а счётчики обработки растут снова")

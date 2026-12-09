@@ -7,13 +7,10 @@ import java.time.Duration;
 import java.time.Instant;
 import ru.aasmc.tracing.collector.domain.trace.SpanId;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
-import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 import ru.aasmc.tracing.collector.testmodel.db.IngestBatchBuilder;
-import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
 import ru.aasmc.tracing.collector.testmodel.domain.IdpScenario;
 import ru.aasmc.tracing.testinfra.TestIds;
-import ru.aasmc.tracing.testinfra.TestRoles;
 
 /**
  * Переиспользуемая фикстура сценария входа через провайдера идентификации: три трейса, связанные общими
@@ -27,18 +24,14 @@ final class IdpLoginFixture {
     private static final Duration WIDTH = Duration.ofMinutes(10);
 
     private final SpanBatchWriter writer;
-    private final PartitionRepository partitions;
 
-    IdpLoginFixture(SpanBatchWriter writer, PartitionRepository partitions) {
+    IdpLoginFixture(SpanBatchWriter writer) {
         this.writer = writer;
-        this.partitions = partitions;
     }
 
     /** Записывает три трейса входа, начинающиеся в {@code day}, и возвращает их идентификаторы и значения. */
     Login seed(Instant day) {
-        TestRoles.asIngester();
         try {
-            new TestPartitions(partitions).ensure(day, day.plus(Duration.ofHours(1)), WIDTH);
             Login login = new Login(
                     TestTraces.traceId(),
                     TestTraces.traceId(),
@@ -96,7 +89,6 @@ final class IdpLoginFixture {
                     .build());
             return login;
         } finally {
-            TestRoles.asQuery();
         }
     }
 

@@ -6,8 +6,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Минимальное приложение для тестов самой тестовой инфраструктуры. В его classpath есть JDBC, Kafka и
- * Web MVC, как у сервисов, и одна точка, читающая бин {@code Clock}.
+ * Минимальное приложение для тестов самой тестовой инфраструктуры. В его classpath есть Kafka и Web MVC,
+ * а единственная точка читает бин {@code Clock}.
  */
 @SpringBootApplication
 public class InfraTestApplication {

@@ -1,7 +1,7 @@
 package ru.aasmc.tracing.collector.ingest.partition;
 
 /**
- * Единый запуск ordinary maintenance для JDBC-контрактных тестов и OpenSearch production-конфигурации. Startup,
+ * Единый запуск ordinary maintenance для OpenSearch production-конфигурации и её contract tests. Startup,
  * scheduler и Kafka listener зависят только от этих двух операций, а не от конкретного хранилища. Реализация сама
  * отвечает за идемпотентность ensure и за координацию destructive действий.
  */

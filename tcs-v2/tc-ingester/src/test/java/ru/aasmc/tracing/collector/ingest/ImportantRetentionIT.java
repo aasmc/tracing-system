@@ -25,9 +25,7 @@ import ru.aasmc.tracing.collector.ingest.partition.OrdinaryIndexMaintainer;
 import ru.aasmc.tracing.collector.persistence.ImportantRuleRepository;
 import ru.aasmc.tracing.collector.testmodel.domain.DomainIds;
 import ru.aasmc.tracing.collector.testmodel.ingest.OtlpRecords;
-import ru.aasmc.tracing.testinfra.JdbcProbe;
 import ru.aasmc.tracing.testinfra.MutableClock;
-import ru.aasmc.tracing.testinfra.TestRoles;
 
 /**
  * Retention важных трейсов на управляемых часах: обычные строки и ресурс исчезают с часовым хранилищем,
@@ -50,7 +48,6 @@ class ImportantRetentionIT {
         MessagingITSupport.createTopic(TOPIC);
     }
 
-    private final JdbcProbe probe = JdbcProbe.superuser();
     private final ImportantRuleRepository rules;
     private final OrdinaryIndexMaintainer partitionMaintainer;
     private final ImportantTraceMaintenance importantMaintenance;
@@ -74,13 +71,10 @@ class ImportantRetentionIT {
     }
 
     @BeforeEach
-    void ingesterRole() {
-        TestRoles.asIngester();
-    }
+    void ingesterRole() {}
 
     @AfterEach
     void clearRoleAndClock() {
-        TestRoles.clear();
         clock.reset();
     }
 
@@ -127,7 +121,7 @@ class ImportantRetentionIT {
         assertThat(MessagingITSupport.spanCount(
                         DomainIds.traceId(EXPIRING_TRACE).toUuid()))
                 .isZero();
-        assertThat(probe.resource(expiringResource)).isNull();
+        assertThat(important.ordinaryResourceCountByHash(expiringResource)).isZero();
         assertThat(important.count("important-span", expiringId)).isEqualTo(1);
         assertThat(importantResourceCount(expiringResource)).isEqualTo(1);
 

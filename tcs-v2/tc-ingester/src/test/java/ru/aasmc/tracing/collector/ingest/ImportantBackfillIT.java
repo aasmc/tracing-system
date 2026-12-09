@@ -18,8 +18,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.opensearch.client.opensearch.OpenSearchClient;
 import org.springframework.test.context.TestPropertySource;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 import ru.aasmc.tracing.collector.domain.important.ImportantTraceRule;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 import ru.aasmc.tracing.collector.ingest.important.ImportantBackfill;
@@ -28,9 +26,7 @@ import ru.aasmc.tracing.collector.persistence.ImportantRuleRepository;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceWriter;
 import ru.aasmc.tracing.collector.testmodel.domain.DomainIds;
 import ru.aasmc.tracing.collector.testmodel.ingest.OtlpRecords;
-import ru.aasmc.tracing.testinfra.JdbcProbe;
 import ru.aasmc.tracing.testinfra.MutableClock;
-import ru.aasmc.tracing.testinfra.TestRoles;
 
 /**
  * Догоняющее копирование живых обычных трейсов под новые и изменённые правила: тот же путь копирования, что и
@@ -48,13 +44,11 @@ class ImportantBackfillIT {
         MessagingITSupport.createTopic(TOPIC);
     }
 
-    private final JdbcProbe probe = JdbcProbe.superuser();
     private final ImportantRuleRepository rules;
     private final ImportantBackfill backfill;
     private final ImportantTraceMaintenance maintenance;
     private final MutableClock clock;
     private final MeterRegistry registry;
-    private final PlatformTransactionManager transactionManager;
     private final ImportantOpenSearchProbe important;
     private final ImportantTraceWriter importantWriter;
 
@@ -64,7 +58,6 @@ class ImportantBackfillIT {
             ImportantTraceMaintenance maintenance,
             MutableClock clock,
             MeterRegistry registry,
-            PlatformTransactionManager transactionManager,
             OpenSearchClient openSearch,
             ImportantTraceWriter importantWriter) {
         this.rules = rules;
@@ -72,7 +65,6 @@ class ImportantBackfillIT {
         this.maintenance = maintenance;
         this.clock = clock;
         this.registry = registry;
-        this.transactionManager = transactionManager;
         important = new ImportantOpenSearchProbe(openSearch);
         this.importantWriter = importantWriter;
     }
@@ -80,13 +72,10 @@ class ImportantBackfillIT {
     @BeforeEach
     void realClockAndIngesterRole() {
         clock.reset();
-        TestRoles.asIngester();
     }
 
     @AfterEach
-    void clearRole() {
-        TestRoles.clear();
-    }
+    void clearRole() {}
 
     @Test
     @DisplayName("новое правило догоняет живые трейсы: срок считается от первого приёма, а не от backfill")
@@ -226,43 +215,6 @@ class ImportantBackfillIT {
         runMaintenanceUntilIdle();
 
         assertThat(importantCount("a3b00000000000000000000000000005")).isZero();
-    }
-
-    @Test
-    @DisplayName("rollback JDBC не откатывает copies и не публикует cursor: повтор идемпотентен")
-    void given_rolledBackChunk_when_rerun_then_samePageReprocessed() {
-        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
-        MessagingITSupport.produce(
-                TOPIC,
-                OtlpRecords.singleSpan(
-                        "a3b00000000000000000000000000006",
-                        "a3b0000000000006",
-                        now.minusSeconds(30),
-                        now,
-                        Map.of("user_id", "a3b-rollback"),
-                        List.of("user_id")));
-        MessagingITSupport.awaitSpanRow("a3b00000000000000000000000000006");
-        ImportantRulesFixture.insertRule(
-                rules, "backfill-rollback", Duration.ofHours(2), new KeyValue("user_id", "a3b-rollback"));
-        double backfilledBefore = counter("tcs.important.backfill.traces");
-
-        // страница обрабатывается внутри транзакции, но транзакция откатывается
-        TransactionTemplate tx = new TransactionTemplate(transactionManager);
-        tx.executeWithoutResult(status -> {
-            backfill.runChunk(now);
-            status.setRollbackOnly();
-        });
-
-        // OpenSearch не откатывается с JDBC, но завершённость правила и метрика не публикуются
-        assertThat(importantCount("a3b00000000000000000000000000006")).isEqualTo(1);
-        assertThat(counter("tcs.important.backfill.traces")).isEqualTo(backfilledBefore);
-
-        // повтор обрабатывает ту же страницу без дублей и публикует завершённость/метрику
-        runMaintenanceUntilIdle();
-        assertThat(importantCount("a3b00000000000000000000000000006")).isEqualTo(1);
-        UUID traceId = DomainIds.traceId("a3b00000000000000000000000000006").toUuid();
-        assertThat(important.count("important-span", traceId)).isEqualTo(1);
-        assertThat(counter("tcs.important.backfill.traces")).isGreaterThanOrEqualTo(backfilledBefore + 1);
     }
 
     /** Гоняет циклы обслуживания, пока все отстающие правила не догонят (страницы ограничены). */

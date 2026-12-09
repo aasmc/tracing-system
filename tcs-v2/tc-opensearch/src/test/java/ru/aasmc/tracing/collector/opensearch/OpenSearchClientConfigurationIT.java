@@ -16,7 +16,6 @@ import java.time.Duration;
 import java.util.List;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
-import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -32,7 +31,6 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.health.contributor.HealthIndicator;
-import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
@@ -106,7 +104,7 @@ class OpenSearchClientConfigurationIT {
         assertThat(properties.connectionTimeToLive()).isEqualTo(Duration.ofSeconds(10));
         assertThat(context.getBeanNamesForType(OpenSearchClient.class)).hasSize(1);
         assertThat(context.getBeanNamesForType(OpenSearchTransport.class)).hasSize(1);
-        assertThat(context.getBeanNamesForType(DataSource.class)).isEmpty();
+        assertThat(context.getBeanDefinitionNames()).doesNotContain("dataSource");
         assertThat(context.getBeanNamesForType(PlatformTransactionManager.class))
                 .isEmpty();
         assertThatThrownBy(() -> new SpringApplication(TestApplication.class)
@@ -223,7 +221,7 @@ class OpenSearchClientConfigurationIT {
     }
 
     @SpringBootConfiguration
-    @EnableAutoConfiguration(exclude = DataSourceAutoConfiguration.class)
+    @EnableAutoConfiguration
     @Import(OpenSearchClientConfiguration.class)
     static class TestApplication {}
 }

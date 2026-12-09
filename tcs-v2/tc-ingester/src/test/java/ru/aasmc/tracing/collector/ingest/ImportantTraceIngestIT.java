@@ -1,7 +1,6 @@
 package ru.aasmc.tracing.collector.ingest;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -21,17 +20,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.opensearch.client.opensearch.OpenSearchClient;
 import org.springframework.test.context.TestPropertySource;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 import ru.aasmc.tracing.collector.domain.important.ImportantTraceRule;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 import ru.aasmc.tracing.collector.ingest.partition.OrdinaryIndexMaintainer;
 import ru.aasmc.tracing.collector.persistence.ImportantRuleRepository;
 import ru.aasmc.tracing.collector.testmodel.domain.DomainIds;
 import ru.aasmc.tracing.collector.testmodel.ingest.OtlpRecords;
-import ru.aasmc.tracing.testinfra.JdbcProbe;
 import ru.aasmc.tracing.testinfra.MutableClock;
-import ru.aasmc.tracing.testinfra.TestRoles;
 
 /**
  * Классификация и идемпотентное копирование важных трейсов через настоящий слушатель: registry, matches,
@@ -51,13 +46,11 @@ class ImportantTraceIngestIT {
         MessagingITSupport.createTopic(TOPIC);
     }
 
-    private final JdbcProbe probe = JdbcProbe.superuser();
     private final IngestService service;
     private final ImportantRuleRepository rules;
     private final OrdinaryIndexMaintainer partitionMaintainer;
     private final MutableClock clock;
     private final MeterRegistry registry;
-    private final PlatformTransactionManager transactionManager;
     private final ImportantOpenSearchProbe important;
 
     ImportantTraceIngestIT(
@@ -66,27 +59,22 @@ class ImportantTraceIngestIT {
             OrdinaryIndexMaintainer partitionMaintainer,
             MutableClock clock,
             MeterRegistry registry,
-            PlatformTransactionManager transactionManager,
             OpenSearchClient openSearch) {
         this.service = service;
         this.rules = rules;
         this.partitionMaintainer = partitionMaintainer;
         this.clock = clock;
         this.registry = registry;
-        this.transactionManager = transactionManager;
         important = new ImportantOpenSearchProbe(openSearch);
     }
 
     @BeforeEach
     void realClockAndIngesterRole() {
         clock.reset();
-        TestRoles.asIngester();
     }
 
     @AfterEach
-    void clearRole() {
-        TestRoles.clear();
-    }
+    void clearRole() {}
 
     @Test
     @DisplayName("совпавший трейс регистрируется с совпадением и копируется целиком в OpenSearch")
@@ -411,37 +399,6 @@ class ImportantTraceIngestIT {
                 .untilAsserted(() -> assertThat(important.matchCount(traceId)).isEqualTo(2));
         assertThat(important.firstReceivedAt(traceId)).isEqualTo(firstAt);
         assertThat(important.expiresAt(traceId)).isEqualTo(firstAt.plus(Duration.ofHours(5)));
-    }
-
-    @Test
-    @DisplayName("rollback JDBC не откатывает OpenSearch documents, а повтор пакета идемпотентен")
-    void given_transactionRolledBack_when_ingest_then_openSearchSurvivesAndReplayIdempotent() {
-        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
-        ImportantRulesFixture.insertRule(
-                rules, "vip-users", Duration.ofHours(2), new KeyValue("user_id", "a3-rollback"));
-        ConsumerRecord<String, byte[]> record = OtlpRecords.singleSpan(
-                "a3000000000000000000000000000008",
-                "a30000000000000a",
-                now.minusSeconds(30),
-                now,
-                Map.of("user_id", "a3-rollback"),
-                List.of("user_id"));
-        UUID traceId = DomainIds.traceId("a3000000000000000000000000000008").toUuid();
-
-        TransactionTemplate tx = new TransactionTemplate(transactionManager);
-        assertThatThrownBy(() -> tx.execute(status -> {
-                    service.ingest(List.of(record));
-                    throw new IllegalStateException("force rollback");
-                }))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("force rollback");
-
-        assertThat(MessagingITSupport.spanCount(traceId)).isEqualTo(1);
-        assertThat(important.registryCount(traceId)).isEqualTo(1);
-        assertThat(important.count("important-span", traceId)).isEqualTo(1);
-        service.ingest(List.of(record));
-        assertThat(MessagingITSupport.spanCount(traceId)).isEqualTo(1);
-        assertThat(important.count("important-span", traceId)).isEqualTo(1);
     }
 
     private UUID awaitImportantTrace(String traceIdHex) {

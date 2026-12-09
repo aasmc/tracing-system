@@ -17,7 +17,6 @@ import org.springframework.test.context.TestPropertySource;
 import ru.aasmc.tracing.collector.testmodel.ingest.OtlpRecords;
 import ru.aasmc.tracing.testinfra.KafkaProbe;
 import ru.aasmc.tracing.testinfra.MutableClock;
-import ru.aasmc.tracing.testinfra.TestRoles;
 
 /**
  * Самотрассировка запрещена: конфигурация выключает экспорт OTLP самого ingester'а, и за время работы
@@ -44,13 +43,10 @@ class SelfTracingIT {
     @BeforeEach
     void realClockAndIngesterRole() {
         clock.reset();
-        TestRoles.asIngester();
     }
 
     @AfterEach
-    void clearRole() {
-        TestRoles.clear();
-    }
+    void clearRole() {}
 
     @Test
     @DisplayName("экспорт OTLP самого ingester'а выключен конфигурацией")

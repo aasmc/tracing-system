@@ -15,7 +15,6 @@ import ru.aasmc.tracing.collector.domain.trace.TraceId;
 import ru.aasmc.tracing.collector.testmodel.domain.IdpScenario;
 import ru.aasmc.tracing.testinfra.TestIds;
 import ru.aasmc.tracing.testinfra.TestJwtIssuer;
-import ru.aasmc.tracing.testinfra.TestRoles;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -83,7 +82,6 @@ class ProblemDetailIT {
     @Test
     @DisplayName("OpenSearch timed_out возвращает 503 QUERY_TIMEOUT")
     void given_openSearchTimeout_when_searched_then_queryTimeout() {
-        TestRoles.clear();
         TimeoutOpenSearchClient.timeoutSearches();
         try {
             assertProblem(

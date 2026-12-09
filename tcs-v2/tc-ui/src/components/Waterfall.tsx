@@ -74,9 +74,15 @@ export function Waterfall({ trace, selectedSpanId, onSelect }: {
   }, [expanded, roots]);
 
   const timing = useMemo(() => {
-    const start = Math.min(...spans.map((span) => Date.parse(span.start ?? '')));
-    const end = Math.max(...spans.map((span) => Date.parse(span.start ?? '') + Number(span.durationNanos ?? 0) / 1_000_000));
-    return { start, width: Math.max(end - start, 1) };
+    const intervals = spans.map((span) => {
+      const start = Date.parse(span.start ?? '');
+      const end = start + Number(span.durationNanos ?? 0) / 1_000_000;
+      return { start, end };
+    }).filter((interval) => Number.isFinite(interval.start) && Number.isFinite(interval.end));
+    if (intervals.length === 0) return { start: 0, width: 0 };
+    const start = Math.min(...intervals.map((interval) => interval.start));
+    const end = Math.max(...intervals.map((interval) => interval.end));
+    return { start, width: Math.max(end - start, 0) };
   }, [spans]);
 
   const toggle = useCallback((spanId: string) => {
@@ -195,7 +201,7 @@ export function Waterfall({ trace, selectedSpanId, onSelect }: {
           <p className="eyebrow">Водопад · {visible.length} строк</p>
           <h2 id="waterfall-title">Дерево спанов</h2>
         </div>
-        <span className="technical-label">0 — общая длительность трейса</span>
+        <span className="technical-label">{formatNanos(timing.width * 1_000_000)} — общая длительность трейса</span>
       </div>
       <div className="waterfall-labels" aria-hidden="true"><span>Спан / сервис</span><span>Относительное время</span></div>
       <div
@@ -211,8 +217,8 @@ export function Waterfall({ trace, selectedSpanId, onSelect }: {
             const { span, depth } = node;
             const index = first + offset;
             const spanStart = Date.parse(span.start ?? '');
-            const left = Number.isFinite(timing.start) ? Math.max(0, (spanStart - timing.start) / timing.width * 100) : 0;
-            const width = Math.max(0.6, Number(span.durationNanos ?? 0) / 1_000_000 / timing.width * 100);
+            const left = Number.isFinite(timing.start) ? Math.max(0, (spanStart - timing.start) / Math.max(timing.width, 1) * 100) : 0;
+            const width = Math.max(0.6, Number(span.durationNanos ?? 0) / 1_000_000 / Math.max(timing.width, 1) * 100);
             const selected = selectedSpanId === span.spanId;
             return (
               <div

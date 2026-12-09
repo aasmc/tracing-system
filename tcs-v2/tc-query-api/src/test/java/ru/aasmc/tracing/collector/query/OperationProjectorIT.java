@@ -35,16 +35,13 @@ import ru.aasmc.tracing.collector.persistence.ImportantTraceMetadataRepository;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceWriter;
 import ru.aasmc.tracing.collector.persistence.OperationProjectionRepository;
 import ru.aasmc.tracing.collector.persistence.OperationWorkRequestRepository;
-import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.ProjectionCheckpoint;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 import ru.aasmc.tracing.collector.persistence.TraceAttributeLinks;
 import ru.aasmc.tracing.collector.persistence.TraceSummaryRepository;
 import ru.aasmc.tracing.collector.testmodel.db.IngestBatchBuilder;
-import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
 import ru.aasmc.tracing.collector.testmodel.domain.IdpScenario;
 import ru.aasmc.tracing.testinfra.MutableClock;
-import ru.aasmc.tracing.testinfra.TestRoles;
 import tools.jackson.databind.JsonNode;
 
 @QueryApiIT(
@@ -63,7 +60,6 @@ class OperationProjectorIT {
     private final OperationProjectionRepository repository;
     private final BusinessOperationService service;
     private final SpanBatchWriter spans;
-    private final PartitionRepository partitions;
     private final ImportantTraceWriter importantWriter;
     private final OpenSearchOrdinaryFixture ordinary;
     private final OpenSearchClient openSearch;
@@ -80,7 +76,6 @@ class OperationProjectorIT {
             OperationProjectionRepository repository,
             BusinessOperationService service,
             SpanBatchWriter spans,
-            PartitionRepository partitions,
             ImportantTraceWriter importantWriter,
             OpenSearchOrdinaryFixture ordinary,
             OpenSearchClient openSearch,
@@ -93,7 +88,6 @@ class OperationProjectorIT {
         this.repository = repository;
         this.service = service;
         this.spans = spans;
-        this.partitions = partitions;
         this.importantWriter = importantWriter;
         this.ordinary = ordinary;
         this.openSearch = openSearch;
@@ -102,17 +96,13 @@ class OperationProjectorIT {
         this.metrics = metrics;
         this.clock = clock;
         this.applicationContext = applicationContext;
-        this.fixture = new IdpLoginFixture(spans, partitions);
+        this.fixture = new IdpLoginFixture(spans);
     }
 
     @BeforeEach
     void setUp() {
         cleanUp();
         clock.setInstant(NOW);
-        TestRoles.asIngester();
-        new TestPartitions(partitions)
-                .ensure(DAY.minus(Duration.ofHours(1)), DAY.plus(Duration.ofHours(3)), Duration.ofMinutes(10));
-        TestRoles.asQuery();
     }
 
     @AfterEach
@@ -158,7 +148,6 @@ class OperationProjectorIT {
     void initialBuildDeduplicatesMultiSpanTrace() {
         TraceId traceId = TestTraces.traceId();
         seeded.add(traceId);
-        TestRoles.asIngester();
         spans.write(IngestBatchBuilder.aBatch()
                 .receivedAt(DAY.plus(Duration.ofMinutes(5)))
                 .searchableKeys(IdpScenario.SESSION_KEY)
@@ -178,7 +167,6 @@ class OperationProjectorIT {
                                 .build(),
                         "projection-test")
                 .build());
-        TestRoles.asQuery();
 
         assertThat(projector.runOnce()).isGreaterThanOrEqualTo(1);
 
@@ -335,7 +323,6 @@ class OperationProjectorIT {
     void earlyWriterCommittedAfterCheckpointIsProcessed() {
         TraceId early = TestTraces.traceId();
         seeded.add(early);
-        TestRoles.asIngester();
         workRequests.request(List.of(early.toUuid()), DAY);
         seed(Map.of(IdpScenario.SESSION_KEY, "later-commit"), DAY.plusSeconds(30));
         assertThat(projector.runOnce()).isGreaterThanOrEqualTo(1);
@@ -356,7 +343,6 @@ class OperationProjectorIT {
                                 .build(),
                         "early-projection-test")
                 .build());
-        TestRoles.asQuery();
 
         assertThat(projector.runOnce()).isGreaterThanOrEqualTo(1);
         assertThat(repository.findByCorrelation(
@@ -374,8 +360,6 @@ class OperationProjectorIT {
                 .findByCorrelation("projection.idp.login", new KeyValue(IdpScenario.SESSION_KEY, "late-error"))
                 .orElseThrow()
                 .id();
-
-        TestRoles.asIngester();
         spans.write(IngestBatchBuilder.aBatch()
                 .receivedAt(DAY.minus(Duration.ofMinutes(5)))
                 .span(
@@ -386,7 +370,6 @@ class OperationProjectorIT {
                                 .build(),
                         "projection-test")
                 .build());
-        TestRoles.asQuery();
         assertThat(projector.runOnce()).isGreaterThanOrEqualTo(1);
 
         assertThat(repository.findByCorrelation(
@@ -409,7 +392,6 @@ class OperationProjectorIT {
         assertThat(repository.findByCorrelation(
                         "projection.idp.login", new KeyValue(IdpScenario.SESSION_KEY, "late-important")))
                 .isEmpty();
-        TestRoles.asIngester();
         copyImportant(importantWriter, traceId);
         ordinary.refreshImportant();
         dropOrdinary(traceId);
@@ -425,7 +407,6 @@ class OperationProjectorIT {
                 view.traces().getFirst().linkingValues().getFirst();
         assertThat(linking.key()).isEqualTo(IdpScenario.SESSION_KEY);
         assertThat(linking.value()).isEqualTo("late-important");
-        TestRoles.asQuery();
     }
 
     private TraceId seed(Map<String, String> values, Instant start) {
@@ -433,7 +414,6 @@ class OperationProjectorIT {
         seeded.add(traceId);
         var builder = attributes();
         values.forEach(builder::put);
-        TestRoles.asIngester();
         spans.write(IngestBatchBuilder.aBatch()
                 .receivedAt(start.plus(Duration.ofMinutes(5)))
                 .searchableKeys(IdpScenario.SESSION_KEY, IdpScenario.CODE_KEY)
@@ -445,15 +425,12 @@ class OperationProjectorIT {
                                 .build(),
                         "projection-test")
                 .build());
-        TestRoles.asQuery();
         return traceId;
     }
 
     private void copyImportant(TraceId traceId) {
-        TestRoles.asIngester();
         copyImportant(importantWriter, traceId);
         ordinary.refreshImportant();
-        TestRoles.asQuery();
     }
 
     private static void copyImportant(ImportantTraceWriter writer, TraceId traceId) {
@@ -531,9 +508,7 @@ class OperationProjectorIT {
     }
 
     private void dropOrdinary(TraceId traceId) {
-        TestRoles.clear();
         ordinary.delete(traceId);
-        TestRoles.asQuery();
     }
 
     private void deleteOperationFixtures() {
@@ -553,7 +528,6 @@ class OperationProjectorIT {
     }
 
     private void cleanUp() {
-        TestRoles.clear();
         deleteOperationFixtures();
         if (!seeded.isEmpty()) {
             List<UUID> ids = seeded.stream().map(TraceId::toUuid).toList();

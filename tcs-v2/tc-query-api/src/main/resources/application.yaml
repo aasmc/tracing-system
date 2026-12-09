@@ -1,10 +1,6 @@
 spring:
   application:
     name: tc-query-api
-  datasource:
-    hikari:
-      # каждое соединение TCS работает в UTC; опция JDBC URL не побеждает зону JVM по умолчанию
-      connection-init-sql: SET TIME ZONE 'UTC'
   security:
     oauth2:
       resourceserver:
@@ -49,8 +45,6 @@ tcs:
     # один permit на бизнес-запрос; criterion streams внутри него выполняются последовательно
     query-permits: 4
     aggregation-page-size: 1000
-    # как долго результат проверки здоровья реплики считается свежим, прежде чем чтения уйдут на primary
-    fallback-health-cache-ttl: 5s
   business-operations:
     max-traces: 200
     max-rounds: 8

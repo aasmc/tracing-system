@@ -25,7 +25,6 @@
     <modules>
         <!-- общие библиотеки -->
         <module>tc-domain</module>
-        <module>tc-schema-changelog</module>
         <module>tc-persistence</module>
         <module>tc-opensearch</module>
         <!-- тестовая инфраструктура (только тестовая область видимости) -->
@@ -33,7 +32,6 @@
         <!-- клиентская библиотека: стартер, которым сервисы экспортируют свои трейсы -->
         <module>otlp-kafka-export-tracing-starter</module>
         <!-- развёртываемые сервисы -->
-        <module>tc-schema-migrator</module>
         <module>tc-opensearch-migrator</module>
         <module>tc-ingester</module>
         <module>tc-query-api</module>
@@ -53,7 +51,6 @@
         <jackson3.version>3.3.0</jackson3.version>
 
         <!-- образы контейнеров, используемые тестами -->
-        <tc.image.postgres>postgres:18.7</tc.image.postgres>
         <tc.image.kafka>apache/kafka:4.2.2</tc.image.kafka>
         <tc.image.opensearch>opensearchproject/opensearch:3.10.1</tc.image.opensearch>
     </properties>
@@ -71,11 +68,6 @@
                 <artifactId>tc-domain</artifactId>
                 <version>${project.version}</version>
                 <type>test-jar</type>
-            </dependency>
-            <dependency>
-                <groupId>ru.aasmc</groupId>
-                <artifactId>tc-schema-changelog</artifactId>
-                <version>${project.version}</version>
             </dependency>
             <dependency>
                 <groupId>ru.aasmc</groupId>
@@ -193,7 +185,6 @@
                             <include>**/*IT.java</include>
                         </includes>
                         <systemPropertyVariables>
-                            <tc.image.postgres>${tc.image.postgres}</tc.image.postgres>
                             <tc.image.kafka>${tc.image.kafka}</tc.image.kafka>
                             <tc.image.opensearch>${tc.image.opensearch}</tc.image.opensearch>
                         </systemPropertyVariables>

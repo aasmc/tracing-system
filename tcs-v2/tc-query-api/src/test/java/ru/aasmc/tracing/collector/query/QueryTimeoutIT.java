@@ -11,7 +11,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessException;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 import ru.aasmc.tracing.testinfra.TestIds;
-import ru.aasmc.tracing.testinfra.TestRoles;
 
 /**
  * Таймаут OpenSearch превращается в ошибку доступа к данным и существующий ProblemDetail, без частичных данных.
@@ -26,14 +25,10 @@ class QueryTimeoutIT {
     }
 
     @BeforeEach
-    void queryRole() {
-        TestRoles.asQuery();
-    }
+    void queryRole() {}
 
     @AfterEach
-    void clearRole() {
-        TestRoles.clear();
-    }
+    void clearRole() {}
 
     @Test
     @DisplayName("OpenSearch timed_out сообщается как ошибка доступа с указанием таймаута")
@@ -45,7 +40,6 @@ class QueryTimeoutIT {
                 10,
                 null,
                 List.of());
-        TestRoles.clear();
         TimeoutOpenSearchClient.timeoutSearches();
         try {
             assertThatThrownBy(() -> search.search(criteria))

@@ -11,23 +11,16 @@
     <artifactId>tc-test-infra</artifactId>
     <name>tc-test-infra</name>
     <description>
-        Shared test infrastructure: Testcontainers singletons, WireMock (OIDC), mutable clock,
-        Liquibase bootstrap, Kafka/JDBC probes. A normal jar that every module uses in test scope.
-        It contains no domain types and depends on no layer module.
+        Shared test infrastructure: Kafka/OpenSearch Testcontainers, WireMock (OIDC), mutable clock and Kafka probes.
+        A normal jar that modules use in test scope. It contains no domain types and no JDBC infrastructure.
     </description>
 
     <dependencies>
-        <!-- настоящие ченджлоги, применяемые один раз на JVM классом LiquibaseMigrations -->
-        <dependency>
-            <groupId>ru.aasmc</groupId>
-            <artifactId>tc-schema-changelog</artifactId>
-        </dependency>
         <dependency>
             <groupId>org.opensearch</groupId>
             <artifactId>opensearch-testcontainers</artifactId>
             <version>4.0.1</version>
         </dependency>
-
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
@@ -38,27 +31,7 @@
         </dependency>
         <dependency>
             <groupId>org.testcontainers</groupId>
-            <artifactId>testcontainers-postgresql</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.testcontainers</groupId>
             <artifactId>testcontainers-kafka</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.postgresql</groupId>
-            <artifactId>postgresql</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework</groupId>
-            <artifactId>spring-jdbc</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.zaxxer</groupId>
-            <artifactId>HikariCP</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.liquibase</groupId>
-            <artifactId>liquibase-core</artifactId>
         </dependency>
         <dependency>
             <groupId>org.apache.kafka</groupId>
@@ -68,7 +41,6 @@
             <groupId>org.wiremock</groupId>
             <artifactId>wiremock-standalone</artifactId>
         </dependency>
-        <!-- Nimbus JOSE (RSA-ключи, подпись JWT) для TestJwtIssuer -->
         <dependency>
             <groupId>org.springframework.security</groupId>
             <artifactId>spring-security-oauth2-jose</artifactId>
@@ -78,12 +50,6 @@
             <artifactId>awaitility</artifactId>
         </dependency>
 
-        <!-- собственные интеграционные тесты этого модуля запускают небольшое Boot-приложение -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-jdbc</artifactId>
-            <scope>test</scope>
-        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-kafka</artifactId>

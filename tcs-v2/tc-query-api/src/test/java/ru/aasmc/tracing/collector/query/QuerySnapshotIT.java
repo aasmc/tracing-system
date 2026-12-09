@@ -25,13 +25,10 @@ import ru.aasmc.tracing.collector.opensearch.query.OpenSearchTraceReader;
 import ru.aasmc.tracing.collector.opensearch.schema.IndexNames;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceCopy;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceWriter;
-import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 import ru.aasmc.tracing.collector.persistence.TraceSummaryRepository;
 import ru.aasmc.tracing.collector.testmodel.db.IngestBatchBuilder;
-import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
 import ru.aasmc.tracing.testinfra.MutableClock;
-import ru.aasmc.tracing.testinfra.TestRoles;
 import tools.jackson.databind.node.ObjectNode;
 
 @QueryApiIT
@@ -48,10 +45,8 @@ class QuerySnapshotIT {
     private final OpenSearchTraceReader ordinaryReader;
     private final OpenSearchOrdinaryFixture ordinary;
     private final TraceSummaryRepository summaries;
-    private final QueryTransactions transactions;
     private final SpanBatchWriter spans;
     private final ImportantTraceWriter importantWriter;
-    private final PartitionRepository partitions;
     private final MutableClock clock;
 
     QuerySnapshotIT(
@@ -61,10 +56,8 @@ class QuerySnapshotIT {
             OpenSearchTraceReader ordinaryReader,
             OpenSearchOrdinaryFixture ordinary,
             TraceSummaryRepository summaries,
-            QueryTransactions transactions,
             SpanBatchWriter spans,
             ImportantTraceWriter importantWriter,
-            PartitionRepository partitions,
             MutableClock clock) {
         this.assembler = assembler;
         this.openSearch = openSearch;
@@ -72,31 +65,19 @@ class QuerySnapshotIT {
         this.ordinaryReader = ordinaryReader;
         this.ordinary = ordinary;
         this.summaries = summaries;
-        this.transactions = transactions;
         this.spans = spans;
         this.importantWriter = importantWriter;
-        this.partitions = partitions;
         this.clock = clock;
     }
 
     @BeforeEach
     void setUp() {
         clock.setInstant(NOW);
-        TestRoles.asIngester();
-        new TestPartitions(partitions).ensure(DAY, DAY.plus(Duration.ofHours(3)), Duration.ofMinutes(10));
-        TestRoles.clear();
     }
 
     @AfterEach
     void tearDown() {
-        TestRoles.clear();
         clock.reset();
-    }
-
-    @Test
-    @DisplayName("read выполняет работу без JDBC в уже открытом OpenSearch read session")
-    void readDelegatesWithoutJdbc() {
-        assertThat(transactions.read(() -> "opensearch-pit")).isEqualTo("opensearch-pit");
     }
 
     @Test
@@ -137,7 +118,6 @@ class QuerySnapshotIT {
             openSearch.indices().delete(delete -> delete.index(index));
             assertThatThrownBy(() -> ordinaryReader.spans(session, traceId, 10)).isInstanceOf(RuntimeException.class);
         } finally {
-            TestRoles.clear();
         }
     }
 
@@ -158,7 +138,6 @@ class QuerySnapshotIT {
 
     private void seedImportant(TraceId traceId, Instant expiresAt) throws IOException {
         seedOrdinary(traceId);
-        TestRoles.asIngester();
         importantWriter.copyImportant(
                 List.of(new ImportantTraceCopy(
                         traceId.toUuid(),
@@ -168,11 +147,9 @@ class QuerySnapshotIT {
                         List.of(new ImportantTraceCopy.RuleMatch(UUID.randomUUID(), "Snapshot", expiresAt)))),
                 NOW);
         refreshImportant();
-        TestRoles.clear();
     }
 
     private void seedOrdinary(TraceId traceId) {
-        TestRoles.asIngester();
         spans.write(IngestBatchBuilder.aBatch()
                 .receivedAt(RECEIVED)
                 .span(
@@ -182,7 +159,6 @@ class QuerySnapshotIT {
                                 .build(),
                         "snapshot-resource")
                 .build());
-        TestRoles.clear();
     }
 
     private void markDeleting(TraceId traceId) throws IOException {

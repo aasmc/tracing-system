@@ -8,7 +8,6 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.opensearch.client.opensearch._types.aggregations.CardinalityAggregation;
-import ru.aasmc.tracing.collector.persistence.JdbcAnalyticsRepository;
 
 /** Запрещает возврат JDBC-зависимостей в production OpenSearch адаптеры без запуска Spring context. */
 class OpenSearchDependencyArchitectureTest {
@@ -30,14 +29,14 @@ class OpenSearchDependencyArchitectureTest {
     }
 
     @Test
-    @DisplayName("production tc-opensearch не зависит от JDBC analytics adapter")
-    void noJdbcAnalyticsDependencies() {
+    @DisplayName("production tc-opensearch не зависит от PostgreSQL и javax.sql")
+    void noPostgresOrSqlDependencies() {
         noClasses()
                 .that()
                 .resideInAnyPackage("ru.aasmc.tracing.collector.opensearch..")
                 .should()
                 .dependOnClassesThat()
-                .haveFullyQualifiedName(JdbcAnalyticsRepository.class.getName())
+                .resideInAnyPackage("org.postgresql..", "javax.sql..")
                 .check(MAIN);
     }
 

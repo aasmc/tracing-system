@@ -1,7 +1,7 @@
 # 11 — Пошаговый план первоначального внедрения OpenSearch в TCS v2
 
 **Дата:** 2026-12-07  
-**Статус:** MVP для функционального демо; Phase 7 принята, выполняется Phase 8 — удаление JDBC и обновление документации. Нагрузочные и production-HA проверки отложены по указанию пользователя.
+**Статус:** MVP для функционального демо; Task 8.1 принят, выполняется Task 8.2 — документация и база знаний. Нагрузочные и production-HA проверки отложены по указанию пользователя.
 **Целевая версия:** OpenSearch 3.10.1, `opensearch-java` 3.11.0. При выборе зависимостей всегда проверяется последняя стабильная версия на текущий момент; после проверки совместимости её точный номер фиксируется в Maven/Docker. Плавающий `latest` в эксплуатационных манифестах запрещён.  
 **Топология MVP:** один экземпляр OpenSearch, `number_of_shards=1`, `number_of_replicas=0`, `wait_for_active_shards=1`. Главный критерий — корректная логика приложения и функциональное демо, а не ёмкость или отказоустойчивость кластера.
 
@@ -595,11 +595,11 @@ Advisory lock заменяется lease-документом: CAS на захв
 - Modify: `docker-compose.yml`
 - Modify: `deploy/demo/retention/docker-compose.*.yml`
 
-- [ ] Подтвердить ACCEPT первого OpenSearch-развёртывания; никакого переноса или обратной синхронизации данных перед удалением не выполнять.
-- [ ] Удалить JDBC adapters, PostgreSQL/Testcontainers/Liquibase dependencies, datasource/fallback/transaction configuration и SQL-specific error handling; доменные порты и переведённые общие контрактные тесты сохранить.
-- [ ] Удалить PostgreSQL services и объявления новых volumes из Compose; ранее созданные внешние backup и локальные volumes не уничтожать этим изменением.
-- [ ] Проверить `mvn dependency:tree`, отсутствие `javax.sql`, PostgreSQL driver, Liquibase и `DataSource` в runtime classpath; оставшийся `RuntimeSettingsRevisionRepository` удалить вместе с JDBC-стратегией.
-- [ ] Повторно запустить полный набор проверок и `./start-demo.sh` с нуля после удаления старого кода.
+- [x] Подтвердить ACCEPT первого OpenSearch-развёртывания; никакого переноса или обратной синхронизации данных перед удалением не выполнять.
+- [x] Удалить JDBC adapters, PostgreSQL/Testcontainers/Liquibase dependencies, datasource/fallback/transaction configuration и SQL-specific error handling; доменные порты и переведённые общие контрактные тесты сохранить.
+- [x] Удалить PostgreSQL services и объявления новых volumes из Compose; ранее созданные внешние backup и локальные volumes не уничтожать этим изменением.
+- [x] Проверить `mvn dependency:tree`, отсутствие `javax.sql`, PostgreSQL driver, Liquibase и `DataSource` в runtime classpath; оставшийся `RuntimeSettingsRevisionRepository` удалить вместе с JDBC-стратегией.
+- [x] Повторно запустить полный набор проверок и `./start-demo.sh` с нуля после удаления старого кода.
 
 #### Task 8.2 — Обновить документацию и базу знаний
 
@@ -615,9 +615,9 @@ Advisory lock заменяется lease-документом: CAS на захв
 - Modify: `docs/knowledge-base/index.html`
 - Create: `deploy/opensearch/runbook.md`
 
-- [ ] Заменить описание партиций/SQL/transactions/replica datasource на фактические индексы, PIT, Bulk, CAS, retention и snapshot recovery; не оставлять утверждение «PostgreSQL является базой v2».
+- [ ] Заменить описание партиций/SQL/transactions/replica datasource на фактические индексы, PIT, Bulk, CAS и retention; не оставлять утверждение «PostgreSQL является базой v2». Snapshot recovery не описывать как выполненный MVP-сценарий.
 - [ ] Явно указать, что OpenSearch-реализация начата с пустого хранилища и не содержит переноса PostgreSQL-данных.
-- [ ] Описать конфигурацию TLS/RBAC, shard sizing, метрики, алерты, backup/restore и ограничения NRT; runbook не должен содержать backfill/shadow/reverse export.
+- [ ] Описать demo security и ограничения NRT; production TLS/RBAC/shard sizing/backup-restore явно отложить, runbook не должен содержать backfill/shadow/reverse export.
 - [ ] Обновить базу знаний по фактическим потокам и проверить desktop/mobile, якоря и отсутствие JS-ошибок.
 - [ ] Проверить все локальные Markdown-ссылки, `git diff --check` и соответствие итогового кода этому плану.
 - [ ] После независимой приёмки перенести статус документа в «завершено» и отметить только действительно проверенные пункты `[x]`.

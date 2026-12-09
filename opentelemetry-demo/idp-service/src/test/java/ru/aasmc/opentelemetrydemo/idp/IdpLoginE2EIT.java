@@ -29,7 +29,6 @@ import ru.aasmc.opentelemetrydemo.audit.AuditServiceApplication;
 import ru.aasmc.tracing.collector.ingest.IngesterApplication;
 import ru.aasmc.tracing.collector.query.QueryApiApplication;
 import ru.aasmc.tracing.testinfra.KafkaTopicsFixture;
-import ru.aasmc.tracing.testinfra.LiquibaseMigrations;
 import ru.aasmc.tracing.testinfra.TcContainers;
 import ru.aasmc.tracing.testinfra.TestJwtIssuer;
 import tools.jackson.databind.JsonNode;
@@ -59,7 +58,7 @@ class IdpLoginE2EIT {
     @BeforeAll
     static void startStack() {
         try {
-            TcContainers.postgres();
+            TcContainers.openSearch();
             KafkaTopicsFixture.tcs().createTopic(TOPIC, 3).createTopic(DLQ_TOPIC, 3);
             List<Integer> ports = freePorts(5);
             idpPort = ports.get(0);
@@ -210,10 +209,8 @@ class IdpLoginE2EIT {
 
     private static Map<String, Object> ingesterProperties() {
         Map<String, Object> properties = new HashMap<>();
-        properties.put("spring.datasource.url", TcContainers.postgres().getJdbcUrl());
-        properties.put("spring.datasource.username", "tc_ingester");
-        properties.put("spring.datasource.password", LiquibaseMigrations.passwordOf("tc_ingester"));
-        properties.put("spring.datasource.hikari.maximum-pool-size", 4);
+        properties.put("tcs.opensearch.uris", TcContainers.openSearch().getHttpHostAddress());
+        properties.put("tcs.opensearch.insecure", "true");
         properties.put("spring.kafka.bootstrap-servers", TcContainers.kafka().getBootstrapServers());
         properties.put("spring.kafka.consumer.group-id", CONSUMER_GROUP);
         properties.put("spring.kafka.listener.concurrency", 3);
@@ -228,10 +225,8 @@ class IdpLoginE2EIT {
 
     private static Map<String, Object> queryProperties() {
         Map<String, Object> properties = new HashMap<>();
-        properties.put("spring.datasource.url", TcContainers.postgres().getJdbcUrl());
-        properties.put("spring.datasource.username", "tc_query");
-        properties.put("spring.datasource.password", LiquibaseMigrations.passwordOf("tc_query"));
-        properties.put("spring.datasource.hikari.maximum-pool-size", 4);
+        properties.put("tcs.opensearch.uris", TcContainers.openSearch().getHttpHostAddress());
+        properties.put("tcs.opensearch.insecure", "true");
         properties.put("spring.security.oauth2.resourceserver.jwt.issuer-uri", ISSUER.issuerUri());
         properties.put("spring.security.oauth2.resourceserver.jwt.jwk-set-uri", ISSUER.jwkSetUri());
         properties.put("spring.security.oauth2.resourceserver.jwt.audiences", "tcs-api");
@@ -267,7 +262,6 @@ class IdpLoginE2EIT {
                 "spring.autoconfigure.exclude",
                 String.join(
                         ",",
-                        "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration",
                         "org.springframework.boot.security.autoconfigure.SecurityAutoConfiguration",
                         "org.springframework.boot.security.autoconfigure.actuate.web.servlet.ManagementWebSecurityAutoConfiguration",
                         "org.springframework.boot.security.autoconfigure.web.servlet.ServletWebSecurityAutoConfiguration",
@@ -281,7 +275,6 @@ class IdpLoginE2EIT {
         Map<String, Object> configuration = new HashMap<>(properties);
         configuration.put("server.port", port);
         configuration.put("spring.main.banner-mode", "off");
-        configuration.put("spring.liquibase.enabled", false);
         configuration.put("spring.config.location", "optional:file:" + configurationLocation(application));
         String[] arguments = configuration.entrySet().stream()
                 .map(entry -> "--" + entry.getKey() + "=" + entry.getValue())

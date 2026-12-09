@@ -7,8 +7,6 @@ import java.util.Collection;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * Память о ресурсах, записанных в конкретные временные buckets. Ключом является пара {@code (bucket, resourceHash)},
@@ -19,9 +17,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * ограниченный размер cache: после прекращения записей bucket-записи вытесняются по окну хранения независимо друг
  * от друга. Повтор старого receivedAt не двигает freshness назад.
  *
- * <p>Production OpenSearch writer не открывает JDBC transaction: подтверждённые bucket/resource пары запоминаются
- * сразу после возврата writer. Legacy transaction fixture по-прежнему может отложить запоминание до commit и
- * отбросить его при rollback, поэтому неуспешный JDBC пакет не скрывает ресурсы при повторе.
+ * <p>Подтверждённые bucket/resource пары запоминаются сразу после возврата OpenSearch writer, без transaction
+ * manager. Повторный пакет не перезаписывает fresh resource и остаётся идемпотентным.
  */
 public final class ResourceWriteCache {
 
@@ -44,7 +41,7 @@ public final class ResourceWriteCache {
 
     /**
      * Создаёт cache с явной временной сеткой. Она должна совпадать с retention bucket writer (по умолчанию десять
-     * минут). Старый JDBC path может использовать ту же сетку без изменения монотонного upsert.
+     * минут). Она должна совпадать с bucket width обычного writer.
      *
      * @param refreshInterval интервал freshness внутри одного bucket
      * @param retentionWindow срок хранения bucket-записей
@@ -90,7 +87,7 @@ public final class ResourceWriteCache {
     }
 
     /**
-     * Совместимый single-bucket вариант для прежних JDBC callers. Метка одновременно задаёт bucket и seenAt;
+     * Совместимый single-bucket вариант. Метка одновременно задаёт bucket и seenAt;
      * production fan-out использует коллекционный вариант со всеми buckets, а не только последним seenAt.
      *
      * @param singleBucket ресурс и его метка в одном bucket
@@ -108,16 +105,7 @@ public final class ResourceWriteCache {
      * @param writes различные bucket/resource записи пакета с их bucket-local seenAt
      */
     public void recordOnCommit(Collection<BucketResourceWrite> writes) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            record(writes);
-            return;
-        }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                record(writes);
-            }
-        });
+        record(writes);
     }
 
     private void record(Collection<BucketResourceWrite> writes) {

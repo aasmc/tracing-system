@@ -55,17 +55,14 @@ import ru.aasmc.tracing.collector.persistence.ImportantTraceWriter;
 import ru.aasmc.tracing.collector.persistence.OperationProjectionRepository;
 import ru.aasmc.tracing.collector.persistence.OperationWorkRequestRepository;
 import ru.aasmc.tracing.collector.persistence.OtlpJson;
-import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.ProjectionCheckpoint;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 import ru.aasmc.tracing.collector.persistence.StoredOperation;
 import ru.aasmc.tracing.collector.persistence.TraceAttributeLinks;
 import ru.aasmc.tracing.collector.testmodel.db.IngestBatchBuilder;
-import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
 import ru.aasmc.tracing.collector.testmodel.domain.AttributesBuilder;
 import ru.aasmc.tracing.testinfra.MutableClock;
 import ru.aasmc.tracing.testinfra.TestJwtIssuer;
-import ru.aasmc.tracing.testinfra.TestRoles;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -105,7 +102,6 @@ class StorageContractIT {
     private final ObjectMapper mapper;
     private final SpanBatchWriter writer;
     private final ImportantTraceWriter importantWriter;
-    private final PartitionRepository partitions;
     private final OperationProjectionRepository projection;
     private final BusinessOperationDefinition loginDefinition;
     private final OperationLinker linker;
@@ -127,7 +123,6 @@ class StorageContractIT {
             ObjectMapper mapper,
             SpanBatchWriter writer,
             ImportantTraceWriter importantWriter,
-            PartitionRepository partitions,
             OperationProjectionRepository projection,
             BusinessOperationProperties operationDefinitions,
             TraceAttributeLinks attributeLinks,
@@ -140,7 +135,6 @@ class StorageContractIT {
         this.mapper = mapper;
         this.writer = writer;
         this.importantWriter = importantWriter;
-        this.partitions = partitions;
         this.projection = projection;
         loginDefinition = operationDefinitions.definition(LOGIN).orElseThrow();
         linker = new OperationLinker(attributeLinks, operationDefinitions.walkLimits());
@@ -160,9 +154,6 @@ class StorageContractIT {
     void setUp() {
         cleanUp();
         clock.setInstant(now);
-        TestRoles.asIngester();
-        new TestPartitions(partitions).ensure(day.minus(WIDTH), now.plus(Duration.ofHours(2)), WIDTH);
-        TestRoles.asQuery();
     }
 
     @AfterEach
@@ -449,7 +440,6 @@ class StorageContractIT {
     @Test
     @DisplayName("OpenSearch timed_out возвращает точный ответ таймаута без частичных данных")
     void given_openSearchTimeout_when_searched_then_queryTimeoutProblem() {
-        TestRoles.clear();
         TimeoutOpenSearchClient.timeoutSearches();
         try {
             assertResponse(
@@ -533,7 +523,6 @@ class StorageContractIT {
 
         writeBatch("late", true);
         writeOverflow();
-        TestRoles.asQuery();
         drainOwnedWork(List.of(TRACE_A, TRACE_B, BRIDGE, TRACE_D), lateReceivedAt);
         StoredOperation merged = projection
                 .findByCorrelation(LOGIN, new KeyValue("contract.session", "session-a"))
@@ -558,11 +547,9 @@ class StorageContractIT {
                             item.get("ruleName").asString(),
                             expiresAt))));
         });
-        TestRoles.asIngester();
         importantWriter.copyImportant(copies, now);
         refreshImportant();
         assertImportantSourceOrder();
-        TestRoles.asQuery();
         drainOwnedWork(List.of(TRACE_A, TRACE_B, BRIDGE, TRACE_D), lateReceivedAt);
         seedAnalyticsWidgets();
         assertStorageRows();
@@ -594,7 +581,6 @@ class StorageContractIT {
         assertThat(count("tc.trace_attribute", initialIds)).isZero();
         writeBatch("initial", true);
         writeBatch("initial", true);
-        TestRoles.asQuery();
         JsonNode storage = expected.get("storage");
         assertThat(count("tc.span", initialIds))
                 .isEqualTo(storage.get("initialSpansAfterReplay").asInt());
@@ -621,9 +607,7 @@ class StorageContractIT {
                 builder.span(span(node), node.get("service").asString());
             }
         });
-        TestRoles.asIngester();
         writer.write(builder.build());
-        TestRoles.asQuery();
     }
 
     private void writeOverflow() {
@@ -651,9 +635,7 @@ class StorageContractIT {
                     .build();
             builder.span(span, overflow.get("service").asString());
         }
-        TestRoles.asIngester();
         writer.write(builder.build());
-        TestRoles.asQuery();
     }
 
     private Span span(JsonNode node) {
@@ -776,7 +758,6 @@ class StorageContractIT {
                 .forEach(item -> ids.add(
                         TraceId.parse(span(item.asString()).get("traceId").asString())
                                 .toUuid()));
-        TestRoles.clear();
         try {
             var response = openSearch.deleteByQuery(delete -> delete.index("tc-span-read-v1", "tc-attribute-read-v1")
                     .query(query -> query.terms(terms -> terms.field("trace_id")
@@ -793,7 +774,6 @@ class StorageContractIT {
         } catch (IOException exception) {
             throw new IllegalStateException("OpenSearch fixture delete failed", exception);
         }
-        TestRoles.asQuery();
     }
 
     private String typedCriteria() {
@@ -1066,7 +1046,6 @@ class StorageContractIT {
     }
 
     private void cleanUp() {
-        TestRoles.clear();
         deleteOperationFixtures();
         deleteSettingsFixtures();
         importantWriter.deleteOrphanedResources(1000);

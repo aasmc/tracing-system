@@ -21,13 +21,10 @@ import ru.aasmc.tracing.collector.domain.trace.SpanEvent;
 import ru.aasmc.tracing.collector.domain.trace.SpanKind;
 import ru.aasmc.tracing.collector.domain.trace.SpanLink;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
-import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 import ru.aasmc.tracing.collector.testmodel.db.IngestBatchBuilder;
-import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
 import ru.aasmc.tracing.collector.testmodel.domain.TestTime;
 import ru.aasmc.tracing.testinfra.TestJwtIssuer;
-import ru.aasmc.tracing.testinfra.TestRoles;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -48,26 +45,17 @@ class TraceControllerIT {
     private final TestJwtIssuer issuer;
     private final ObjectMapper mapper;
     private final SpanBatchWriter writer;
-    private final PartitionRepository partitions;
 
-    TraceControllerIT(
-            TestRestTemplate rest,
-            TestJwtIssuer issuer,
-            ObjectMapper mapper,
-            SpanBatchWriter writer,
-            PartitionRepository partitions) {
+    TraceControllerIT(TestRestTemplate rest, TestJwtIssuer issuer, ObjectMapper mapper, SpanBatchWriter writer) {
         this.rest = rest;
         this.issuer = issuer;
         this.mapper = mapper;
         this.writer = writer;
-        this.partitions = partitions;
     }
 
     @Test
     @DisplayName("сохранённый трейс возвращается полной формой JSON по образцу контракта")
     void given_storedTrace_when_fetched_then_fullJsonShape() {
-        TestRoles.asIngester();
-        new TestPartitions(partitions).ensure(DAY, DAY.plus(Duration.ofHours(2)), WIDTH);
         TraceId traceId = TestTraces.traceId();
         TraceId linkedTraceId = TestTraces.traceId();
         String gateway = "idp-gateway-" + traceId.toHex().substring(0, 8);
@@ -114,7 +102,6 @@ class TraceControllerIT {
                 .span(root, gateway)
                 .span(child, authService)
                 .build());
-        TestRoles.asQuery();
 
         ResponseEntity<String> response = rest.exchange(
                 "/api/v2/traces/" + traceId.toHex(),
@@ -178,8 +165,6 @@ class TraceControllerIT {
     @Test
     @DisplayName("трейс со спанами сверх лимита возвращает обрезанное представление")
     void given_traceOverSpanLimit_when_fetched_then_truncatedView() {
-        TestRoles.asIngester();
-        new TestPartitions(partitions).ensure(DAY, DAY.plus(Duration.ofHours(2)), WIDTH);
         TraceId traceId = TestTraces.traceId();
         IngestBatchBuilder batch = IngestBatchBuilder.aBatch().receivedAt(RECEIVED_AT);
         for (int i = 0; i < 3; i++) {
@@ -192,7 +177,6 @@ class TraceControllerIT {
                     "bulk-service");
         }
         writer.write(batch.build());
-        TestRoles.asQuery();
 
         ResponseEntity<String> response = rest.exchange(
                 "/api/v2/traces/" + traceId.toHex(),

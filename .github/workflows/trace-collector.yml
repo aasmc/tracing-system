@@ -21,7 +21,7 @@ jobs:
           cache: maven
       - name: Pre-pull test images
         run: |
-          docker pull postgres:18.7
+          docker pull opensearchproject/opensearch:3.10.1
           docker pull apache/kafka:4.2.2
       - name: Build and test (surefire *Test, failsafe *IT, Spotless, JaCoCo)
         run: mvn -B -ntp verify

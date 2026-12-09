@@ -19,13 +19,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
-import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 import ru.aasmc.tracing.collector.testmodel.db.IngestBatchBuilder;
-import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
 import ru.aasmc.tracing.testinfra.MutableClock;
 import ru.aasmc.tracing.testinfra.TestIds;
-import ru.aasmc.tracing.testinfra.TestRoles;
 
 @QueryApiIT(properties = "tcs.retention.window=1h")
 class AttributeSearchIT {
@@ -37,26 +34,21 @@ class AttributeSearchIT {
 
     private final AttributeSearch search;
     private final SpanBatchWriter writer;
-    private final PartitionRepository partitions;
     private final MutableClock clock;
 
-    AttributeSearchIT(
-            AttributeSearch search, SpanBatchWriter writer, PartitionRepository partitions, MutableClock clock) {
+    AttributeSearchIT(AttributeSearch search, SpanBatchWriter writer, MutableClock clock) {
         this.search = search;
         this.writer = writer;
-        this.partitions = partitions;
         this.clock = clock;
     }
 
     @BeforeEach
     void freezeClock() {
-        TestRoles.asQuery();
         clock.setInstant(NOW);
     }
 
     @AfterEach
     void resetClock() {
-        TestRoles.clear();
         clock.reset();
     }
 
@@ -208,8 +200,6 @@ class AttributeSearchIT {
     @Test
     @DisplayName("совпавшие трейсы отдаются страницами по убыванию идентификатора, пока курсор не исчерпан")
     void given_threeMatchingTraces_when_searchedPageByPage_then_idOrderAndCursorRoundTrip() {
-        TestRoles.asIngester();
-        new TestPartitions(partitions).ensure(DAY, DAY.plus(Duration.ofHours(3)), WIDTH);
         String value = TestIds.name("v");
         TraceId first = seedMatch(value, DAY.plus(Duration.ofHours(1)).plusSeconds(10), "op-a");
         TraceId second = seedMatch(value, DAY.plus(Duration.ofHours(1)).plusSeconds(20), "op-b");
@@ -217,7 +207,6 @@ class AttributeSearchIT {
         // страницы идут по убыванию идентификатора трейса, а не по времени спанов
         List<TraceId> byIdDesc = new ArrayList<>(List.of(first, second, third));
         byIdDesc.sort(Comparator.reverseOrder());
-        TestRoles.asQuery();
 
         SearchCriteria firstPage = search.parseCriteria(
                 List.of(new KeyValue(SEARCH_KEY, value)),
@@ -272,17 +261,11 @@ class AttributeSearchIT {
     @Test
     @DisplayName("ключи атрибутов отдаются из кэша, пока не истёк его срок")
     void given_indexedKeys_when_listedWithinTtl_then_cachedUntilExpiry() {
-        TestRoles.asIngester();
-        new TestPartitions(partitions).ensure(DAY, DAY.plus(Duration.ofHours(3)), WIDTH);
         String firstKey = TestIds.name("key-a");
         String secondKey = TestIds.name("key-b");
         seedKey(firstKey, DAY.plus(Duration.ofHours(1)).plusSeconds(40));
-        TestRoles.asQuery();
         assertThat(search.attributeKeys()).contains(firstKey);
-
-        TestRoles.asIngester();
         seedKey(secondKey, DAY.plus(Duration.ofHours(1)).plusSeconds(50));
-        TestRoles.asQuery();
         // в пределах TTL ответ приходит из кэша и ещё не знает о только что записанном ключе
         assertThat(search.attributeKeys()).contains(firstKey).doesNotContain(secondKey);
 

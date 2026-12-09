@@ -49,7 +49,6 @@ class TraceAssemblerImpl implements TraceAssembler {
     private final OpenSearchQueryExecutor queryExecutor;
     private final QueryProperties properties;
     private final ObjectMapper mapper;
-    private final QueryTransactions transactions;
     private final ImportantTraceMetadataRepository importantMetadata;
     private final RetentionSettings retention;
     private final Clock clock;
@@ -62,7 +61,6 @@ class TraceAssemblerImpl implements TraceAssembler {
             OpenSearchQueryExecutor queryExecutor,
             QueryProperties properties,
             ObjectMapper mapper,
-            QueryTransactions transactions,
             ImportantTraceMetadataRepository importantMetadata,
             RetentionSettings retention,
             Clock clock) {
@@ -73,7 +71,6 @@ class TraceAssemblerImpl implements TraceAssembler {
         this.queryExecutor = queryExecutor;
         this.properties = properties;
         this.mapper = mapper;
-        this.transactions = transactions;
         this.importantMetadata = importantMetadata;
         this.retention = retention;
         this.clock = clock;
@@ -82,35 +79,33 @@ class TraceAssemblerImpl implements TraceAssembler {
     @Override
     public TraceView assemble(TraceId traceId) {
         Objects.requireNonNull(traceId, "traceId");
-        return transactions.read(() -> doAssemble(traceId));
+        return doAssemble(traceId);
     }
 
     @Override
     public SpanMatches spanMatches(SpanId spanId) {
         Objects.requireNonNull(spanId, "spanId");
-        return transactions.read(() -> {
-            Map<TraceId, TraceReader.SpanMatch> matches = new HashMap<>();
-            importantReader
-                    .tracesContainingSpan(spanId, properties.maxSpanMatches())
-                    .forEach(match -> matches.put(match.traceId(), match));
-            try (OpenSearchReadSession session = queryExecutor.open("tc-span-read-v1")) {
-                ordinaryReader
-                        .tracesContainingSpan(session, spanId, properties.maxSpanMatches())
-                        .forEach(match -> matches.putIfAbsent(match.traceId(), match));
-            }
-            List<TraceReader.SpanMatch> stored = matches.values().stream()
-                    .sorted(Comparator.comparing(TraceReader.SpanMatch::start)
-                            .reversed()
-                            .thenComparing(match -> match.traceId().toUuid(), Comparator.reverseOrder()))
-                    .limit(properties.maxSpanMatches())
-                    .toList();
-            Map<TraceId, ImportantTraceMetadata> metadata = importantMetadata.unexpired(
-                    stored.stream().map(TraceReader.SpanMatch::traceId).toList(), clock.instant());
-            List<SpanMatches.SpanMatch> views = stored.stream()
-                    .map(match -> spanMatch(match, metadata.get(match.traceId())))
-                    .toList();
-            return new SpanMatches(HEX.toHexDigits(spanId.value()), views);
-        });
+        Map<TraceId, TraceReader.SpanMatch> matches = new HashMap<>();
+        importantReader
+                .tracesContainingSpan(spanId, properties.maxSpanMatches())
+                .forEach(match -> matches.put(match.traceId(), match));
+        try (OpenSearchReadSession session = queryExecutor.open("tc-span-read-v1")) {
+            ordinaryReader
+                    .tracesContainingSpan(session, spanId, properties.maxSpanMatches())
+                    .forEach(match -> matches.putIfAbsent(match.traceId(), match));
+        }
+        List<TraceReader.SpanMatch> stored = matches.values().stream()
+                .sorted(Comparator.comparing(TraceReader.SpanMatch::start)
+                        .reversed()
+                        .thenComparing(match -> match.traceId().toUuid(), Comparator.reverseOrder()))
+                .limit(properties.maxSpanMatches())
+                .toList();
+        Map<TraceId, ImportantTraceMetadata> metadata = importantMetadata.unexpired(
+                stored.stream().map(TraceReader.SpanMatch::traceId).toList(), clock.instant());
+        List<SpanMatches.SpanMatch> views = stored.stream()
+                .map(match -> spanMatch(match, metadata.get(match.traceId())))
+                .toList();
+        return new SpanMatches(HEX.toHexDigits(spanId.value()), views);
     }
 
     /** {@code null} metadata означает ordinary трейс без important-полей. */

@@ -34,7 +34,6 @@ class ImportantTraceService {
     private final QueryProperties query;
     private final AnalyticsQueryProperties analytics;
     private final Clock clock;
-    private final QueryTransactions transactions;
 
     ImportantTraceService(
             ImportantTraceSearchRepository repository,
@@ -42,15 +41,13 @@ class ImportantTraceService {
             ImportantTraceMetadataRepository metadata,
             QueryProperties query,
             AnalyticsQueryProperties analytics,
-            Clock clock,
-            QueryTransactions transactions) {
+            Clock clock) {
         this.repository = repository;
         this.summaries = summaries;
         this.metadata = metadata;
         this.query = query;
         this.analytics = analytics;
         this.clock = clock;
-        this.transactions = transactions;
     }
 
     TraceSearchPage search(
@@ -80,36 +77,31 @@ class ImportantTraceService {
                     QueryErrorCode.INVALID_REQUEST_PARAMETER, "limit must be between 1 and " + query.maxPageSize());
         }
         Cursor parsedCursor = cursor == null ? null : Cursor.parse(cursor);
-        return transactions.read(() -> {
-            Instant now = clock.instant();
-            ImportantTraceFilter filter = new ImportantTraceFilter(distinct, parsedFrom, parsedTo, ruleId, errorsOnly);
-            List<TraceId> matches =
-                    repository.search(filter, now, parsedCursor == null ? null : parsedCursor.traceId(), pageSize + 1);
-            boolean hasNext = matches.size() > pageSize;
-            List<TraceId> page = hasNext ? matches.subList(0, pageSize) : matches;
-            Map<TraceId, TraceSummary> summaryById = summaries.summaries(page).stream()
-                    .collect(Collectors.toMap(TraceSummary::traceId, Function.identity()));
-            Map<TraceId, ImportantTraceMetadata> metadataById = metadata.unexpired(page, now);
-            List<TraceSummaryView> views = page.stream()
-                    .filter(summaryById::containsKey)
-                    .filter(metadataById::containsKey)
-                    .map(traceId -> TraceSummaryViews.important(summaryById.get(traceId), metadataById.get(traceId)))
-                    .toList();
-            String nextCursor = hasNext ? new Cursor(page.getLast()).encode() : null;
-            return new TraceSearchPage(views, nextCursor);
-        });
+        Instant now = clock.instant();
+        ImportantTraceFilter filter = new ImportantTraceFilter(distinct, parsedFrom, parsedTo, ruleId, errorsOnly);
+        List<TraceId> matches =
+                repository.search(filter, now, parsedCursor == null ? null : parsedCursor.traceId(), pageSize + 1);
+        boolean hasNext = matches.size() > pageSize;
+        List<TraceId> page = hasNext ? matches.subList(0, pageSize) : matches;
+        Map<TraceId, TraceSummary> summaryById = summaries.summaries(page).stream()
+                .collect(Collectors.toMap(TraceSummary::traceId, Function.identity()));
+        Map<TraceId, ImportantTraceMetadata> metadataById = metadata.unexpired(page, now);
+        List<TraceSummaryView> views = page.stream()
+                .filter(summaryById::containsKey)
+                .filter(metadataById::containsKey)
+                .map(traceId -> TraceSummaryViews.important(summaryById.get(traceId), metadataById.get(traceId)))
+                .toList();
+        String nextCursor = hasNext ? new Cursor(page.getLast()).encode() : null;
+        return new TraceSearchPage(views, nextCursor);
     }
 
     ImportantTraceStatsResponse stats(@Nullable String window, @Nullable UUID ruleId, boolean errorsOnly) {
         Duration parsedWindow = window == null ? analytics.importantDefaultWindow() : parseWindow(window);
         Instant to = clock.instant();
         Instant from = to.minus(parsedWindow);
-        return transactions.read(() -> {
-            ImportantTraceStats stats =
-                    repository.stats(new ImportantTraceStatsFilter(from, to, ruleId, errorsOnly), to);
-            double errorRate = stats.total() == 0 ? 0.0 : (double) stats.errors() / stats.total();
-            return new ImportantTraceStatsResponse(stats.total(), stats.errors(), errorRate, from, to, to);
-        });
+        ImportantTraceStats stats = repository.stats(new ImportantTraceStatsFilter(from, to, ruleId, errorsOnly), to);
+        double errorRate = stats.total() == 0 ? 0.0 : (double) stats.errors() / stats.total();
+        return new ImportantTraceStatsResponse(stats.total(), stats.errors(), errorRate, from, to, to);
     }
 
     private Duration parseWindow(String value) {

@@ -26,15 +26,12 @@ import ru.aasmc.tracing.collector.domain.analytics.AnalyticsWidget;
 import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 import ru.aasmc.tracing.collector.persistence.AnalyticsWidgetRepository;
-import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 import ru.aasmc.tracing.collector.testmodel.db.IngestBatchBuilder;
-import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
 import ru.aasmc.tracing.collector.testmodel.domain.IdpScenario;
 import ru.aasmc.tracing.testinfra.MutableClock;
 import ru.aasmc.tracing.testinfra.TestIds;
 import ru.aasmc.tracing.testinfra.TestJwtIssuer;
-import ru.aasmc.tracing.testinfra.TestRoles;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -59,7 +56,6 @@ class AnalyticsControllerIT {
     private final TestJwtIssuer issuer;
     private final ObjectMapper mapper;
     private final SpanBatchWriter writer;
-    private final PartitionRepository partitions;
     private final AnalyticsWidgetRepository widgets;
     private final OperationProjector projector;
     private final MutableClock clock;
@@ -72,7 +68,6 @@ class AnalyticsControllerIT {
             TestJwtIssuer issuer,
             ObjectMapper mapper,
             SpanBatchWriter writer,
-            PartitionRepository partitions,
             AnalyticsWidgetRepository widgets,
             OperationProjector projector,
             MutableClock clock) {
@@ -80,16 +75,14 @@ class AnalyticsControllerIT {
         this.issuer = issuer;
         this.mapper = mapper;
         this.writer = writer;
-        this.partitions = partitions;
         this.widgets = widgets;
         this.projector = projector;
         this.clock = clock;
-        this.fixture = new IdpLoginFixture(writer, partitions);
+        this.fixture = new IdpLoginFixture(writer);
     }
 
     @AfterEach
     void cleanUp() {
-        TestRoles.clear();
         clock.reset();
     }
 
@@ -245,14 +238,11 @@ class AnalyticsControllerIT {
 
     private void write(Instant day, List<ru.aasmc.tracing.collector.domain.trace.Span> spans) {
         clock.setInstant(day.plus(Duration.ofHours(1)));
-        TestRoles.asIngester();
-        new TestPartitions(partitions).ensure(day, day.plus(Duration.ofHours(3)), Duration.ofMinutes(10));
         var batch = IngestBatchBuilder.aBatch()
                 .receivedAt(day.plus(Duration.ofMinutes(5)))
                 .searchableKeys(IdpScenario.SESSION_KEY, IdpScenario.CODE_KEY, "client_id", "user_id", PLAN, MARKER);
         spans.forEach(span -> batch.span(span, "analytics-http-test"));
         writer.write(batch.build());
-        TestRoles.asQuery();
     }
 
     private static ru.aasmc.tracing.collector.domain.trace.Span span(

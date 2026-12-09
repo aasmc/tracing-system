@@ -11,7 +11,6 @@ import java.util.Map;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.header.Header;
 import org.jspecify.annotations.Nullable;
-import org.springframework.transaction.annotation.Transactional;
 import ru.aasmc.tracing.collector.domain.attribute.SearchableKeys;
 import ru.aasmc.tracing.collector.domain.retention.RetentionWindow;
 import ru.aasmc.tracing.collector.domain.trace.Span;
@@ -39,12 +38,12 @@ import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
  * отклонённые — в мёртвую очередь с причиной, принятые — в пакет записи. Поисковые ключи каждой записи —
  * объединение заголовков {@code tcs-searchable-attribute} и настроенных дополнительных ключей.
  *
- * <p>Ordinary OpenSearch documents записываются первыми, затем writer публикует существующий JDBC work request,
+ * <p>Ordinary OpenSearch documents записываются первыми, затем writer публикует versioned OpenSearch work request,
  * и только после его возврата выполняется important processing. Эти шаги не образуют распределённую транзакцию:
  * сбой work/important не откатывает OpenSearch. Kafka повторяет пакет, deterministic create подтверждает уже
- * принятые documents по content hash, а JDBC work повторяется по прежним правилам. Ресурс исключается из ordinary
+ * принятые documents по content hash, а versioned work сохраняет идемпотентность. Ресурс исключается из ordinary
  * записи только если он свеж во всех buckets пакета; новая bucket/resource пара не подавляется другим bucket.
- * Хеши попадают в кеш только после commit оставшейся JDBC-транзакции, поэтому неуспешный пакет не скрывает их при повторе.
+ * Подтверждённые bucket/resource пары попадают в cache сразу после возврата writer, без transaction manager.
  *
  * <p>Метод не трогает метрики: итог возвращается {@link IngestResult}, и счётчики записывает слушатель только
  * после успешного возврата — иначе повтор пакета после сбоя задваивал бы их.
@@ -91,7 +90,6 @@ public class IngestService {
      * @param records записи пакета в порядке опроса
      * @return итог обработки; вызывающий записывает по нему метрики только после полного успеха
      */
-    @Transactional
     public IngestResult ingest(List<ConsumerRecord<String, byte[]>> records) {
         Instant now = clock.instant();
         int expired = 0;
@@ -130,7 +128,7 @@ public class IngestService {
         IngestBatchBuilder.BuiltBatch built = batchBuilder.build(accepted);
         IngestBatch ordinaryBatch = withoutFreshResources(built.batch());
         writer.write(ordinaryBatch);
-        // ordinary и work уже завершены; сбой important откатит только JDBC-часть, а Kafka replay
+        // ordinary и work уже завершены; сбой important приведёт к Kafka replay без отката documents,
         // подтвердит ordinary documents повторным deterministic create. Important получает полный пакет:
         // свежесть ordinary resource не означает его видимость в search для нового трейса.
         ImportantCopyResult important = importantIngest.ingest(built.batch(), now);

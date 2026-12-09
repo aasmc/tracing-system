@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static ru.aasmc.tracing.collector.testmodel.domain.AttributesBuilder.attributes;
 import static ru.aasmc.tracing.collector.testmodel.domain.SpanBuilder.aSpan;
 
-import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -25,19 +24,19 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import ru.aasmc.tracing.collector.domain.important.ImportantTraceRetention;
+import ru.aasmc.tracing.collector.domain.important.ImportantTraceRule;
+import ru.aasmc.tracing.collector.domain.operation.KeyValue;
 import ru.aasmc.tracing.collector.domain.trace.Span;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
+import ru.aasmc.tracing.collector.persistence.ImportantRuleRepository;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceCopy;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceWriter;
-import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 import ru.aasmc.tracing.collector.testmodel.db.IngestBatchBuilder;
-import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
 import ru.aasmc.tracing.collector.testmodel.domain.SpanBuilder;
 import ru.aasmc.tracing.testinfra.MutableClock;
 import ru.aasmc.tracing.testinfra.TestJwtIssuer;
-import ru.aasmc.tracing.testinfra.TestRoles;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -56,9 +55,8 @@ class ImportantTraceControllerIT {
     private final SpanBatchWriter spans;
     private final ImportantTraceWriter importantWriter;
     private final OpenSearchOrdinaryFixture ordinary;
-    private final PartitionRepository partitions;
+    private final ImportantRuleRepository ruleRepository;
     private final MutableClock clock;
-    private final NamedParameterJdbcTemplate jdbc;
     private final List<TraceId> seeded = new ArrayList<>();
     private final List<UUID> rules = new ArrayList<>();
     private final Map<TraceId, String> spanIds = new HashMap<>();
@@ -70,34 +68,26 @@ class ImportantTraceControllerIT {
             SpanBatchWriter spans,
             ImportantTraceWriter importantWriter,
             OpenSearchOrdinaryFixture ordinary,
-            PartitionRepository partitions,
-            MutableClock clock,
-            NamedParameterJdbcTemplate jdbc) {
+            ImportantRuleRepository ruleRepository,
+            MutableClock clock) {
         this.rest = rest;
         this.issuer = issuer;
         this.mapper = mapper;
         this.spans = spans;
         this.importantWriter = importantWriter;
         this.ordinary = ordinary;
-        this.partitions = partitions;
+        this.ruleRepository = ruleRepository;
         this.clock = clock;
-        this.jdbc = jdbc;
     }
 
     @BeforeEach
     void setUp() {
         clock.setInstant(NOW);
-        TestRoles.asIngester();
-        new TestPartitions(partitions).ensure(DAY, DAY.plus(Duration.ofHours(3)), Duration.ofMinutes(10));
-        TestRoles.asQuery();
     }
 
     @AfterEach
     void cleanUp() {
-        TestRoles.clear();
-        if (!rules.isEmpty()) {
-            jdbc.update("DELETE FROM tc.important_rule WHERE id IN (:ids)", Map.of("ids", rules));
-        }
+        rules.forEach(ruleId -> ruleRepository.delete(ruleId, 1));
         if (!seeded.isEmpty()) {
             List<UUID> ids = seeded.stream().map(TraceId::toUuid).toList();
         }
@@ -240,26 +230,18 @@ class ImportantTraceControllerIT {
 
     private void seedSpan(TraceId traceId, UUID ruleId, String ruleName, Instant expiresAt, Span span) {
         seeded.add(traceId);
-        TestRoles.clear();
         if (!rules.contains(ruleId)) {
             rules.add(ruleId);
-            jdbc.update(
-                    """
-                    INSERT INTO tc.important_rule
-                        (id, name, retention_seconds, enabled, version, created_at, updated_at)
-                    VALUES (:id, :name, 86400, true, 1, :createdAt, :updatedAt)
-                    """,
-                    Map.of(
-                            "id",
-                            ruleId,
-                            "name",
-                            ruleName,
-                            "createdAt",
-                            Timestamp.from(NOW),
-                            "updatedAt",
-                            Timestamp.from(NOW)));
+            ruleRepository.insert(new ImportantTraceRule(
+                    ruleId,
+                    ruleName,
+                    new ImportantTraceRetention(Duration.ofDays(1)),
+                    true,
+                    1,
+                    NOW,
+                    NOW,
+                    List.of(new KeyValue("client_id", "shared"))));
         }
-        TestRoles.asIngester();
         spans.write(IngestBatchBuilder.aBatch()
                 .receivedAt(RECEIVED)
                 .searchableKeys("client_id", "env")
@@ -274,12 +256,10 @@ class ImportantTraceControllerIT {
                         List.of(new ImportantTraceCopy.RuleMatch(ruleId, ruleName, expiresAt)))),
                 NOW);
         ordinary.refreshImportant();
-        TestRoles.asQuery();
     }
 
     private void seedOrdinary(TraceId traceId) {
         seeded.add(traceId);
-        TestRoles.asIngester();
         spans.write(IngestBatchBuilder.aBatch()
                 .receivedAt(RECEIVED)
                 .span(
@@ -289,19 +269,14 @@ class ImportantTraceControllerIT {
                                 .build(),
                         "ordinary-resource")
                 .build());
-        TestRoles.asQuery();
     }
 
     private void dropOrdinary(TraceId traceId) {
-        TestRoles.clear();
         ordinary.delete(traceId);
-        TestRoles.asQuery();
     }
 
     private void dropOrdinaryRule(UUID ruleId) {
-        TestRoles.clear();
-        jdbc.update("DELETE FROM tc.important_rule WHERE id = :id", Map.of("id", ruleId));
-        TestRoles.asQuery();
+        ruleRepository.delete(ruleId, 1);
     }
 
     private static SpanBuilder importantSpan(TraceId traceId, String spanId) {

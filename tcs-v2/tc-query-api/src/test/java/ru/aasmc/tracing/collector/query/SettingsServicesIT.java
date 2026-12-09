@@ -6,26 +6,19 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
-import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 import ru.aasmc.tracing.collector.domain.DomainViolationException;
 import ru.aasmc.tracing.collector.domain.analytics.AnalyticsMetricType;
 import ru.aasmc.tracing.collector.persistence.ImportantRuleRepository;
-import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 import ru.aasmc.tracing.collector.testmodel.db.IngestBatchBuilder;
-import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
 import ru.aasmc.tracing.collector.testmodel.domain.AttributesBuilder;
 import ru.aasmc.tracing.collector.testmodel.domain.SpanBuilder;
 import ru.aasmc.tracing.testinfra.MutableClock;
 import ru.aasmc.tracing.testinfra.TestIds;
-import ru.aasmc.tracing.testinfra.TestRoles;
 
 @QueryApiIT(
         properties = {
@@ -40,9 +33,7 @@ class SettingsServicesIT {
     private final ImportantRuleSettingsService rules;
     private final ImportantRuleRepository ruleRepository;
     private final SpanBatchWriter writer;
-    private final PartitionRepository partitions;
     private final MutableClock clock;
-    private final TransactionTemplate transactions;
     private final String prefix = TestIds.name("a2-service");
     private final String indexedKey = TestIds.name("a2-settings-key");
 
@@ -51,24 +42,17 @@ class SettingsServicesIT {
             ImportantRuleSettingsService rules,
             ImportantRuleRepository ruleRepository,
             SpanBatchWriter writer,
-            PartitionRepository partitions,
-            MutableClock clock,
-            PlatformTransactionManager transactionManager) {
+            MutableClock clock) {
         this.widgets = widgets;
         this.rules = rules;
         this.ruleRepository = ruleRepository;
         this.writer = writer;
-        this.partitions = partitions;
         this.clock = clock;
-        this.transactions = new TransactionTemplate(transactionManager);
     }
 
     @BeforeEach
     void seedIndexedKey() {
-        TestRoles.clear();
         clock.setInstant(DAY.plus(Duration.ofHours(1)));
-        TestRoles.asIngester();
-        new TestPartitions(partitions).ensure(DAY, DAY.plus(Duration.ofHours(2)), Duration.ofMinutes(10));
         writer.write(IngestBatchBuilder.aBatch()
                 .receivedAt(DAY.plus(Duration.ofMinutes(35)))
                 .searchableKeys(indexedKey)
@@ -83,12 +67,10 @@ class SettingsServicesIT {
                                 .build(),
                         "settings-test")
                 .build());
-        TestRoles.asQuery();
     }
 
     @AfterEach
     void cleanUp() {
-        TestRoles.clear();
         clock.reset();
     }
 
@@ -153,21 +135,6 @@ class SettingsServicesIT {
         rules.delete(created.id(), 2);
         assertViolation(QueryErrorCode.IMPORTANT_RULE_NOT_FOUND, () -> rules.update(created.id(), ruleUpdate(2)));
         assertViolation(QueryErrorCode.IMPORTANT_RULE_NOT_FOUND, () -> rules.delete(created.id(), 2));
-    }
-
-    @Test
-    @DisplayName("OpenSearch mutation не откатывается вместе с внешней JDBC-транзакцией и не создаёт revision")
-    void given_outerTransaction_when_rolledBack_then_openSearchRuleRemains() {
-        AtomicReference<UUID> id = new AtomicReference<>();
-
-        transactions.executeWithoutResult(status -> {
-            ImportantRuleResponse created = rules.create(ruleCreate());
-            id.set(created.id());
-            assertThat(ruleRepository.findById(created.id())).isPresent();
-            status.setRollbackOnly();
-        });
-
-        assertThat(ruleRepository.findById(id.get())).isPresent();
     }
 
     @Test

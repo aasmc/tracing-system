@@ -35,7 +35,6 @@ class AnalyticsService {
     private final QueryProperties query;
     private final SettingsValidation validation;
     private final Clock clock;
-    private final QueryTransactions transactions;
     private final OpenSearchQueryExecutor queryExecutor;
 
     AnalyticsService(
@@ -46,7 +45,6 @@ class AnalyticsService {
             QueryProperties query,
             SettingsValidation validation,
             Clock clock,
-            QueryTransactions transactions,
             OpenSearchQueryExecutor queryExecutor) {
         this.repository = repository;
         this.attributeKeys = attributeKeys;
@@ -55,7 +53,6 @@ class AnalyticsService {
         this.query = query;
         this.validation = validation;
         this.clock = clock;
-        this.transactions = transactions;
         this.queryExecutor = queryExecutor;
     }
 
@@ -66,14 +63,12 @@ class AnalyticsService {
         AnalyticsWindow actual = new AnalyticsWindow(from.minus(query.clockSkewAllowance()), from, to);
         try (OpenSearchReadSession session =
                 queryExecutor.open("tc-attribute-read-v1", "tc-span-read-v1", "tc-operation-v1")) {
-            return transactions.read(() -> {
-                List<AnalyticsWidgetResult> results = widgets.findAll().stream()
-                        .filter(AnalyticsWidget::enabled)
-                        .peek(validation::validate)
-                        .map(widget -> execute(widget, actual, session))
-                        .toList();
-                return new AnalyticsResponse(selected.toString(), from, to, to, List.of(), results);
-            });
+            List<AnalyticsWidgetResult> results = widgets.findAll().stream()
+                    .filter(AnalyticsWidget::enabled)
+                    .peek(validation::validate)
+                    .map(widget -> execute(widget, actual, session))
+                    .toList();
+            return new AnalyticsResponse(selected.toString(), from, to, to, List.of(), results);
         }
     }
 

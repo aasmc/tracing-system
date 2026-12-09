@@ -45,6 +45,29 @@ describe('U-03 — waterfall', () => {
     expect(items[1]).toHaveTextContent('SecondFactorService.verify');
   });
 
+  it('показывает фактическую общую длительность трейса', async () => {
+    returnTrace(richTrace);
+    renderApp(`/traces/${richTraceId}`);
+
+    expect(await screen.findByText('684.0 мс — общая длительность трейса')).toBeVisible();
+    expect(screen.queryByText('0 — общая длительность трейса')).not.toBeInTheDocument();
+  });
+
+  it('показывает нулевую длительность пустого и мгновенного трейса без NaN', async () => {
+    returnTrace({ ...richTrace, spans: [] });
+    const { unmount } = renderApp(`/traces/${richTraceId}`);
+    expect(await screen.findByText('0 нс — общая длительность трейса')).toBeVisible();
+    unmount();
+
+    returnTrace({
+      ...richTrace,
+      spans: richTrace.spans!.map((span) => ({ ...span, start: richTrace.spans![0].start, durationNanos: 0 })),
+    });
+    renderApp(`/traces/${richTraceId}`);
+    expect(await screen.findByText('0 нс — общая длительность трейса')).toBeVisible();
+    expect(document.querySelector('.waterfall-panel')?.innerHTML).not.toContain('NaN');
+  });
+
   it('показывает partial/rootless и truncated баннеры', async () => {
     returnTrace({ ...rootlessTraceFixture, traceId: richTraceId, truncated: true });
     renderApp(`/traces/${richTraceId}`);

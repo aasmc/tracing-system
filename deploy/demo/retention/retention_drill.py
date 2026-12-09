@@ -47,7 +47,6 @@ class RetentionDrill:
                 "maintenance_interval": "5s",
                 "partitions_ahead": "2m",
                 "drop_grace": "5s",
-                "drop_lock_timeout": "1s",
                 "future_timestamp_tolerance": "1m",
                 "expected_workflow_counts": EXPECTED_WORKFLOW_COUNTS,
                 "test_clock": False,

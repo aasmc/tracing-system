@@ -3,12 +3,9 @@ package ru.aasmc.tracing.collector.ingest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
-import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -25,8 +22,7 @@ import org.springframework.context.SmartLifecycle;
 import org.springframework.context.annotation.Bean;
 import org.springframework.kafka.listener.AbstractMessageListenerContainer;
 import org.springframework.test.context.TestPropertySource;
-import ru.aasmc.tracing.collector.domain.retention.RetentionWindow;
-import ru.aasmc.tracing.collector.ingest.partition.PartitionMaintainer;
+import ru.aasmc.tracing.collector.ingest.partition.OrdinaryIndexMaintainer;
 import ru.aasmc.tracing.collector.ingest.partition.StartupOrderObserver;
 import ru.aasmc.tracing.collector.ingest.partition.StartupPartitionMaintenance;
 import ru.aasmc.tracing.collector.opensearch.schema.IndexNames;
@@ -150,27 +146,16 @@ class StartupIT {
         }
     }
 
-    /** Двойник обслуживания, падающий как при недоступной базе; аргументы конструктора не используются. */
-    static class FailingPartitionMaintainer extends PartitionMaintainer {
-
-        FailingPartitionMaintainer() {
-            super(
-                    null,
-                    new RetentionWindow(
-                            Duration.ofHours(1),
-                            Duration.ofMinutes(10),
-                            Duration.ofMinutes(30),
-                            Duration.ofMinutes(1),
-                            Duration.ofMinutes(5)),
-                    Duration.ofSeconds(2),
-                    Duration.ofMinutes(10),
-                    Clock.systemUTC(),
-                    null,
-                    new SimpleMeterRegistry());
-        }
+    /** Двойник обслуживания, падающий при недоступном OpenSearch. */
+    static class FailingPartitionMaintainer implements OrdinaryIndexMaintainer {
 
         @Override
         public boolean runOnce() {
+            throw new IllegalStateException("database is down");
+        }
+
+        @Override
+        public boolean ensureNow() {
             throw new IllegalStateException("database is down");
         }
     }

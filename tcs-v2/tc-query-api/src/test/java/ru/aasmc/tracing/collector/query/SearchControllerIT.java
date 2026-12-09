@@ -21,15 +21,12 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
-import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 import ru.aasmc.tracing.collector.testmodel.db.IngestBatchBuilder;
-import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
 import ru.aasmc.tracing.collector.testmodel.domain.IdpScenario;
 import ru.aasmc.tracing.testinfra.MutableClock;
 import ru.aasmc.tracing.testinfra.TestIds;
 import ru.aasmc.tracing.testinfra.TestJwtIssuer;
-import ru.aasmc.tracing.testinfra.TestRoles;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -50,7 +47,6 @@ class SearchControllerIT {
     private final TestJwtIssuer issuer;
     private final ObjectMapper mapper;
     private final SpanBatchWriter writer;
-    private final PartitionRepository partitions;
     private final MutableClock clock;
 
     SearchControllerIT(
@@ -58,32 +54,28 @@ class SearchControllerIT {
             TestJwtIssuer issuer,
             ObjectMapper mapper,
             SpanBatchWriter writer,
-            PartitionRepository partitions,
             MutableClock clock) {
         this.rest = rest;
         this.issuer = issuer;
         this.mapper = mapper;
         this.writer = writer;
-        this.partitions = partitions;
         this.clock = clock;
     }
 
     @BeforeEach
     void freezeClock() {
-        TestRoles.asQuery();
         clock.setInstant(NOW);
     }
 
     @AfterEach
     void resetClock() {
-        TestRoles.clear();
         clock.reset();
     }
 
     @Test
     @DisplayName("критерии с точками в ключе и семантика «И» оставляют только трейсы с обоими значениями")
     void given_dottedKeysAndTwoCriteria_when_searched_then_andSemantics() {
-        IdpLoginFixture.Login login = new IdpLoginFixture(writer, partitions).seed(DAY);
+        IdpLoginFixture.Login login = new IdpLoginFixture(writer).seed(DAY);
 
         JsonNode bySession = search("attr." + IdpScenario.SESSION_KEY + "=" + login.session() + "&from=" + DAY + "&to="
                 + DAY.plus(Duration.ofHours(1)));
@@ -126,8 +118,6 @@ class SearchControllerIT {
     @Test
     @DisplayName("один ключ с двумя значениями — это «И» по спанам трейса, точный повтор безвреден")
     void given_repeatedKeyValues_when_searched_then_andAcrossSpansAndDuplicatesIgnored() {
-        TestRoles.asIngester();
-        new TestPartitions(partitions).ensure(DAY, DAY.plus(Duration.ofHours(3)), WIDTH);
         String key = "tcs.test.multi-key";
         String first = TestIds.name("v1");
         String second = TestIds.name("v2");
@@ -162,7 +152,6 @@ class SearchControllerIT {
                                 .build(),
                         "multi-svc")
                 .build());
-        TestRoles.asQuery();
         String range = "&from=" + DAY + "&to=" + NOW;
 
         // значения одного ключа соединяются по «И»: подходит только трейс, чьи спаны несут оба
@@ -177,7 +166,7 @@ class SearchControllerIT {
     @Test
     @DisplayName("начало раньше окна хранения обрезается с заголовком Warning, а ответ остаётся успешным")
     void given_fromBeforeWindow_when_searched_then_warningHeader() {
-        IdpLoginFixture.Login login = new IdpLoginFixture(writer, partitions).seed(DAY);
+        IdpLoginFixture.Login login = new IdpLoginFixture(writer).seed(DAY);
 
         ResponseEntity<String> response = get("/api/v2/traces?attr." + IdpScenario.SESSION_KEY + "=" + login.session()
                 + "&from=2020-01-01T00:00:00Z&to=" + DAY.plus(Duration.ofHours(1)));
@@ -254,8 +243,6 @@ class SearchControllerIT {
     }
 
     private TraceId seedMatch(String value, Instant start) {
-        TestRoles.asIngester();
-        new TestPartitions(partitions).ensure(DAY, DAY.plus(Duration.ofHours(3)), WIDTH);
         TraceId traceId = TestTraces.traceId();
         writer.write(IngestBatchBuilder.aBatch()
                 .receivedAt(start.plus(Duration.ofMinutes(5)))
@@ -272,7 +259,6 @@ class SearchControllerIT {
                                 .build(),
                         "search-svc")
                 .build());
-        TestRoles.asQuery();
         return traceId;
     }
 }

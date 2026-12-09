@@ -27,7 +27,6 @@ class IngesterPropertiesBindingTest {
         "tcs.retention.partition-width=10m",
         "tcs.retention.partitions-ahead=30m",
         "tcs.retention.drop-grace=1m",
-        "tcs.retention.drop-lock-timeout=2s",
         "tcs.retention.maintenance-interval=1m",
         "tcs.retention.resource-refresh-interval=10m",
         "tcs.important.backfill-batch-size=500",
@@ -46,18 +45,9 @@ class IngesterPropertiesBindingTest {
     void given_validSettings_when_bound_then_propertiesAvailable() {
         runner.withPropertyValues(VALID).run(context -> {
             assertThat(context).hasNotFailed();
-            assertThat(context.getBean(IngesterProperties.class).retention().dropLockTimeout())
-                    .isEqualTo(java.time.Duration.ofSeconds(2));
+            assertThat(context.getBean(IngesterProperties.class).retention().maintenanceInterval())
+                    .isEqualTo(java.time.Duration.ofMinutes(1));
         });
-    }
-
-    @Test
-    @DisplayName("таймаут блокировки меньше миллисекунды роняет старт: PostgreSQL округлил бы его до нуля")
-    void given_subMillisecondDropLockTimeout_when_bound_then_contextFails() {
-        runner.withPropertyValues(with("tcs.retention.drop-lock-timeout=500us"))
-                .run(context -> assertThat(context).hasFailed());
-        runner.withPropertyValues(with("tcs.retention.drop-lock-timeout=1ms"))
-                .run(context -> assertThat(context).hasNotFailed());
     }
 
     @Test

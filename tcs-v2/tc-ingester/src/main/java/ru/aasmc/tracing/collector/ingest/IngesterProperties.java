@@ -101,7 +101,6 @@ public record IngesterProperties(Ingest ingest, Indexing indexing, Retention ret
      * @param partitionWidth временной размер одной партиции
      * @param partitionsAhead насколько вперёд создаются партиции
      * @param dropGrace запас после окна, прежде чем партицию можно удалить
-     * @param dropLockTimeout наибольшее ожидание блокировки при удалении партиции
      * @param maintenanceInterval период обслуживания партиций
      * @param resourceRefreshInterval как часто ресурс переписывается, пока его спаны идут
      */
@@ -110,7 +109,6 @@ public record IngesterProperties(Ingest ingest, Indexing indexing, Retention ret
             Duration partitionWidth,
             Duration partitionsAhead,
             Duration dropGrace,
-            Duration dropLockTimeout,
             Duration maintenanceInterval,
             Duration resourceRefreshInterval) {
 
@@ -119,20 +117,13 @@ public record IngesterProperties(Ingest ingest, Indexing indexing, Retention ret
             Objects.requireNonNull(partitionWidth, "partitionWidth");
             Objects.requireNonNull(partitionsAhead, "partitionsAhead");
             Objects.requireNonNull(dropGrace, "dropGrace");
-            Objects.requireNonNull(dropLockTimeout, "dropLockTimeout");
             Objects.requireNonNull(maintenanceInterval, "maintenanceInterval");
             Objects.requireNonNull(resourceRefreshInterval, "resourceRefreshInterval");
-            if (dropLockTimeout.isZero()
-                    || dropLockTimeout.isNegative()
-                    || maintenanceInterval.isZero()
+            if (maintenanceInterval.isZero()
                     || maintenanceInterval.isNegative()
                     || resourceRefreshInterval.isZero()
                     || resourceRefreshInterval.isNegative()) {
                 throw new IllegalArgumentException("retention durations must be positive");
-            }
-            // PostgreSQL хранит lock_timeout в миллисекундах: меньшая положительная настройка стала бы нулём
-            if (dropLockTimeout.toMillis() < 1) {
-                throw new IllegalArgumentException("dropLockTimeout must be at least 1 ms, got " + dropLockTimeout);
             }
         }
     }

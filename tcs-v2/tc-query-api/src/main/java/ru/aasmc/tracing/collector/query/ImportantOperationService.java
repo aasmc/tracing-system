@@ -26,21 +26,18 @@ class ImportantOperationService {
     private final BusinessOperationProperties definitions;
     private final QueryProperties query;
     private final Clock clock;
-    private final QueryTransactions transactions;
 
     ImportantOperationService(
             ImportantOperationRepository repository,
             TraceSummaryRepository summaries,
             BusinessOperationProperties definitions,
             QueryProperties query,
-            Clock clock,
-            QueryTransactions transactions) {
+            Clock clock) {
         this.repository = repository;
         this.summaries = summaries;
         this.definitions = definitions;
         this.query = query;
         this.clock = clock;
-        this.transactions = transactions;
     }
 
     ImportantOperationPage search(
@@ -68,7 +65,7 @@ class ImportantOperationService {
         }
         OperationCursor parsedCursor = cursor == null ? null : OperationCursor.parse(cursor);
         ImportantOperationFilter filter = new ImportantOperationFilter(definition, parsedFrom, parsedTo, errorsOnly);
-        return transactions.read(() -> page(filter, clock.instant(), parsedCursor, pageSize));
+        return page(filter, clock.instant(), parsedCursor, pageSize);
     }
 
     private ImportantOperationPage page(

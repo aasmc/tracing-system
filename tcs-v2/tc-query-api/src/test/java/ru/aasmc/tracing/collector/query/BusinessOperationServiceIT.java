@@ -21,13 +21,11 @@ import ru.aasmc.tracing.collector.domain.operation.OperationLinker;
 import ru.aasmc.tracing.collector.domain.operation.WalkStart;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
 import ru.aasmc.tracing.collector.persistence.OperationProjectionRepository;
-import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 import ru.aasmc.tracing.collector.persistence.TraceAttributeLinks;
 import ru.aasmc.tracing.collector.testmodel.db.IngestBatchBuilder;
 import ru.aasmc.tracing.collector.testmodel.domain.IdpScenario;
 import ru.aasmc.tracing.testinfra.TestIds;
-import ru.aasmc.tracing.testinfra.TestRoles;
 
 @QueryApiIT(
         properties = {
@@ -51,7 +49,6 @@ class BusinessOperationServiceIT {
 
     private final BusinessOperationService service;
     private final SpanBatchWriter writer;
-    private final PartitionRepository partitions;
     private final IdpLoginFixture fixture;
     private final OperationProjector projector;
     private final OperationProjectionRepository projection;
@@ -61,15 +58,13 @@ class BusinessOperationServiceIT {
     BusinessOperationServiceIT(
             BusinessOperationService service,
             SpanBatchWriter writer,
-            PartitionRepository partitions,
             OperationProjector projector,
             OperationProjectionRepository projection,
             BusinessOperationProperties definitions,
             TraceAttributeLinks links) {
         this.service = service;
         this.writer = writer;
-        this.partitions = partitions;
-        this.fixture = new IdpLoginFixture(writer, partitions);
+        this.fixture = new IdpLoginFixture(writer);
         this.projector = projector;
         this.projection = projection;
         this.definitions = definitions;
@@ -78,14 +73,11 @@ class BusinessOperationServiceIT {
 
     @BeforeEach
     void queryRole() {
-        TestRoles.asQuery();
         ProjectionTestSupport.reset(projection, definitions);
     }
 
     @AfterEach
-    void clearRole() {
-        TestRoles.clear();
-    }
+    void clearRole() {}
 
     @Test
     @DisplayName("операция от значения связывает все три трейса входа с их связывающими значениями")
@@ -248,7 +240,6 @@ class BusinessOperationServiceIT {
     private TraceId seedSpanWithUser(String user, Instant start) {
         TraceId traceId = TestTraces.traceId();
         Instant receivedAt = start.plus(Duration.ofMinutes(5));
-        TestRoles.asIngester();
         writer.write(IngestBatchBuilder.aBatch()
                 .receivedAt(receivedAt)
                 .searchableKeys("user_id")
@@ -262,7 +253,6 @@ class BusinessOperationServiceIT {
                                 .build(),
                         "profile")
                 .build());
-        TestRoles.asQuery();
         return traceId;
     }
 }

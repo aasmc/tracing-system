@@ -22,7 +22,6 @@ import ru.aasmc.tracing.collector.domain.analytics.AnalyticsMetricType;
 import ru.aasmc.tracing.collector.domain.analytics.AnalyticsWidget;
 import ru.aasmc.tracing.collector.persistence.AnalyticsWidgetRepository;
 import ru.aasmc.tracing.testinfra.TestJwtIssuer;
-import ru.aasmc.tracing.testinfra.TestRoles;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -53,12 +52,10 @@ class AnalyticsTimeoutIT {
                 UUID.randomUUID(), "timeout", AnalyticsMetricType.TRACES, null, null, 0, true, 1, now, now, List.of());
         widgets.insert(widget);
         widgetId = widget.id();
-        TestRoles.asQuery();
     }
 
     @AfterEach
     void cleanUp() {
-        TestRoles.clear();
         if (widgetId != null) {
             widgets.delete(widgetId, 1);
         }

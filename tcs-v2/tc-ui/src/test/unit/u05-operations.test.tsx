@@ -41,6 +41,15 @@ describe('U-05 — бизнес-операции', () => {
     expect(new URLSearchParams(window.location.search).get('span')).toBe(loginScenario.operation.traces?.[2].linkingValues?.[0].spanId);
   });
 
+  it('показывает миллисекунды на общей временной шкале', async () => {
+    renderApp(operationPath);
+
+    const axis = await screen.findByRole('heading', { name: 'Ход операции' });
+    const timeline = axis.closest('section')!;
+    expect(timeline.querySelector('.timeline-axis')?.textContent).toMatch(/09:15:02[.,]130/);
+    expect(timeline.querySelector('.timeline-axis')?.textContent).toMatch(/09:15:40[.,]141/);
+  });
+
   it('показывает truncation banner операции', async () => {
     server.use(http.get('*/api/v2/business-operations/:definition', () => HttpResponse.json(truncatedOperationFixture)));
     renderApp(operationPath);

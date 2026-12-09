@@ -27,11 +27,9 @@ import ru.aasmc.tracing.collector.persistence.AnalyticsWidgetRepository;
 import ru.aasmc.tracing.collector.persistence.OperationProjectionRepository;
 import ru.aasmc.tracing.collector.persistence.OperationWorkRequest;
 import ru.aasmc.tracing.collector.persistence.OperationWorkRequestRepository;
-import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 import ru.aasmc.tracing.collector.testmodel.domain.IdpScenario;
 import ru.aasmc.tracing.testinfra.MutableClock;
-import ru.aasmc.tracing.testinfra.TestRoles;
 
 @QueryApiIT(
         properties = {
@@ -54,7 +52,6 @@ class OpenSearchSnapshotIT {
     private final OperationProjector projector;
     private final OperationProjectionRepository projection;
     private final BusinessOperationProperties definitions;
-    private final PartitionRepository partitions;
     private final OpenSearchClient openSearch;
     private final MutableClock clock;
     private @Nullable UUID widgetId;
@@ -67,7 +64,6 @@ class OpenSearchSnapshotIT {
             OperationProjector projector,
             OperationProjectionRepository projection,
             BusinessOperationProperties definitions,
-            PartitionRepository partitions,
             OpenSearchClient openSearch,
             MeterRegistry metrics,
             MutableClock clock) {
@@ -78,7 +74,6 @@ class OpenSearchSnapshotIT {
         this.projector = projector;
         this.projection = projection;
         this.definitions = definitions;
-        this.partitions = partitions;
         this.openSearch = openSearch;
         this.mutations = new OpenSearchSpanBatchWriter(openSearch, new NoOpWorkRequests(), "tc", metrics);
         this.clock = clock;
@@ -88,7 +83,6 @@ class OpenSearchSnapshotIT {
     void setUp() {
         MutatingOpenSearchClient.reset();
         clock.setInstant(NOW);
-        TestRoles.asQuery();
         ProjectionTestSupport.reset(projection, definitions);
     }
 
@@ -96,7 +90,6 @@ class OpenSearchSnapshotIT {
     void tearDown() {
         MutatingOpenSearchClient.reset();
         clock.reset();
-        TestRoles.clear();
         if (widgetId != null) {
             widgets.delete(widgetId, 1);
             widgetId = null;
@@ -219,7 +212,6 @@ class OpenSearchSnapshotIT {
             String code,
             String group,
             boolean error) {
-        TestRoles.asIngester();
         var span = aSpan().traceId(traceId)
                 .spanId(spanId)
                 .start(DAY)
@@ -235,7 +227,6 @@ class OpenSearchSnapshotIT {
                 .searchableKeys(IdpScenario.SESSION_KEY, IdpScenario.CODE_KEY, GROUP)
                 .span(span.build(), "snapshot-service")
                 .build());
-        TestRoles.asQuery();
     }
 
     private static final class NoOpWorkRequests implements OperationWorkRequestRepository {

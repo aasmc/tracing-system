@@ -20,12 +20,9 @@ import ru.aasmc.tracing.collector.domain.trace.SpanEvent;
 import ru.aasmc.tracing.collector.domain.trace.SpanKind;
 import ru.aasmc.tracing.collector.domain.trace.SpanLink;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
-import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 import ru.aasmc.tracing.collector.testmodel.db.IngestBatchBuilder;
-import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
 import ru.aasmc.tracing.collector.testmodel.domain.TestTime;
-import ru.aasmc.tracing.testinfra.TestRoles;
 
 @QueryApiIT(properties = "tcs.query.max-spans-per-trace=2")
 class TraceAssemblerIT {
@@ -37,30 +34,22 @@ class TraceAssemblerIT {
 
     private final TraceAssembler assembler;
     private final SpanBatchWriter writer;
-    private final PartitionRepository partitions;
 
-    TraceAssemblerIT(TraceAssembler assembler, SpanBatchWriter writer, PartitionRepository partitions) {
+    TraceAssemblerIT(TraceAssembler assembler, SpanBatchWriter writer) {
         this.assembler = assembler;
         this.writer = writer;
-        this.partitions = partitions;
     }
 
     @BeforeEach
-    void queryRole() {
-        TestRoles.asQuery();
-    }
+    void queryRole() {}
 
     @AfterEach
-    void clearRole() {
-        TestRoles.clear();
-    }
+    void clearRole() {}
 
     @Test
     @DisplayName(
             "сохранённый трейс возвращается со сводкой, типизированными атрибутами, событиями, ссылками и ресурсами")
     void given_storedTrace_when_assembled_then_fullViewWithTypedContent() {
-        TestRoles.asIngester();
-        new TestPartitions(partitions).ensure(DAY, DAY.plus(Duration.ofHours(2)), WIDTH);
         TraceId traceId = TestTraces.traceId();
         TraceId linkedTraceId = TestTraces.traceId();
         String gateway = "idp-gateway-" + traceId.toHex().substring(0, 8);
@@ -137,7 +126,6 @@ class TraceAssemblerIT {
                 .span(root, gateway)
                 .span(child, authService)
                 .build());
-        TestRoles.asQuery();
 
         TraceView view = assembler.assemble(traceId);
 
@@ -238,8 +226,6 @@ class TraceAssemblerIT {
     @Test
     @DisplayName("kvlist с единственным ключом $bytes или $kvlist остаётся kvlist, а не байтами и не развёрткой")
     void given_kvlistWithTagLikeKeys_when_assembled_then_staysKvlist() {
-        TestRoles.asIngester();
-        new TestPartitions(partitions).ensure(DAY, DAY.plus(Duration.ofHours(2)), WIDTH);
         TraceId traceId = TestTraces.traceId();
         writer.write(IngestBatchBuilder.aBatch()
                 .receivedAt(RECEIVED_AT)
@@ -263,7 +249,6 @@ class TraceAssemblerIT {
                                 .build(),
                         "tag-svc")
                 .build());
-        TestRoles.asQuery();
 
         TraceView view = assembler.assemble(traceId);
 
@@ -276,8 +261,6 @@ class TraceAssemblerIT {
     @Test
     @DisplayName("трейс со спанами сверх настроенного лимита возвращает самые ранние спаны с признаком обрезки")
     void given_traceOverSpanLimit_when_assembled_then_earliestSpansAndTruncated() {
-        TestRoles.asIngester();
-        new TestPartitions(partitions).ensure(DAY, DAY.plus(Duration.ofHours(2)), WIDTH);
         TraceId traceId = TestTraces.traceId();
         IngestBatchBuilder batch = IngestBatchBuilder.aBatch().receivedAt(RECEIVED_AT);
         for (int i = 0; i < 3; i++) {
@@ -290,7 +273,6 @@ class TraceAssemblerIT {
                     "bulk-service");
         }
         writer.write(batch.build());
-        TestRoles.asQuery();
 
         TraceView view = assembler.assemble(traceId);
 

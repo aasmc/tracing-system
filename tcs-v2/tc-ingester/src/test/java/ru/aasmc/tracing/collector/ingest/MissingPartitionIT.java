@@ -20,10 +20,8 @@ import org.springframework.test.context.TestPropertySource;
 import ru.aasmc.tracing.collector.opensearch.schema.IndexNames;
 import ru.aasmc.tracing.collector.testmodel.domain.DomainIds;
 import ru.aasmc.tracing.collector.testmodel.ingest.OtlpRecords;
-import ru.aasmc.tracing.testinfra.JdbcProbe;
 import ru.aasmc.tracing.testinfra.MutableClock;
 import ru.aasmc.tracing.testinfra.OpenSearchProbe;
-import ru.aasmc.tracing.testinfra.TestRoles;
 
 /**
  * Бакеты вокруг текущего момента удалены вручную: вставка падает с {@code BulkFailure}, слушатель создаёт
@@ -42,7 +40,6 @@ class MissingPartitionIT {
         MessagingITSupport.createTopic(TOPIC);
     }
 
-    private final JdbcProbe probe = JdbcProbe.superuser();
     private final MutableClock clock;
     private final MeterRegistry registry;
     private final OpenSearchClient client;
@@ -58,13 +55,10 @@ class MissingPartitionIT {
     @BeforeEach
     void realClockAndIngesterRole() {
         clock.reset();
-        TestRoles.asIngester();
     }
 
     @AfterEach
-    void clearRole() {
-        TestRoles.clear();
-    }
+    void clearRole() {}
 
     @Test
     @DisplayName("удалённые вручную партиции пересоздаются слушателем, пакет записывается и считается без дубликатов")

@@ -22,9 +22,7 @@ import ru.aasmc.tracing.collector.ingest.important.ImportantTraceMaintenance;
 import ru.aasmc.tracing.collector.persistence.ImportantRuleRepository;
 import ru.aasmc.tracing.collector.testmodel.domain.DomainIds;
 import ru.aasmc.tracing.collector.testmodel.ingest.OtlpRecords;
-import ru.aasmc.tracing.testinfra.JdbcProbe;
 import ru.aasmc.tracing.testinfra.MutableClock;
-import ru.aasmc.tracing.testinfra.TestRoles;
 
 /**
  * Постраничный backfill с изменением правила посреди прохода: курсор привязан к версии правила, поэтому
@@ -49,7 +47,6 @@ class ImportantBackfillPagingIT {
         MessagingITSupport.createTopic(TOPIC);
     }
 
-    private final JdbcProbe probe = JdbcProbe.superuser();
     private final ImportantRuleRepository rules;
     private final ImportantBackfill backfill;
     private final ImportantTraceMaintenance maintenance;
@@ -72,13 +69,10 @@ class ImportantBackfillPagingIT {
     @BeforeEach
     void realClockAndIngesterRole() {
         clock.reset();
-        TestRoles.asIngester();
     }
 
     @AfterEach
-    void clearRole() {
-        TestRoles.clear();
-    }
+    void clearRole() {}
 
     @Test
     @DisplayName("смена критериев посреди прохода: новая версия находит трейс за старым курсором")

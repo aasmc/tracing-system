@@ -15,17 +15,13 @@ import org.junit.jupiter.api.Test;
 import org.opensearch.client.opensearch.OpenSearchClient;
 import ru.aasmc.tracing.collector.ingest.decode.RejectionReason;
 import ru.aasmc.tracing.collector.ingest.partition.OrdinaryIndexMaintainer;
-import ru.aasmc.tracing.collector.persistence.PartitionRepository;
-import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
 import ru.aasmc.tracing.collector.testmodel.domain.DomainIds;
 import ru.aasmc.tracing.collector.testmodel.domain.IdpScenario;
 import ru.aasmc.tracing.collector.testmodel.ingest.IdpOtlpRecords;
 import ru.aasmc.tracing.collector.testmodel.ingest.InvalidRecords;
 import ru.aasmc.tracing.collector.testmodel.ingest.OtlpRecords;
 import ru.aasmc.tracing.collector.testmodel.ingest.RecordingDeadLetterPublisher;
-import ru.aasmc.tracing.testinfra.JdbcProbe;
 import ru.aasmc.tracing.testinfra.MutableClock;
-import ru.aasmc.tracing.testinfra.TestRoles;
 
 /**
  * Обработка пакета опроса целиком: золотые записи становятся строками, просроченные записи пропускаются,
@@ -38,10 +34,7 @@ class IngestServiceIT {
     private static final Instant NOW = Instant.parse("2026-11-28T09:20:00Z");
     private static final Duration WIDTH = Duration.ofMinutes(10);
 
-    private final JdbcProbe probe = JdbcProbe.superuser();
-
     private final IngestService service;
-    private final PartitionRepository partitions;
     private final RecordingDeadLetterPublisher deadLetters;
     private final MutableClock clock;
     private final OrdinaryIndexMaintainer maintainer;
@@ -49,13 +42,11 @@ class IngestServiceIT {
 
     IngestServiceIT(
             IngestService service,
-            PartitionRepository partitions,
             RecordingDeadLetterPublisher deadLetters,
             MutableClock clock,
             OrdinaryIndexMaintainer maintainer,
             OpenSearchClient openSearch) {
         this.service = service;
-        this.partitions = partitions;
         this.deadLetters = deadLetters;
         this.clock = clock;
         this.maintainer = maintainer;
@@ -66,14 +57,11 @@ class IngestServiceIT {
     void freezeClockAndResetFixture() {
         clock.setInstant(NOW);
         deadLetters.reset();
-        TestRoles.asIngester();
-        new TestPartitions(partitions).ensure(NOW.minus(Duration.ofHours(1)), NOW.plus(Duration.ofHours(1)), WIDTH);
         maintainer.ensureNow();
     }
 
     @AfterEach
     void clearRoleAndClock() {
-        TestRoles.clear();
         clock.reset();
     }
 
@@ -204,17 +192,15 @@ class IngestServiceIT {
                         Duration.ofMinutes(30),
                         Duration.ofMinutes(1),
                         Duration.ZERO,
-                        Duration.ofMinutes(1),
                         Duration.ofMinutes(10)))
                 .isInstanceOf(IllegalArgumentException.class);
-        // таймаут блокировки меньше миллисекунды PostgreSQL округлил бы до нуля — отклоняется при связывании
+        // нулевой интервал обслуживания запрещён при связывании свойств
         assertThatThrownBy(() -> new IngesterProperties.Retention(
                         Duration.ofHours(1),
                         Duration.ofMinutes(10),
                         Duration.ofMinutes(30),
                         Duration.ofMinutes(1),
-                        Duration.ofNanos(500_000),
-                        Duration.ofMinutes(1),
+                        Duration.ZERO,
                         Duration.ofMinutes(10)))
                 .isInstanceOf(IllegalArgumentException.class);
     }

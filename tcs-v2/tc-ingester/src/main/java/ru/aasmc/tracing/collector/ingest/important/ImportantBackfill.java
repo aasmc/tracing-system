@@ -10,8 +10,6 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import ru.aasmc.tracing.collector.domain.important.ImportantTraceRule;
 import ru.aasmc.tracing.collector.persistence.ImportantCopyResult;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceCopy;
@@ -28,9 +26,8 @@ import ru.aasmc.tracing.collector.persistence.ImportantTraceWriter.TraceStats;
  *
  * <p>Кандидаты и статистика читаются из живого ordinary OpenSearch ограниченными trace ID курсорами. Правила
  * обрабатываются последовательно по одной странице, без параллельного backfill и без материализации всех ID.
- * Состояние живёт в памяти. Production OpenSearch maintenance не открывает JDBC transaction и публикует курсор
- * после успешного chunk; legacy JDBC fixture может отложить публикацию до {@link TransactionSynchronization#afterCommit}.
- * Частично записанные OpenSearch copies восстанавливаются повтором той же страницы. Курсор привязан к версии правила:
+ * Состояние живёт в памяти и публикуется после успешного chunk без transaction manager. Частично записанные
+ * OpenSearch copies восстанавливаются повтором той же страницы. Курсор привязан к версии правила:
  * изменение правила посреди прохода начинает сканирование сначала. Gauge {@code tcs.important.backfill.pending}
  * показывает число включённых правил, ещё не догнанных на текущей версии по последнему закоммиченному циклу.
  */
@@ -74,7 +71,7 @@ public class ImportantBackfill {
             processed += runRuleChunk(rule, now, commitActions);
         }
         commitActions.add(() -> pending.set(countBehind(snapshot)));
-        publishAfterCommit(commitActions);
+        commitActions.forEach(Runnable::run);
         return processed;
     }
 
@@ -124,20 +121,6 @@ public class ImportantBackfill {
         return (int) snapshot.rules().stream()
                 .filter(candidate -> !Objects.equals(completedVersions.get(candidate.id()), candidate.version()))
                 .count();
-    }
-
-    /** Публикует изменения состояния после коммита; вне транзакции — немедленно. */
-    private static void publishAfterCommit(List<Runnable> actions) {
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    actions.forEach(Runnable::run);
-                }
-            });
-        } else {
-            actions.forEach(Runnable::run);
-        }
     }
 
     /** Курсор keyset-пагинации одной версии правила. */

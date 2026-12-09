@@ -44,7 +44,6 @@ class BusinessOperationServiceImpl implements BusinessOperationService {
     private final OpenSearchTraceAttributeLinks ordinaryLinks;
     private final OpenSearchImportantTraceAttributeLinks importantLinks;
     private final AttributeKeysCache keysCache;
-    private final QueryTransactions transactions;
     private final OpenSearchQueryExecutor queryExecutor;
     private final ImportantTraceMetadataRepository importantMetadata;
     private final Clock clock;
@@ -57,7 +56,6 @@ class BusinessOperationServiceImpl implements BusinessOperationService {
             OpenSearchTraceAttributeLinks ordinaryLinks,
             OpenSearchImportantTraceAttributeLinks importantLinks,
             AttributeKeysCache keysCache,
-            QueryTransactions transactions,
             OpenSearchQueryExecutor queryExecutor,
             ImportantTraceMetadataRepository importantMetadata,
             Clock clock) {
@@ -68,7 +66,6 @@ class BusinessOperationServiceImpl implements BusinessOperationService {
         this.ordinaryLinks = ordinaryLinks;
         this.importantLinks = importantLinks;
         this.keysCache = keysCache;
-        this.transactions = transactions;
         this.queryExecutor = queryExecutor;
         this.importantMetadata = importantMetadata;
         this.clock = clock;
@@ -100,13 +97,11 @@ class BusinessOperationServiceImpl implements BusinessOperationService {
                     start.key() + " is not a key of " + definition);
         }
         try (OpenSearchReadSession session = queryExecutor.open("tc-attribute-read-v1", "tc-span-read-v1")) {
-            return transactions.read(() -> {
-                Instant dataAsOf = dataAsOf(definition);
-                return projection
-                        .findByCorrelation(definition, start)
-                        .map(operation -> view(operation, found, dataAsOf, session))
-                        .orElseGet(() -> empty(definition, dataAsOf));
-            });
+            Instant dataAsOf = dataAsOf(definition);
+            return projection
+                    .findByCorrelation(definition, start)
+                    .map(operation -> view(operation, found, dataAsOf, session))
+                    .orElseGet(() -> empty(definition, dataAsOf));
         }
     }
 
@@ -114,13 +109,13 @@ class BusinessOperationServiceImpl implements BusinessOperationService {
     public List<BusinessOperationView> operationsOf(TraceId traceId) {
         Objects.requireNonNull(traceId, "traceId");
         try (OpenSearchReadSession session = queryExecutor.open("tc-attribute-read-v1", "tc-span-read-v1")) {
-            return transactions.read(() -> properties.operationDefinitions().stream()
+            return properties.operationDefinitions().stream()
                     .sorted(Comparator.comparing(BusinessOperationDefinition::name))
                     .flatMap(definition -> projection.findByTrace(traceId).stream()
                             .filter(operation -> operation.definitionName().equals(definition.name()))
                             .map(operation -> view(operation, definition, dataAsOf(definition.name()), session)))
                     .filter(view -> !view.traces().isEmpty())
-                    .toList());
+                    .toList();
         }
     }
 

@@ -19,7 +19,6 @@ import org.opensearch.client.json.jackson3.JacksonJsonpMapper;
 import org.opensearch.client.opensearch.OpenSearchClient;
 import org.opensearch.client.transport.httpclient5.ApacheHttpClient5TransportBuilder;
 import ru.aasmc.tracing.collector.testmodel.domain.DomainIds;
-import ru.aasmc.tracing.testinfra.JdbcProbe;
 import ru.aasmc.tracing.testinfra.KafkaProbe;
 import ru.aasmc.tracing.testinfra.KafkaTopicsFixture;
 import ru.aasmc.tracing.testinfra.TcContainers;
@@ -52,15 +51,6 @@ final class MessagingITSupport {
         Awaitility.await()
                 .atMost(AWAIT)
                 .untilAsserted(() -> assertThat(spanCount(traceId)).isEqualTo(1));
-    }
-
-    /** Ждёт строку спана в JDBC role-contract fixture, не обращаясь к OpenSearch. */
-    static void awaitJdbcSpanRow(String traceIdHex) {
-        UUID traceId = DomainIds.traceId(traceIdHex).toUuid();
-        JdbcProbe probe = JdbcProbe.superuser();
-        Awaitility.await()
-                .atMost(AWAIT)
-                .untilAsserted(() -> assertThat(probe.spanCount(traceId)).isEqualTo(1));
     }
 
     /** Считает ordinary spans через тот же read alias и делает ожидание refresh детерминированным. */

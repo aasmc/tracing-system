@@ -21,12 +21,10 @@ import ru.aasmc.tracing.collector.domain.trace.TraceId;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceCopy;
 import ru.aasmc.tracing.collector.persistence.ImportantTraceWriter;
 import ru.aasmc.tracing.collector.persistence.OperationProjectionRepository;
-import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 import ru.aasmc.tracing.collector.testmodel.domain.IdpScenario;
 import ru.aasmc.tracing.testinfra.MutableClock;
 import ru.aasmc.tracing.testinfra.TestJwtIssuer;
-import ru.aasmc.tracing.testinfra.TestRoles;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -63,7 +61,6 @@ class BusinessOperationImportanceIT {
             TestJwtIssuer issuer,
             ObjectMapper mapper,
             SpanBatchWriter writer,
-            PartitionRepository partitions,
             ImportantTraceWriter importantWriter,
             OpenSearchOrdinaryFixture ordinary,
             OperationProjector projector,
@@ -80,19 +77,17 @@ class BusinessOperationImportanceIT {
         this.projection = projection;
         this.definitions = definitions;
         this.clock = clock;
-        this.fixture = new IdpLoginFixture(writer, partitions);
+        this.fixture = new IdpLoginFixture(writer);
     }
 
     @BeforeEach
     void setUp() {
-        TestRoles.asQuery();
         clock.setInstant(NOW);
         ProjectionTestSupport.reset(projection, definitions);
     }
 
     @AfterEach
     void cleanUp() {
-        TestRoles.clear();
         importantWriter.deleteOrphanedResources(100);
         clock.reset();
     }
@@ -177,7 +172,6 @@ class BusinessOperationImportanceIT {
     }
 
     private void copyImportant(TraceId traceId) {
-        TestRoles.asIngester();
         importantWriter.copyImportant(
                 List.of(new ImportantTraceCopy(
                         traceId.toUuid(),
@@ -187,12 +181,9 @@ class BusinessOperationImportanceIT {
                         List.of(new ImportantTraceCopy.RuleMatch(UUID.randomUUID(), "Important", EXPIRES)))),
                 NOW);
         ordinary.refreshImportant();
-        TestRoles.asQuery();
     }
 
     private void dropOrdinary(TraceId traceId) {
-        TestRoles.clear();
         ordinary.delete(traceId);
-        TestRoles.asQuery();
     }
 }

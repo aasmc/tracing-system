@@ -16,12 +16,9 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import ru.aasmc.tracing.collector.domain.trace.SpanId;
 import ru.aasmc.tracing.collector.domain.trace.TraceId;
-import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 import ru.aasmc.tracing.collector.testmodel.db.IngestBatchBuilder;
-import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
 import ru.aasmc.tracing.testinfra.TestJwtIssuer;
-import ru.aasmc.tracing.testinfra.TestRoles;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -40,26 +37,17 @@ class SpanControllerIT {
     private final TestJwtIssuer issuer;
     private final ObjectMapper mapper;
     private final SpanBatchWriter writer;
-    private final PartitionRepository partitions;
 
-    SpanControllerIT(
-            TestRestTemplate rest,
-            TestJwtIssuer issuer,
-            ObjectMapper mapper,
-            SpanBatchWriter writer,
-            PartitionRepository partitions) {
+    SpanControllerIT(TestRestTemplate rest, TestJwtIssuer issuer, ObjectMapper mapper, SpanBatchWriter writer) {
         this.rest = rest;
         this.issuer = issuer;
         this.mapper = mapper;
         this.writer = writer;
-        this.partitions = partitions;
     }
 
     @Test
     @DisplayName("одинаковый идентификатор спана в двух трейсах даёт два совпадения, новые первыми")
     void given_sharedSpanId_when_fetched_then_matchesNewestFirst() {
-        TestRoles.asIngester();
-        new TestPartitions(partitions).ensure(DAY, DAY.plus(Duration.ofHours(2)), WIDTH);
         SpanId sharedSpanId = TestTraces.spanId();
         TraceId olderTrace = TestTraces.traceId();
         TraceId newerTrace = TestTraces.traceId();
@@ -80,7 +68,6 @@ class SpanControllerIT {
                                 .build(),
                         "span-lookup-y")
                 .build());
-        TestRoles.asQuery();
 
         ResponseEntity<String> response = get("/api/v2/spans/" + sharedSpanId.toHex());
 
@@ -100,8 +87,6 @@ class SpanControllerIT {
     @Test
     @DisplayName("одно совпадение и ни одного совпадения — оба успешные ответы")
     void given_singleAndNoMatch_when_fetched_then_oneAndEmpty() {
-        TestRoles.asIngester();
-        new TestPartitions(partitions).ensure(DAY, DAY.plus(Duration.ofHours(2)), WIDTH);
         SpanId spanId = TestTraces.spanId();
         TraceId traceId = TestTraces.traceId();
         writer.write(IngestBatchBuilder.aBatch()
@@ -114,7 +99,6 @@ class SpanControllerIT {
                                 .build(),
                         "span-lookup-single")
                 .build());
-        TestRoles.asQuery();
 
         JsonNode single = mapper.readTree(get("/api/v2/spans/" + spanId.toHex()).getBody());
         assertThat(single.get("matches").size()).isEqualTo(1);

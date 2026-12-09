@@ -1,3 +1,0 @@
-spring:
-  liquibase:
-    enabled: false   # схема строится один раз на JVM классом LiquibaseMigrations

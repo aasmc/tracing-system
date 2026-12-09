@@ -18,15 +18,12 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import ru.aasmc.tracing.collector.persistence.PartitionRepository;
 import ru.aasmc.tracing.collector.persistence.SpanBatchWriter;
 import ru.aasmc.tracing.collector.testmodel.db.IngestBatchBuilder;
-import ru.aasmc.tracing.collector.testmodel.db.TestPartitions;
 import ru.aasmc.tracing.collector.testmodel.domain.AttributesBuilder;
 import ru.aasmc.tracing.collector.testmodel.domain.SpanBuilder;
 import ru.aasmc.tracing.testinfra.TestIds;
 import ru.aasmc.tracing.testinfra.TestJwtIssuer;
-import ru.aasmc.tracing.testinfra.TestRoles;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -40,27 +37,18 @@ class SettingsControllerIT {
     private final TestJwtIssuer issuer;
     private final ObjectMapper mapper;
     private final SpanBatchWriter writer;
-    private final PartitionRepository partitions;
     private final String prefix = TestIds.name("a2-http");
     private final String indexedKey = TestIds.name("a2-http-key");
 
-    SettingsControllerIT(
-            TestRestTemplate rest,
-            TestJwtIssuer issuer,
-            ObjectMapper mapper,
-            SpanBatchWriter writer,
-            PartitionRepository partitions) {
+    SettingsControllerIT(TestRestTemplate rest, TestJwtIssuer issuer, ObjectMapper mapper, SpanBatchWriter writer) {
         this.rest = rest;
         this.issuer = issuer;
         this.mapper = mapper;
         this.writer = writer;
-        this.partitions = partitions;
     }
 
     @BeforeEach
     void seedIndexedKey() {
-        TestRoles.asIngester();
-        new TestPartitions(partitions).ensure(DAY, DAY.plus(Duration.ofHours(2)), Duration.ofMinutes(10));
         writer.write(IngestBatchBuilder.aBatch()
                 .receivedAt(DAY.plus(Duration.ofMinutes(35)))
                 .searchableKeys(indexedKey)
@@ -75,13 +63,10 @@ class SettingsControllerIT {
                                 .build(),
                         "settings-http-test")
                 .build());
-        TestRoles.asQuery();
     }
 
     @AfterEach
-    void cleanUp() {
-        TestRoles.clear();
-    }
+    void cleanUp() {}
 
     @Test
     @DisplayName("options отдаёт читателю все обычные и важные окна в ISO-8601")

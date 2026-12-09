@@ -15,16 +15,14 @@ import ru.aasmc.tracing.testinfra.TcIntegrationTest;
 
 /**
  * Вариант {@link TcIntegrationTest} для этого модуля: каждый тестовый класс {@code tc-query-api} использует его.
- * Сервисное подключение суперпользователя выключено в {@code application-it.yaml}:
- * {@link QueryApiTestDataSourceConfiguration} регистрирует datasource сам, чтобы тесты шли под настоящими
- * ролями (см. {@code TestRoles}).
+ * {@link QueryApiTestConfiguration} регистрирует только OpenSearch fixture writers и fault-injection clients.
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
 @Documented
 @TcIntegrationTest
 @ContextConfiguration(initializers = OpenSearchTestContextInitializer.class)
-@Import({QueryApiTestDataSourceConfiguration.class, QueryApiSecurityTestConfiguration.class})
+@Import({QueryApiTestConfiguration.class, QueryApiSecurityTestConfiguration.class})
 @ExtendWith(OpenSearchFixtureCleanupExtension.class)
 public @interface QueryApiIT {
 
