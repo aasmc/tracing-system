@@ -1,499 +1,134 @@
-# 02 — Trace Collector System v2 (TCS v2): высокоуровневый проект
+# 02 — Trace Collector System v2: высокоуровневый проект
 
-**Связанные документы**
+**Связанные документы:** [01 Технологии](01-technology-overview.md) · [03 Компоненты](03-low-level-design.md) · [04 Хранение](04-storage-design.md) · [08 Модель документов](08-er-diagrams.md) · [Runbook](../../deploy/opensearch/runbook.md)
 
-- [01-technology-overview.md](01-technology-overview.md): OTLP поверх Kafka, путь экспорта OpenTelemetry Java SDK, Kafka-компоненты Collector и уроки, сохранённые из v1
-- [02-high-level-design.md](02-high-level-design.md): этот документ
-- [03-low-level-design.md](03-low-level-design.md): стартер v2 и каждый сервис TCS
-- [04-storage-design.md](04-storage-design.md): схема PostgreSQL, партиционирование, SQL, расчёт размеров
-- [05-domain-model.md](05-domain-model.md): доменная модель
-- [06-use-cases.md](06-use-cases.md): варианты использования UC-01 … UC-12
-- [07-sequence-diagrams.md](07-sequence-diagrams.md): диаграммы последовательности
-- [08-er-diagrams.md](08-er-diagrams.md): ER-диаграммы
-- [09-implementation-plan.md](09-implementation-plan.md): TDD-план реализации
-- [../design-v1/](../design-v1/README.md): первая версия, сохранённая для справки
+Документ описывает фактическую реализацию после Task 8.1 (`00f2a07`). Более ранние планы сохранены как история проектирования; при расхождении приоритет имеют код и Compose.
 
-Варианты использования упоминаются по ID (UC-xx), как определено в 06-use-cases.md. ADR-xx в этом документе — решения v2; ADR v1 цитируются как «v1 ADR-xx».
+## 1. Назначение и границы
 
----
+TCS v2 принимает OTLP-трейсы Spring Boot-сервисов из Kafka, сохраняет их в OpenSearch и предоставляет поиск, детали трейсов, аналитику, бизнес-операции, важные трейсы и React UI.
 
-## 1. Назначение и область применения
+Функциональные требования:
 
-TCS v2 — намеренно небольшой бэкенд для трейсов, которые микросервисы Spring Boot 4 публикуют в Kafka через `otlp-kafka-export-tracing-starter`. По сравнению с v1 концепция изменилась в двух отношениях:
+1. Принимать `ExportTraceServiceRequest` из `otlp-traces`, включая фрагменты одного трейса.
+2. Делать replay идемпотентным и отправлять недекодируемые записи в `otlp-traces.dlq`.
+3. Хранить ordinary данные ограниченное окно (по умолчанию час), important — до отдельного `expiresAt`.
+4. Читать trace/span по ID и искать по searchable-атрибутам с AND и keyset-пагинацией.
+5. Объединять трейсы по бизнес-ключам в проекцию операций и предоставлять аналитику.
+6. Позволять администратору менять виджеты и правила важности без пересборки.
+7. Защищать API OIDC JWT, различая `tcs.read` и `tcs.admin`.
 
-1. **Формат передачи — обычный OTLP.** Стартер больше не строит собственный JSON `TraceMessage`. Значение каждой записи Kafka — стандартный OTLP/protobuf `ExportTraceServiceRequest`, побайтово идентичный тому, что OTLP/HTTP-экспортёр отправил бы POST-запросом в collector (ADR-01).
-2. **Бэкенд недолговечен и прост.** Он хранит трейсы один час, без обогащения, control plane и уровня digest.
+**Граница MVP:** один узел OpenSearch, один primary shard и ноль replicas на индекс. HA, sharding, production sizing, profile-M, production TLS/RBAC и snapshot restore отложены. Функциональная нагрузка демо не является performance claim.
 
-TCS v2 должен:
+**Начальное состояние:** пустое OpenSearch-хранилище. Переноса PostgreSQL-данных, dual write, shadow consumer и reverse export нет. Старые PostgreSQL volumes/backups не читаются и не удаляются. JDBC, Liquibase и связанные modules удалены.
 
-1. **Принимать** каждую запись OTLP-трейса из топика Kafka `otlp-traces` при вероятности sampling 1.0 (UC-01, UC-02, UC-03).
-2. **Хранить** спаны в PostgreSQL 18 в течение окна retention в один час (настраивается), затем удалять их (UC-04).
-3. **Выполнять запросы** к трейсам:
-   - по trace id (UC-05);
-   - по span id (UC-06);
-   - по searchable-атрибутам, то есть пользовательским атрибутам, которые сервисы добавляют с помощью `@TraceAttribute` / `@TraceAttributes` (UC-07, UC-08).
-4. **Объединять трейсы одной бизнес-операции**, например входа через IdP: первый фактор (T1), второй фактор (T2) и обмен кода на токен (T3) (UC-09, UC-10).
-5. **Представлять** результаты в небольшом React UI (UC-11).
-
-**Стартер** также изменяется (UC-12):
-
-- Он экспортирует обычный OTLP/protobuf, одну запись на трейс, ключ = trace id.
-- `@TraceAttribute` становится repeatable через новую контейнерную аннотацию `@TraceAttributes`, поэтому один метод может добавлять несколько атрибутов.
-- SpEL-выражения могут читать как аргументы метода, так и возвращаемое значение.
-- Каждая запись перечисляет свои searchable-ключи атрибутов в заголовках Kafka, поэтому TCS знает, что индексировать, без какой-либо конфигурации бэкенда.
-
-**В области применения:** стартер v2, развёртываемые компоненты из §6, схема PostgreSQL `tc`, контракт топика Kafka, развёртывание, ёмкость и эксплуатация.
-
-**Вне области применения (v2):**
-
-- Обогащение из других топиков Kafka (v1 FR-05…FR-07). Удалено по требованию.
-- Retention свыше одного часа, уровень digest, компакция (v1 ADR-13).
-- Конфигурация во время выполнения через admin API. Всё задаётся статической конфигурацией Spring.
-- Маскирование PII и детализированные роли. Доступ предоставляется по принципу «всё или ничего» (§11.4).
-- Метрики и логи.
-- Запуск Kafka. Ей управляет платформенная команда.
-
-### 1.1 Что изменилось по сравнению с v1
-
-| Тема | v1 | v2 |
-|---|---|---|
-| Формат передачи | Специфичный для стартера JSON `TraceMessage` v1 | Стандартный OTLP/protobuf `ExportTraceServiceRequest` |
-| Retention | Уровень FULL 7 д + уровень DIGEST 90 д | 1 ч (настраивается), один уровень |
-| Партиции | Ежечасные / ежедневные | 10 мин (настраивается), по временной метке записи Kafka |
-| Обогащение | Источники, определяемые во время выполнения, `tc-enricher` | Отсутствует |
-| Searchable-ключи | Реестр, управляемый администратором, с backfill | Объявляются производителем в заголовках записи, плюс необязательные статические ключи |
-| Бизнес-операции | Определяются администратором, асинхронный resolver union-find, сохраняемые операции | Статически настроенные определения, связывание во время запроса ограниченным обходом графа (ADR-06) |
-| Развёртываемые компоненты | 6 сервисов + UI | `tc-ingester`, `tc-query-api`, `tc-schema-migrator` (job), `tc-ui` |
-| `@TraceAttribute` | Один атрибут на метод, root-объект = возвращаемое значение | Repeatable (`@TraceAttributes`), доступны аргументы, типизированные значения |
-
-Сохранены уроки v1, которые остаются актуальными: Kafka является write-ahead log, смещения фиксируются после фиксации транзакции базы данных, записи идемпотентны, retention удаляет целые партиции, индексируются только объявленные ключи, и TCS никогда не отправляет собственные трейсы в `otlp-traces`.
-
----
-
-## 2. Требования
-
-### 2.1 Функциональные требования
-
-| ID | Требование | Варианты использования |
-|---|---|---|
-| FR-01 | Принимать **все** записи из `otlp-traces` (sampling 1.0). Каждое значение — OTLP/protobuf `ExportTraceServiceRequest`. | UC-01 |
-| FR-02 | Принимать трейс, разделённый на множество записей (по пакету `BatchSpanProcessor`, по сервису), и показывать его как один трейс. | UC-01, UC-05 |
-| FR-03 | Делать повторно воспроизведённые или продублированные записи безвредными: без дублирования спанов. | UC-02 |
-| FR-04 | Перемещать записи, которые невозможно декодировать, в `otlp-traces.dlq` с исходными байтами и причиной. Приём продолжается. | UC-03 |
-| FR-05 | Хранить спаны в течение окна retention (по умолчанию 1 ч), отсчитываемого от временной метки записи Kafka, затем удалять их. Заранее создавать партиции. | UC-04 |
-| FR-06 | Получать целый трейс по trace id: дерево спанов, ресурсы, scope, атрибуты, события, связи, статус. | UC-05 |
-| FR-07 | Находить трейс(ы), содержащий(е) span id, и открывать их на этом спане. | UC-06 |
-| FR-08 | Искать трейсы по одному или нескольким searchable-атрибутам (AND), при необходимости сужая поиск временным диапазоном внутри окна retention, с keyset-пагинацией. | UC-07 |
-| FR-09 | Searchable-ключи атрибутов — это ключи, объявленные производителем в заголовках записи (заданные через `@TraceAttribute`, поля baggage tag или конфигурацию стартера), плюс ключи, настроенные в TCS. | UC-01, UC-08 |
-| FR-10 | Объединять трейсы одной бизнес-операции: по определению (списку ключей корреляции) и начальному трейсу или значению ключа возвращать каждый трейс, связанный через общие значения ключей, упорядоченный по времени. | UC-09, UC-10 |
-| FR-11 | Предоставлять данные автодополнения, необходимые UI: searchable-ключи, встреченные в окне, настроенные определения бизнес-операций. | UC-08, UC-11 |
-| FR-12 | Предоставлять React UI: поиск, представление трейса (waterfall), сведения о спане, временная шкала бизнес-операции. | UC-11 |
-| FR-13 | Стартер: экспортировать обычный OTLP/protobuf, одну запись на трейс, ключ = trace id, searchable-ключи в заголовках. | UC-12 |
-| FR-14 | Стартер: контейнер `@TraceAttributes` для repeatable `@TraceAttribute`; SpEL по возвращаемому значению и аргументам; типизированные значения атрибутов. | UC-12 |
-
-### 2.2 Нефункциональные требования
-
-| ID | Категория | Требование (базовый профиль M, если не указано иное) |
-|---|---|---|
-| NFR-01 | Пропускная способность | Поддерживать 1 000 трейсов/с ≈ 20 000 спанов/с в среднем и 60 000 спанов/с на пике, sampling 1.0. |
-| NFR-02 | Актуальность | p95 времени от добавления в Kafka до доступности для запроса ≤ 10 с в установившемся режиме. |
-| NFR-03 | Долговечность | Не терять спан, добавленный в `otlp-traces`, пока его возраст меньше окна retention, за исключением задокументированного окна переключения асинхронной реплики (§11.1). |
-| NFR-04 | Идемпотентность | Повторное воспроизведение любого диапазона смещений оставляет те же строки. |
-| NFR-05 | Задержка запроса | Трейс по id (≤ 10 000 спанов) p95 < 500 мс. Спан по id p95 < 300 мс. Поиск по атрибутам p95 < 1 с. Бизнес-операция (≤ 200 трейсов) p95 < 1 с. |
-| NFR-06 | Retention | Окно по умолчанию 1 ч, ширина партиции 10 мин, поэтому данные живут от 60 до 70 минут. Оба значения задаются конфигурацией, а не кодом. |
-| NFR-07 | Доступность | Query API 99,5 %. Приём возобновляется с зафиксированных смещений после любого сбоя; данные старше окна пропускаются. |
-| NFR-08 | Масштабируемость | Приём масштабируется горизонтально до количества партиций `otlp-traces` (24). |
-| NFR-09 | Эксплуатируемость | TCS не создаёт топики Kafka. Каждый компонент экспортирует метрики Prometheus и health probes. |
-| NFR-10 | Безопасность | TLS на каждом участке. Query API является OAuth2 resource server (JWT). UI использует OIDC Authorization Code + PKCE. |
-| NFR-11 | Технологии | Java 25, Spring Boot 4.1.3, Spring Kafka 4.1.x, PostgreSQL 18.7, Liquibase, OpenTelemetry Java 1.62.0 (управляется Boot), `opentelemetry-proto` 1.11.1-alpha. Без Kafka Streams. |
-
-### 2.3 Предположения
-
-Все числа являются **предположениями**, которые должен подтвердить план бенчмарка (04 §10).
-
-- A1. Средний трейс = 20 спанов в 3–4 сервисах, поэтому ≈ 3–4 записи Kafka на трейс (одна на сервис на пакет экспорта).
-- A2. OTLP/protobuf ≈ 450 Б на спан (идентификаторы — необработанные байты, время — fixed64) плюс ≈ 700 Б resource на запись, отправляемые один раз на запись вместо одного раза на спан.
-- A3. zstd сжимает OTLP/protobuf примерно в 4 раза (меньше, чем JSON, для которого v1 предполагал 8 раз).
-- A4. 3–6 значений searchable-атрибутов на трейс (`user_id`, `client_id`, `auth.factor`, `idp.auth_session_id`, …).
-- A5. Пиковый коэффициент 3 действует ≤ 2 ч в день.
-- A6. Топик использует `message.timestamp.type=LogAppendTime` (рекомендуется) или часы производителей синхронизированы по NTP.
-- A7. Kafka ≥ 4.0 (KRaft), `auto.create.topics.enable=false`.
-
-### 2.4 Профили нагрузки
-
-| Профиль | Трейсов/с (среднее) | Спанов/с среднее / пик | Спанов в одном 70-минутном окне (пик) | Комментарий |
-|---|---|---|---|---|
-| **S** | 100 | 2 000 / 6 000 | 25 млн | Небольшая установка |
-| **M** (базовый) | 1 000 | 20 000 / 60 000 | 252 млн | Целевой показатель проекта |
-| **L** | 5 000 | 100 000 / 300 000 | 1,26 млрд | Выше комфортной скорости записи одного PostgreSQL primary; см. §13 |
-
----
-
-## 3. C4 уровень 1 — контекст системы
-
-```mermaid
-C4Context
-    title TCS v2 — System Context
-    Person(analyst, "Support engineer / developer", "Looks up traces by id, span id, user_id, client_id; follows a login across traces")
-    System_Boundary(prod, "Instrumented microservices") {
-        System(svc, "Spring Boot 4 services", "Use otlp-kafka-export-tracing-starter v2 and @TraceAttribute(s)")
-    }
-    System(tcs, "Trace Collector System v2", "Ingests OTLP from Kafka, keeps 1 h in PostgreSQL, serves queries and UI")
-    System_Ext(kafka, "Kafka cluster", "Topics otlp-traces, otlp-traces.dlq (pre-created)")
-    System_Ext(idp, "Corporate OIDC provider", "Authenticates UI users, issues JWTs")
-    System_Ext(prom, "Prometheus / Grafana", "Scrapes TCS metrics")
-    System_Ext(otelcol, "Optional OTel Collector", "May consume the same topic and forward to Tempo/Jaeger")
-
-    Rel(svc, kafka, "Produces OTLP/protobuf records", "Kafka, key = trace id")
-    Rel(tcs, kafka, "Consumes otlp-traces; produces DLQ", "Kafka")
-    Rel(analyst, tcs, "Uses UI", "HTTPS")
-    Rel(tcs, idp, "Validates tokens", "OIDC")
-    Rel(prom, tcs, "Scrapes", "HTTP /actuator/prometheus")
-    Rel(otelcol, kafka, "Consumes otlp-traces (optional)", "Kafka, otlp_proto")
-```
-
-Эквивалентная блок-схема:
+## 2. C4 — контекст
 
 ```mermaid
 flowchart LR
-    analyst([Support engineer]) -->|HTTPS| tcs[TCS v2]
-    svc[Spring Boot services<br/>starter v2] -->|OTLP/protobuf records<br/>key = trace id| kafka[(Kafka<br/>otlp-traces)]
-    kafka --> tcs
-    tcs -->|undecodable records| dlq[(otlp-traces.dlq)]
-    tcs -->|JWT validation| oidc[OIDC provider]
-    prom[Prometheus] -->|scrape| tcs
-    kafka -. optional .-> otelcol[OTel Collector<br/>kafkareceiver] -.-> tempo[Tempo / Jaeger]
-```
-
-Поскольку топик теперь содержит стандартный OTLP, необязательный путь через Collector не требует пользовательского кода: `kafkareceiver` с `traces.topics: [otlp-traces]` и `encoding: otlp_proto` читает его напрямую (01 §3). TCS от него не зависит.
-
----
-
-## 4. C4 уровень 2 — контейнеры
-
-```mermaid
-C4Container
-    title TCS v2 — Containers
-    System_Ext(kafka, "Kafka", "otlp-traces (24 partitions), otlp-traces.dlq")
-    Person(analyst, "Support engineer")
-    System_Boundary(tcs, "TCS v2") {
-        Container(ui, "tc-ui", "React 19, TypeScript, Vite; static files behind nginx", "Search, trace view, business operation timeline")
-        Container(query, "tc-query-api", "Java 25, Spring Boot 4.1, Spring MVC, JDBC", "REST API: trace by id, span by id, attribute search, business operations")
-        Container(ingester, "tc-ingester", "Java 25, Spring Boot 4.1, Spring Kafka", "Decodes OTLP, writes spans and attribute index; maintains partitions")
-        Container(migrator, "tc-schema-migrator", "Spring Boot + Liquibase, Kubernetes Job", "Applies the schema before rollout")
-        ContainerDb(pg, "PostgreSQL 18", "Primary + async streaming replica", "Schema tc: span, trace_attribute, resource; partitioned by received_at")
-    }
-    Rel(analyst, ui, "HTTPS")
-    Rel(ui, query, "JSON over HTTPS, Bearer JWT")
-    Rel(ingester, kafka, "Consumes otlp-traces, produces DLQ")
-    Rel(ingester, pg, "INSERT … ON CONFLICT DO NOTHING; partition functions")
-    Rel(query, pg, "SELECT (replica by default)")
-    Rel(migrator, pg, "DDL as owner role")
-```
-
-Эквивалентная блок-схема:
-
-```mermaid
-flowchart TB
-    subgraph TCS v2
-        ui[tc-ui<br/>React SPA]
-        query[tc-query-api<br/>Spring MVC]
-        ingester[tc-ingester<br/>Spring Kafka batch listener<br/>+ partition maintainer]
-        migrator[tc-schema-migrator<br/>Liquibase Job]
-        pg[(PostgreSQL 18<br/>primary)]
-        replica[(replica)]
-    end
-    kafka[(otlp-traces)] --> ingester
+    svc[Spring Boot services<br/>starter v2] -->|OTLP/protobuf, key=traceId| kafka[(Kafka<br/>otlp-traces)]
+    kafka --> ingester[tc-ingester]
     ingester -->|poison| dlq[(otlp-traces.dlq)]
-    ingester --> pg
-    pg -->|streaming replication| replica
-    query --> replica
-    ui --> query
-    migrator --> pg
+    ingester --> os[(OpenSearch)]
+    migrator[tc-opensearch-migrator] --> os
+    os --> query[tc-query-api]
+    query --> ui[tc-ui]
+    analyst([Support engineer]) --> ui
+    ui -->|OIDC| oidc[OIDC provider]
+    kafka -. optional .-> collector[OTel Collector]
 ```
 
-### 4.1 Обязанности контейнеров
+Каждая запись содержит спаны одного трейса и стандартный OTLP/protobuf. Дополнительный Collector может читать топик без преобразования; TCS от него не зависит.
 
-| Контейнер | Обязанности | Масштабирование |
-|---|---|---|
-| `tc-ingester` | Пакетно потреблять `otlp-traces`; декодировать `ExportTraceServiceRequest`; извлекать searchable-атрибуты с использованием заголовков записи и настроенных ключей; записывать одну транзакцию на пакет poll; фиксировать смещения после фиксации транзакции; отправлять недекодируемые записи в DLQ; создавать будущие партиции и удалять истёкшие (один экземпляр за раз, advisory lock). | Горизонтальное, ≤ 24 pod (количество партиций) |
-| `tc-query-api` | REST API для UI; сборка трейса; поиск по атрибутам с keyset-пагинацией; обход бизнес-операции по `trace_attribute`; документ OpenAPI. | Горизонтальное, без состояния |
-| `tc-schema-migrator` | Запускать Liquibase от роли владельца; создавать grants ролей; создавать первые партиции. Запускается как Kubernetes Job перед rollout. | Один запуск на релиз |
-| `tc-ui` | Статическая SPA: форма поиска, таблица результатов, waterfall трейса, сведения о спане, временная шкала бизнес-операции. | Горизонтальное (nginx) |
-| PostgreSQL 18 | Primary для записи, одна асинхронная streaming-реплика для чтения и переключения при сбое. | Вертикальное |
-
-Сервисы v1 `tc-enricher`, `tc-control-plane` и `tc-maintenance` удалены. Единственное обслуживание, необходимое v2 (создание и удаление партиций), достаточно мало, чтобы находиться в `tc-ingester` (ADR-07).
-
----
-
-## 5. Обзор потоков данных
-
-### 5.1 Путь записи
-
-```mermaid
-flowchart LR
-    m[Service method<br/>@TraceAttributes] -->|Span.current().setAttribute| sdk[OTel SDK span]
-    sdk --> bsp[BatchSpanProcessor]
-    bsp --> exp[KafkaSpanExporter v2<br/>group by trace id<br/>TraceRequestMarshaler]
-    exp -->|value = ExportTraceServiceRequest bytes<br/>key = trace id hex<br/>headers tcs-searchable-attribute*| topic[(otlp-traces)]
-    topic --> listener[tc-ingester<br/>batch listener]
-    listener -->|decode error| dlq[(otlp-traces.dlq)]
-    listener --> tx[one PG transaction<br/>resource + span + trace_attribute]
-    tx --> commit[commit offsets]
-```
-
-1. Метод сервиса, аннотированный `@TraceAttribute` или `@TraceAttributes`, возвращает результат. Перехватчик стартера вычисляет каждое SpEL-выражение и устанавливает типизированные атрибуты на `Span.current()`. Он также регистрирует каждый ключ в реестре searchable-ключей стартера.
-2. `BatchSpanProcessor` передаёт пакет `KafkaSpanExporter`. Экспортёр группирует спаны по trace id и сериализует каждую группу с помощью `TraceRequestMarshaler` в `ExportTraceServiceRequest`.
-3. Каждая запись содержит ключ = trace id (32 шестнадцатеричных символа в нижнем регистре) и один заголовок `tcs-searchable-attribute` на каждый searchable-ключ, присутствующий в группе.
-4. `tc-ingester` получает пакет через poll. Он декодирует каждое значение классами `opentelemetry-proto`. Строит строки для `resource`, `span` и `trace_attribute`; временем партиции является временная метка записи Kafka (`received_at`).
-5. Одна транзакция вставляет все строки с `ON CONFLICT DO NOTHING`. После фиксации транзакции контейнер фиксирует смещения (ADR-02).
-
-### 5.2 Путь чтения
-
-```mermaid
-flowchart LR
-    ui[tc-ui] -->|GET /api/v2/traces/{traceId}| q[tc-query-api]
-    ui -->|GET /api/v2/spans/{spanId}| q
-    ui -->|GET /api/v2/traces?attr.user_id=u-42| q
-    ui -->|GET /api/v2/business-operations/idp.login?key=…&value=…| q
-    q --> r[(replica)]
-```
-
-- **Трейс по id:** один индексированный запрос по партициям `span` в окне с соединением с `resource`.
-- **Спан по id:** поиск по индексу `span(span_id)`, затем трейс по id для каждого совпадения.
-- **Поиск по атрибутам:** пересечение результатов поиска по индексу `trace_attribute` для каждой `(key, value)`, затем построение сводки страницы trace id из `span`.
-- **Бизнес-операция:** обход в ширину, чередующий «трейсы, имеющие эти пары (key, value)» и «значения ключей определения на этих трейсах», ограниченный настраиваемыми пределами (ADR-06).
-
----
-
-## 6. Развёртываемые компоненты
-
-| Компонент | Артефакт | Тип |
-|---|---|---|
-| Стартер v2 | `ru.aasmc:otlp-kafka-export-tracing-starter:0.1.0` (повышение версии из-за изменения формата передачи) | Библиотека |
-| `tc-ingester` | Spring Boot jar / OCI-образ | Deployment |
-| `tc-query-api` | Spring Boot jar / OCI-образ | Deployment |
-| `tc-schema-migrator` | Spring Boot jar / OCI-образ | Job (pre-upgrade hook) |
-| `tc-ui` | Образ nginx с SPA | Deployment |
-
----
-
-## 7. Топики Kafka
-
-Все топики создаются администраторами. TCS никогда не создаёт топики (`auto.create.topics.enable=false` на брокерах, отсутствуют bean `NewTopic`).
-
-| Топик | Производитель | Потребитель | Партиции | Retention | Ключ | Значение |
-|---|---|---|---|---|---|---|
-| `otlp-traces` | Стартер v2 | `tc-ingester` (группа `tc-ingester`), необязательный OTel Collector | 24 | 6 ч (≥ окно TCS + запас на сбой) | trace id, 32 шестнадцатеричных символа в нижнем регистре | OTLP/protobuf `ExportTraceServiceRequest` |
-| `otlp-traces.dlq` | `tc-ingester` | Операторы | 3 | 7 д | Исходный ключ | Исходные байты; заголовки `tcs-dlq-reason`, `tcs-dlq-exception`, `tcs-dlq-source-partition`, `tcs-dlq-source-offset` |
-
-Рекомендуемые параметры топика `otlp-traces`: `compression.type=zstd` (или zstd на стороне производителя), `message.timestamp.type=LogAppendTime`, `max.message.bytes` ≥ самого большого пакета стартера (значения по умолчанию 1 МиБ достаточно для 512 спанов).
-
-Retention Kafka больше окна TCS, чтобы сбой инжестора продолжительностью несколько часов можно было компенсировать повторным воспроизведением; всё, что окажется старше окна при окончательном потреблении, учитывается и пропускается (UC-04).
-
----
-
-## 8. Представление развёртывания (Kubernetes)
+## 3. Контейнеры
 
 ```mermaid
 flowchart TB
-    subgraph k8s[Kubernetes namespace tcs]
-        ing[tc-ingester ×3<br/>2 vCPU / 2 GiB]
-        qa[tc-query-api ×2<br/>1 vCPU / 1 GiB]
-        ui[tc-ui ×2<br/>nginx 0.2 vCPU]
-        job[tc-schema-migrator Job]
-        ingress[Ingress TLS]
-    end
-    subgraph db[PostgreSQL 18 — Patroni]
-        p[(primary<br/>16 vCPU / 64 GiB / 1 TB NVMe)]
-        s[(async replica<br/>same size)]
-    end
-    ingress --> ui
-    ingress --> qa
-    ing --> p
-    qa --> s
-    job --> p
-    p --> s
+    kafka[(otlp-traces)] --> ingester[tc-ingester<br/>Kafka batch listener<br/>+ ordinary/important maintenance]
+    migrator[tc-opensearch-migrator<br/>one-shot provisioning job] --> os[(OpenSearch<br/>1 node)]
+    ingester -->|Bulk/create| os
+    os --> query[tc-query-api<br/>Spring MVC + OpenSearch adapters]
+    query --> ui[tc-ui<br/>React SPA]
 ```
 
-### 8.1 Нагрузки (профиль M)
-
-| Нагрузка | Реплики | CPU request / limit | Память | Примечания |
-|---|---|---|---|---|
-| `tc-ingester` | 3 (до 24) | 1 / 2 vCPU | 2 ГиБ | `concurrency` = 8 на pod → 24 потребителя |
-| `tc-query-api` | 2 | 0,5 / 1 vCPU | 1 ГиБ | Пул Hikari 10 на pod |
-| `tc-ui` | 2 | 0,1 / 0,2 vCPU | 128 МиБ | Статический |
-| PostgreSQL primary | 1 | 16 vCPU | 64 ГиБ | 1 ТБ NVMe (04 §9) |
-| PostgreSQL replica | 1 | 16 vCPU | 64 ГиБ | Как primary; цель переключения при сбое |
-
-### 8.2 Сетевые границы и границы безопасности
-
-- Инжестор взаимодействует с Kafka (SASL_SSL) и только с PostgreSQL primary.
-- Query API взаимодействует с репликой (и primary как резервом) и с JWKS-эндпоинтом OIDC-провайдера.
-- Только Ingress доступен извне namespace.
-- Учётные данные базы данных поступают из Kubernetes Secrets (или Vault через injector платформы). Существует три login-роли, по одной на развёртываемый компонент (04 §12).
-
----
-
-## 9. Записи архитектурных решений
-
-### ADR-01 — Обычный OTLP/protobuf поверх Kafka, одна запись на трейс
-
-**Контекст.** v1 использовал специфичный для стартера JSON `TraceMessage`. Ничто другое в экосистеме OpenTelemetry его не читает, resource повторяется в каждом спане, и каждое поле приходилось проектировать и версионировать нам.
-
-**Решение.** Значение записи — protobuf-кодировка `opentelemetry.proto.collector.trace.v1.ExportTraceServiceRequest`, создаваемая `TraceRequestMarshaler` SDK (01 §2.3). Экспортёр группирует каждый пакет `BatchSpanProcessor` по trace id и отправляет одну запись на трейс с ключом = trace id в виде 32 шестнадцатеричных символов в нижнем регистре.
-
-**Последствия.**
-- Топик может читать любой OTLP-совместимый потребитель, включая OTel Collector `kafkareceiver` (кодировка по умолчанию `otlp_proto`). Кодировка `ExportTraceServiceRequest` побайтово идентична `TracesData`, поскольку оба сообщения имеют вид `repeated ResourceSpans resource_spans = 1`.
-- Resource и scope отправляются один раз на запись, а не один раз на спан, что примерно вдвое уменьшает размер передаваемых данных по сравнению с JSON v1 (A2).
-- Использование trace id как ключа сохраняет все фрагменты трейса в одной партиции, как это делает `partition_traces_by_id` Collector.
-- `TraceRequestMarshaler` находится в пакете `internal` артефакта `opentelemetry-exporter-otlp-common`. Его версия зафиксирована управлением зависимостями Spring Boot (1.62.0 для Boot 4.1), а контрактный тест стартера декодирует байты с помощью `opentelemetry-proto` при каждой сборке, поэтому обновление, которое его сломает, приведёт к сбою сборки, а не production.
-- OTLP/JSON не используется. Его идентификаторы в hex отличаются от канонического JSON-отображения protobuf, поэтому потребовался бы самописный декодер в инжесторе, а protobuf компактнее. Его можно добавить позже за заголовком `content-type`, если возникнет потребность в отладке.
-
-### ADR-02 — Kafka является write-ahead log; доставка at-least-once плюс идемпотентные записи
-
-Сохранено из v1 ADR-02. Инжестор фиксирует смещения только после фиксации транзакции PostgreSQL (`AckMode.BATCH` с транзакционным пакетным слушателем). Каждая вставка выполняется с `ON CONFLICT DO NOTHING` по уникальному ключу, включающему столбец партиции `received_at`, который является временной меткой записи Kafka и поэтому одинаков при повторном воспроизведении. Повторное воспроизведение ничего не перезаписывает.
-
-### ADR-03 — Короткий retention удалением партиций; партиции по временной метке записи
-
-**Решение.** `span`, `trace_attribute` и `resource` имеют range-партиционирование по `received_at` (временная метка записи Kafka) с настраиваемой шириной (по умолчанию 10 мин). Партиции, верхняя граница которых старше `now() − retention` (по умолчанию 1 ч), отсоединяются и удаляются.
-
-**Почему временная метка записи, а не время начала спана или `now()`?**
-- `now()` отличалось бы при повторном воспроизведении, что нарушает идемпотентность (ADR-02).
-- Время начала спана поступает от часов многих производителей и от длительных спанов; поздний спан или спан со сдвигом времени попал бы в уже удалённую или ещё не созданную партицию.
-- Временная метка записи фиксирована для записи и при `LogAppendTime` поступает от часов брокера.
-
-**Последствия.** При значениях по умолчанию данные живут от 60 до 70 минут. Спаны одного трейса, экспортированные с разницей в минуты, могут находиться в соседних партициях; поиск трейса читает все партиции окна (не более 8), что дёшево при индексе на партицию.
-
-### ADR-04 — Таблица заголовков трейсов отсутствует; сводки вычисляются во время чтения
-
-v1 хранил строку `trace_summary` на трейс, объединяя её при каждом фрагменте. При данных за один час и не более чем странице трейсов на запрос v2 вычисляет сводку (корневой спан, сервисы, количество спанов, количество ошибок, длительность) из `span` при чтении. Это устраняет самый горячий путь обновления v1 и логику слияния.
-
-### ADR-05 — Производитель объявляет searchable-ключи; индексируются только они
-
-**Контекст.** Индексирование каждого атрибута спана умножило бы объём записи (≈ 10 атрибутов на спан, 200 000 строк индекса/с при профиле M). v1 хранил реестр, управляемый администратором; в v2 нет admin API.
-
-**Решение.** Стартер добавляет один заголовок Kafka `tcs-searchable-attribute` на каждый searchable-ключ, присутствующий в записи. Ключ является searchable, если он задан через `@TraceAttribute`, является полем baggage tag (`management.tracing.baggage.tag-fields`) или перечислен в `tcs.tracing.searchable-attribute-keys`. Инжестор индексирует атрибуты спанов, чей ключ находится в наборе заголовков или в его собственном `tcs.indexing.additional-keys` (для производителей, не использующих стартер). Ключи бизнес-операций должны быть searchable.
-
-**Последствия.**
-- Для новых ключей `@TraceAttribute` конфигурация бэкенда не требуется.
-- Заголовки — метаданные рядом со стандартным значением OTLP; любой другой потребитель просто игнорирует их.
-- Ключи, не являющиеся searchable, по-прежнему хранятся в `span.attributes` и видны в представлении трейса, но по ним нельзя выполнять поиск.
-
-### ADR-06 — Бизнес-операции связываются во время запроса
-
-**Контекст.** v1 сохранял бизнес-операции с асинхронным resolver union-find, окнами слияния и защитой от hub. При окне в один час и уже имеющемся индексе атрибутов постоянный механизм не нужен.
-
-**Решение.** Определение бизнес-операции — статическая конфигурация: имя и упорядоченный список ключей корреляции, первый из которых является первичным ключом (например, `idp.login` = [`idp.auth_session_id`, `oauth.authorization_code`]). Query API вычисляет операцию по требованию как связную компоненту трейсов, имеющих любое общее значение этих ключей, используя обход в ширину по `trace_attribute` с настраиваемыми пределами раундов и трейсов.
-
-**Последствия.**
-- Нечего поддерживать согласованным, объединять или очищать сборкой мусора; повторное воспроизведение и порядок поступления не имеют значения (T3 перед T2 обрабатывается естественно).
-- Стоимость оплачивается на запрос и ограничена пределами; усечённый результат сообщает об этом.
-- Изменение определения вступает в силу со следующего запроса, включая уже сохранённые данные.
-
-### ADR-07 — Обслуживание партиций выполняется внутри инжестора
-
-Создание и удаление партиций — две короткие SQL-функции, принадлежащие владельцу схемы (`SECURITY DEFINER`). Каждый экземпляр инжестора планирует их каждую минуту; `pg_try_advisory_xact_lock` гарантирует, что одновременно выполняется только один. Отдельный сервис обслуживания добавил бы развёртываемый компонент ради двух операторов.
-
-### ADR-08 — Обычные потребители и производители Spring Kafka; без Kafka Streams; без создания топиков
-
-Сохранено из v1 ADR-01.
-
-### ADR-09 — Чтение из реплики; асинхронная репликация
-
-Query API читает из streaming-реплики (с резервным переходом на primary). Репликация асинхронна: синхронная репликация удвоила бы задержку фиксации для данных, которые живут час. При переключении последние несколько секунд подтверждённых спанов могут быть потеряны (§11.1). Если это неприемлемо, следует переключиться на `synchronous_commit = remote_write` — изменение конфигурации, а не проекта.
-
-### ADR-10 — Не отправлять собственные трейсы в `otlp-traces`
-
-Сохранено из v1 ADR-12. Сервисы TCS не используют стартер и задают `management.tracing.export.otlp.enabled=false`; иначе каждый принятый пакет производил бы спаны, которые принимались бы снова.
-
-### ADR-11 — Компактные естественные идентификаторы
-
-`trace_id` хранится как `uuid` (16 байт OTLP), а `span_id` — как `bigint` (8 байт). Это внешние форматы, а не генерируемые идентификаторы. Строки resource имеют ключ по 64-разрядному хешу закодированного resource (8 байт вместо повторения ≈ 700 Б на спан). В v2 суррогатные идентификаторы не генерируются.
-
----
-
-## 10. Сводка ёмкости
-
-Подробности и вычисления приведены в 04 §9. Все цифры — предположения для плана бенчмарка.
-
-| Элемент | Профиль M (среднее) | Профиль M (пиковый час) |
-|---|---|---|
-| Спанов в окне (70 мин) | 84 млн | 252 млн |
-| `span` с индексами (≈ 830 Б/спан) | 70 ГБ | 209 ГБ |
-| `trace_attribute` с индексами (≈ 265 Б/строка, 5 строк/трейс) | 6 ГБ | 17 ГБ |
-| Всего данных PostgreSQL | ≈ 76 ГБ | ≈ 226 ГБ |
-| Рекомендуемый NVMe на узел | 1 ТБ (данные, всплеск WAL, рост `pg_wal`, запас для изменения профиля) | |
-| WAL | ≈ 27 МБ/с | ≈ 80 МБ/с |
-| Kafka `otlp-traces` (6 ч, RF 3, zstd) | ≈ 0,25 ТБ на кластер | |
-| CPU / RAM PostgreSQL | 16 vCPU / 64 ГиБ на узел | |
-
-Окно в один час устраняет многотерабайтное хранилище v1: рабочий набор помещается на узле с 1 ТБ NVMe при профиле M, а профиль L (≈ 1 ТБ данных на пике) по-прежнему помещается на более крупном узле, если скорость записи подтверждена бенчмарком.
-
----
-
-## 11. Надёжность, масштабируемость и эксплуатация
-
-### 11.1 Семантика доставки
-
-- **Производитель → Kafka:** идемпотентный производитель, `acks=all`, повторные попытки до `delivery.timeout.ms` (значения стартера по умолчанию). Спаны, отброшенные из-за заполнения очереди `BatchSpanProcessor`, теряются в источнике; SDK учитывает их как dropped spans, а размер очереди является свойством стартера.
-- **Kafka → PostgreSQL:** at-least-once с идемпотентными вставками, то есть фактически exactly-once (ADR-02).
-- **Переключение при сбое:** при асинхронной репликации транзакции, зафиксированные на старом primary, но ещё не воспроизведённые на реплике, теряются, а их смещения уже зафиксированы. Окно равно отставанию репликации (обычно < 1 с). Принято для диагностических данных за один час (ADR-09).
-
-### 11.2 Режимы сбоя
-
-| Сбой | Поведение |
+| Контейнер | Обязанности |
 |---|---|
-| Недекодируемая запись | Отправляется в `otlp-traces.dlq` с причиной; пакет продолжается (UC-03). |
-| PostgreSQL недоступен | Пакет повторяется с экспоненциальной задержкой (ограниченной 30 с) бесконечно; потребление приостанавливается, ничего не фиксируется, Kafka буферизует (примечание UC-04). |
-| Нет партиции для строки | Инжестор синхронно создаёт отсутствующие партиции и повторяет пакет один раз. |
-| Запись старше окна | Учитывается (`tcs.ingest.expired.records`) и пропускается. |
-| Авария pod инжестора | Незафиксированный пакет повторно доставляется другому потребителю; дубликаты игнорируются. |
-| Реплика недоступна | Query API переключается на primary. |
-| Слишком дорогой запрос | Statement timeout (настраивается, по умолчанию 5 с) → `503 QUERY_TIMEOUT`. |
+| `tc-ingester` | Декодирует OTLP, извлекает searchable-значения, пишет ordinary/important документы и operation work, подтверждает Kafka offsets после полного успеха, обслуживает retention и backfill важных правил. |
+| `tc-query-api` | Собирает трейсы, выполняет PIT-запросы, поиск и аналитику, читает операции и настройки, предоставляет REST/OpenAPI. |
+| `tc-opensearch` | Содержит клиентскую конфигурацию, templates/provisioning primitives, Bulk/read sessions и адаптеры хранения. |
+| `tc-opensearch-migrator` | Однократно создаёт и проверяет templates, permanent indices, current/next buckets и aliases. |
+| `tc-ui` | Поиск, waterfall, операции, analytics, important и settings; не обходит авторизацию API. |
+| `tc-persistence` | Содержит только доменные порты, rows/DTO, routing adapters и testmodel builders, но не JDBC-реализации. |
+| `tc-test-infra` | Kafka/OpenSearch Testcontainers, WireMock, clocks и test fixtures. |
 
-### 11.3 Масштабируемость
+Модулей `tc-schema-changelog` и `tc-schema-migrator` больше нет. `spring-tx` остаётся только как API data-access exceptions, а не как transaction manager.
 
-- Приём: добавлять pod до 24 потребителей. Ограничением является скорость записи одного primary (бенчмарк 04 §10); профилю L нужен либо более крупный primary, либо одна из альтернатив в §13.
-- Запросы: сервис без состояния, масштабируется горизонтально; реплику можно дублировать.
+## 4. Поток записи
 
-### 11.4 Обзор безопасности
+1. `BatchSpanProcessor` передаёт спаны starter; экспортёр группирует их по trace ID и отправляет одну запись на трейс.
+2. Значение — OTLP/protobuf `ExportTraceServiceRequest`; key — 32 lowercase hex; searchable-ключи перечислены повторяющимися headers.
+3. Ingester валидирует protobuf и доменные идентификаторы. Poison record сохраняется в DLQ с исходными key/value и причиной; обработка продолжается.
+4. `receivedAt` выбирает concrete UTC bucket для span/attribute/resource. Maintenance создаёт buckets заранее; auto-create отключён.
+5. Bulk executor разбивает действия по actions/bytes и использует deterministic `_id` с `create`. Каждый item и shard result проверяется.
+6. Повтор 409 принимается только после realtime GET и совпадения `content_hash`. Другой документ с тем же natural ID — конфликт.
+7. Частично принятый Bulk не откатывается: Kafka retry повторяет deterministic create-операции. Offsets фиксируются только после полного успеха ordinary/important/work записи.
+8. Search visibility наступает после обычного refresh interval; `refresh=true` на горячем пути не используется.
 
-- UI аутентифицирует пользователей с помощью OIDC (Authorization Code + PKCE) и вызывает API с Bearer JWT.
-- Query API является OAuth2 resource server. Он требует scope `tcs.read` на каждом эндпоинте. В v2 маскирования PII нет; значения атрибутов, такие как `user_id`, видны каждому авторизованному пользователю. Если маскирование станет необходимым, оно должно находиться в отображении ответов query API.
-- Производители не должны помещать секреты в атрибуты. Пример IdP использует `oauth.authorization_code` как ключ корреляции; код одноразовый и недолговечный, но рекомендуемая практика — хешировать его в SpEL-выражении (03 §2.6).
-- Роли базы данных следуют принципу наименьших привилегий (04 §12).
+OpenSearch не предоставляет многоуровневую ACID-транзакцию, поэтому вместо rollback применяются детерминированные ID, проверка каждого ответа и безопасный replay.
 
-### 11.5 Самонаблюдаемость
+## 5. Поток чтения
 
-| Метрика | Источник | Оповещение |
-|---|---|---|
-| `kafka_consumer_fetch_manager_records_lag_max` (группа `tc-ingester`) | Micrometer Kafka binder | lag > 60 с трафика в течение 5 мин |
-| `tcs.ingest.records`, `tcs.ingest.spans`, `tcs.ingest.attributes` | Инжестор | rate падает до 0 на 5 мин |
-| `tcs.ingest.dlq.records` | Инжестор | > 0 |
-| `tcs.ingest.expired.records` | Инжестор | > 0 продолжительно |
-| `tcs.ingest.batch.duration` | Инжестор | p95 > 2 с |
-| `tcs.partitions.ahead` | Инжестор | < 2 |
-| `tcs.query.duration` (на эндпоинт), `tcs.query.truncated` | Query API | p95 выше NFR-05 |
-| PostgreSQL: отставание репликации, использование диска, checkpoints, скорость WAL | postgres_exporter | lag > 10 с; диск > 70 % |
+- Ordinary trace/span читается из живых read aliases; после ordinary expiry important registry маршрутизирует чтение в permanent important indices.
+- Один бизнес-запрос открывает PIT с `allow_partial_pit_creation=false`. Все связанные поиски используют один PIT и затем удаляют его.
+- `allow_partial_search_results=false`, серверный timeout и точный `track_total_hits` обязательны. Timeout, failed/incomplete shards и неподтверждённый partial response отклоняются.
+- Публичный cursor содержит keyset position, но не PIT ID. Межстраничный снимок поэтому не обещается неизменным.
+- Поиск по критериям пересекает потоки trace ID по всему трейсу, а не по одному спану. Повторяющиеся пары критериев дедуплицируются; порядок — `trace_id DESC`.
+- Analytics использует точные счётчики и группы; приближённая `cardinality` запрещена.
 
----
+## 6. Операции и настройки
 
-## 12. Совместимость и миграция
+`OperationProjector` обрабатывает pending work и сохраняет документ операции. Поздняя связь может слить два экземпляра:
 
-- **Несовместимость формата передачи.** Записи v2 не являются JSON `TraceMessage`. Бэкенд v1 (никогда не развёрнутый) и любой потребитель v1 не могут их читать. Версия стартера повышается до `0.1.0`, а его README описывает изменение.
-- **Совместимость аннотаций.** Существующие использования `@TraceAttribute(key, value)` продолжают работать: root-объектом SpEL-выражения по-прежнему является возвращаемое значение. Единственное видимое отличие состоит в том, что числовые и логические результаты теперь сохраняются со своим типом, а не как строки (03 §2.6).
-- **Топик.** Имя топика остаётся `otlp-traces`. Для чистого переключения следует освободить его (или использовать новую группу потребителей, начинающую с `latest`) при переводе производителей на v2.
+- winner — минимальный UUID;
+- members/correlations дедуплицируются;
+- loser получает `mergedInto` tombstone после успешного winner CAS;
+- читатель разрешает цепочку tombstones;
+- generation/checkpoint и lease/fencing предотвращают запись устаревшего владельца.
 
----
+Виджеты и правила — отдельные документы `tc-settings-v1` с nested criteria и собственной optimistic `version`. CAS использует её вместе с `_seq_no/_primary_term`. Отдельной глобальной revision нет: на каждый ingest batch `ImportantRulesCache` загружает полный bounded PIT snapshot правил. Новое/изменённое правило запускает backfill только по живым OpenSearch ordinary spans; это не PostgreSQL backfill.
 
-## 13. Альтернативы (только как альтернативы)
+## 7. Retention и важные трейсы
 
-| Альтернатива | Когда она лучше | Цена |
-|---|---|---|
-| **OTel Collector + Grafana Tempo**, читающие `otlp-traces` с `kafkareceiver` | Нужны TraceQL, дашборды Grafana и длительный retention; объединение бизнес-операции выполняется в Grafana поиском каждого ключа | Объектное хранилище и эксплуатация Tempo; представление бизнес-операции невозможно без пользовательского кода |
-| **ClickHouse** (схема `clickhouseexporter`) | Профиль L и выше; поиск по всем атрибутам без объявления ключей | Ещё одна база данных для эксплуатации; транзакционная семантика отсутствует |
-| **UNLOGGED-таблицы PostgreSQL** | Максимальная скорость записи на одном узле; данным всё равно только час | Таблицы очищаются после аварии и не реплицируются; восстановление потребовало бы повторного воспроизведения Kafka с более старого смещения, которое проект at-least-once не отслеживает |
-| **Гипертаблицы TimescaleDB** | Автоматическое управление чанками и политики retention | Зависимость от расширения; логика партиций здесь — несколько коротких SQL-функций |
+Ordinary `span`, `attribute`, `resource` разбиваются по `receivedAt` на 10-минутные concrete buckets. Maintenance обеспечивает покрытие, исключает expired buckets из aliases и удаляет их под lease/fencing. Удаление целого bucket не является sharding и не требует `DELETE` отдельных документов.
 
-Анализ этих вариантов в v1 (v1 04 §14) остаётся актуальным для более длительного retention.
+Important registry хранит исходные timestamps, `expiresAt` и snapshots правил. Replay не продлевает срок. Cleanup переводит registry в невидимый `DELETING`, удаляет children с per-trace fencing token и затем registry. Частичный сбой повторяется без открытия удаляемого трейса читателям.
+
+После ordinary expiry important members остаются доступными; операция может стать `partial=true`. После important expiry трейс исчезает из чтения, а затем физически удаляется.
+
+## 8. Принятые архитектурные решения
+
+| ID | Решение |
+|---|---|
+| ADR-01 | Передавать стандартный OTLP/protobuf поверх Kafka, одну запись на трейс. |
+| ADR-02 | Фиксировать offsets только после полного подтверждения записи; poison — в DLQ. |
+| ADR-03 | Удалять ordinary retention целыми concrete receivedAt buckets. |
+| ADR-04 | Собирать трейс и сводку при чтении, не поддерживать отдельный summary document. |
+| ADR-05 | Индексировать только объявленные searchable-значения в отдельных attribute documents. |
+| ADR-06 | Связывать бизнес-операции ограниченным обходом корреляций и сохранять проекцию. |
+| ADR-07 | Использовать только OpenSearch: deterministic create/Bulk, PIT для чтения, CAS/fencing для координации. |
+| ADR-08 | Начинать с пустого хранилища без PostgreSQL migration, dual write и reverse export. |
+| ADR-09 | Принять одноузловой MVP 1 shard/0 replicas; HA/performance/production restore не заявлять. |
+
+## 9. Безопасность и эксплуатация
+
+UI использует Authorization Code + PKCE. Query API — OAuth2 resource server: GET требует `tcs.read`, mutation настроек — `tcs.admin`. Демонстрационные пользователи и пароли предназначены только для loopback.
+
+OpenSearch security plugin отключён только в изолированном Compose без публикации порта. Клиентские TLS-настройки существуют, но production TLS/RBAC profile не создан и не проверен.
+
+Prometheus metrics ingester доступны внутри Compose. У query API endpoint `/actuator/prometheus` в текущей конфигурации закрыт через `prometheus-allowed-cidrs=[]`; для него используются `/actuator/health` и защищённые бизнес-запросы, а открытие metrics требует явной allowlist. Полезные сигналы: ingest outcomes, Bulk retries/failures, ordinary coverage, dropped buckets, important backfill/cleanup и Kafka consumer lag. Команды — в [runbook](../../deploy/opensearch/runbook.md).
+
+## 10. Проверка и непроверенные предположения
+
+Task 8.1 принят: **TCS 513**, **demo 12**, **Python 25**, **UI 74**. Пройдены полный TCS verify с OpenSearch/Kafka Testcontainers, demo E2E, Python contracts, UI typecheck/build и fresh functional start.
+
+Не проверялись: HA, node loss, production sharding/sizing, profile-M, production TLS/RBAC и snapshot restore. Исторические PostgreSQL benchmarks и counts относятся к прежней реализации и не являются текущими характеристиками.

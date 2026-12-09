@@ -173,10 +173,10 @@ Collector-contrib v0.166.0 (выпущен 2026-11-24). Оба компонен�
 | Kafka как write-ahead log; инжесторы фиксируют смещения после долговечной записи | Tempo 3.x «Rhythm», Jaeger ingester | ADR-02 |
 | Частичные трейсы — норма; собирать во время чтения | Collector `groupbytrace`, Tempo | Таблица заголовков трейсов отсутствует; сводка во время чтения (ADR-04) |
 | Индексировать только выбранные атрибуты | Выделенные столбцы Tempo, индексы тегов Jaeger | Searchable-ключи, объявляемые производителем (ADR-05) |
-| Retention путём удаления целых временных партиций | Блоки Tempo, чанки Promscale, TTL ClickHouse по партициям | ADR-03 |
-| Отделять resource от спанов | Сам OTLP, столбцы resource экспортёра ClickHouse | Таблица `resource` с ключом по хешу |
+| Retention путём удаления целых временных buckets | Блоки Tempo, чанки Promscale, TTL ClickHouse по партициям | Concrete OpenSearch indices по `receivedAt`, удаляемые целиком (ADR-03) |
+| Отделять resource от спанов | Сам OTLP, resource экспортёра ClickHouse | Документ `resource` с deterministic ID по хешу содержимого |
 | DLQ для poison-входа | Jaeger ingester, Spring Kafka | `otlp-traces.dlq` |
-| Поиск трейса по id затрагивает только временной диапазон трейса | Tempo (временные диапазоны блоков), Jaeger Cassandra | Выполняется автоматически: всё окно занимает ≤ 8 партиций |
+| Поиск трейса по id затрагивает только временной диапазон трейса | Tempo (временные диапазоны блоков), Jaeger Cassandra | Read alias ограничивает живые ordinary buckets; типичное окно занимает ≤ 8 buckets |
 
 То, чего не предлагает ни один из этих инструментов и что добавляет TCS v2, — **представление бизнес-операции**: объединение трейсов, у которых нет общего trace id или span link, но есть общие бизнес-ключи, с alias-ключами, связывающими шаги (02 ADR-06).
 
