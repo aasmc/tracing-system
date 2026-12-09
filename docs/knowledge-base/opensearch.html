@@ -149,6 +149,7 @@
     <a href="#operations">Настройки, очередь и операции</a>
     <a href="#analytics">Аналитика</a>
     <a href="#responses">Проверка ответов</a>
+    <a href="#parameters">Справочник параметров</a>
     <a href="#catalog">Полный каталог</a>
   </div>
   <p class="toc-note">Все примеры — HTTP/JSON DSL, как в OpenSearch Dashboards Dev Tools. Java используется только в ссылках на исходники.</p>
@@ -1055,8 +1056,134 @@ PUT /tc-operation-checkpoint-v1/_doc/checkout?refresh=wait_for&amp;wait_for_acti
   </ul></details>
 </section>
 
+<section id="parameters" data-nav>
+  <div class="section-head"><span class="section-number">11</span><div><p class="eyebrow">Каждый параметр отдельно</p><h2>Справочник параметров запросов</h2></div></div>
+  <p class="lead">Здесь перечислены все protocol-параметры, встречающиеся в HTTP/JSON-примерах выше. Это не каталог всех возможностей OpenSearch: охват ограничен фактическими запросами TCS. Поля доменных документов вроде <code>trace_id</code> или <code>fencing_token</code> описаны в модели данных и mapping, а не в этом протокольном справочнике.</p>
+
+  <h3 id="parameters-http">11.1. Параметры в query string</h3>
+  <p>Эти параметры стоят после <code>?</code> в URL и отделяются друг от друга символом <code>&amp;</code>.</p>
+  <div class="table-wrap"><table class="contract"><thead><tr><th>Параметр</th><th>Что означает</th><th>Зачем используется в TCS</th></tr></thead><tbody>
+    <tr><td><code>allow_partial_pit_creation=false</code></td><td>Запрещает создавать PIT, если часть shards недоступна.</td><td>Не принимать неполный snapshot; <a href="#q-pit">6.1</a>.</td></tr>
+    <tr><td><code>keep_alive</code></td><td>Время жизни PIT. Каждый search перезапускает countdown; новое значение может продлить контекст.</td><td>Короткий TTL на время бизнес-чтения, после которого PIT всё равно удаляется явно; <a href="#q-pit">6.1</a>.</td></tr>
+    <tr><td><code>realtime=true</code></td><td>GET по ID читает последнюю версию независимо от search refresh.</td><td>Проверка duplicate, registry, settings, lease и CAS до refresh; <a href="#q-duplicate-get">5.2</a>.</td></tr>
+    <tr><td><code>routing</code></td><td>Custom routing определяет shard документа или ограничивает operation соответствующими shards.</td><td>Trace ID для spans/attributes, resource hash для resources; повторяется при GET/update/delete; <a href="#q-bulk">5.1</a>.</td></tr>
+    <tr><td><code>wait_for_active_shards=1</code></td><td>Перед operation требуется указанное число активных shard copies.</td><td>Ждать единственный primary в MVP при создании index и writes; <a href="#q-index">4.3</a>.</td></tr>
+    <tr><td><code>refresh</code></td><td><code>false</code> — не инициировать refresh, <code>true</code> — refresh после mutation, <code>wait_for</code> — ждать ближайший refresh перед ответом.</td><td>Hot Bulk не задаёт параметр; settings/work/operations используют <code>wait_for</code>, cleanup — <code>true</code>; <a href="#consistency">раздел 3</a>.</td></tr>
+    <tr><td><code>op_type=create</code></td><td>Index Document API создаёт документ только если ID отсутствует; существующий ID даёт 409.</td><td>Deterministic create registry/work/lease/operation/checkpoint; <a href="#q-important-cas">5.4</a>.</td></tr>
+    <tr><td><code>if_seq_no</code></td><td>Mutation разрешена только при совпадении sequence number с последним прочитанным.</td><td>Первая половина optimistic CAS; <a href="#q-important-cas">5.4</a>.</td></tr>
+    <tr><td><code>if_primary_term</code></td><td>Mutation разрешена только при совпадении primary term с последним прочитанным.</td><td>Вторая обязательная половина CAS: отличает эпохи primary shard; <a href="#q-important-cas">5.4</a>.</td></tr>
+    <tr><td><code>conflicts=abort</code></td><td>Delete by Query прерывается при version conflict, а не продолжает с <code>proceed</code>.</td><td>Не скрывать concurrent mutation при important cleanup. В completed-work адаптер передаёт параметр в теле — это отдельно отмечено в <a href="#q-work-cleanup">8.4</a>.</td></tr>
+    <tr><td><code>wait_for_completion=true</code></td><td>Delete by Query отвечает после завершения; <code>false</code> вернул бы task ID.</td><td>Синхронный cleanup без фоновых tasks; <a href="#q-important-delete">7.7</a>.</td></tr>
+    <tr><td><code>format=json</code></td><td>CAT API возвращает JSON вместо обычного text/plain.</td><td>Машинный разбор списка ordinary buckets; <a href="#q-cat-alias">4.5</a>.</td></tr>
+    <tr><td><code>h=index</code></td><td>CAT API возвращает только перечисленные columns; здесь — имя index.</td><td>Не передавать лишние статистические columns; <a href="#q-cat-alias">4.5</a>.</td></tr>
+  </tbody></table></div>
+  <p class="docs">Источники: <a href="https://docs.opensearch.org/latest/api-reference/search-apis/point-in-time-api/">PIT</a>, <a href="https://docs.opensearch.org/latest/api-reference/document-apis/get-documents/">GET/realtime/routing</a>, <a href="https://docs.opensearch.org/latest/api-reference/document-apis/index-document/">op_type/if_seq_no/refresh</a>, <a href="https://docs.opensearch.org/latest/api-reference/document-apis/delete-by-query/">Delete by Query</a>, <a href="https://docs.opensearch.org/latest/api-reference/cat/index/">CAT format и h</a>.</p>
+
+  <h3 id="parameters-search">11.2. Общие поля Search и PIT body</h3>
+  <div class="table-wrap"><table class="contract"><thead><tr><th>Поле</th><th>Что означает</th><th>Зачем используется в TCS</th></tr></thead><tbody>
+    <tr><td><code>size</code></td><td>Максимальное число returned hits в search response. У aggregation это другое значение — см. 11.4.</td><td>Ограниченные страницы 1/100/1000 документов; <a href="#q-spans">6.2</a>.</td></tr>
+    <tr><td><code>query</code></td><td>Query DSL определяет, какие документы участвуют в search и aggregations.</td><td>Exact filters и диапазоны вместо постобработки всего index; <a href="#q-attribute-search">6.6</a>.</td></tr>
+    <tr><td><code>track_total_hits=true</code></td><td>Подсчитать все matching documents точно; <code>hits.total.relation</code> будет <code>eq</code>, а не нижней границей <code>gte</code>.</td><td>Отклонять неподтверждённые/приблизительные totals; <a href="#q-important-stats">7.3</a>.</td></tr>
+    <tr><td><code>allow_partial_search_results=false</code></td><td>При ошибке или timeout запрос должен завершиться ошибкой, а не вернуть partial results.</td><td>Не показывать неполный бизнес-ответ; <a href="#q-pit">6.1</a>.</td></tr>
+    <tr><td><code>timeout</code></td><td>Серверный таймаут ожидания ответа активных shards. Это не client socket timeout.</td><td>Ограничивать search; <code>timed_out</code> затем отдельно проверяется; <a href="#q-pit">6.1</a>.</td></tr>
+    <tr><td><code>pit.id</code></td><td>ID ранее созданного Point in Time. Index в path при PIT search не указывается.</td><td>Все страницы и repository-чтения одного ответа используют один контекст; <a href="#q-pit">6.1</a>.</td></tr>
+    <tr><td><code>pit.keep_alive</code></td><td>Продлевает PIT при очередном search.</td><td>Дожить до конца bounded чтения; не передаётся в публичный cursor; <a href="#q-pit">6.1</a>.</td></tr>
+    <tr><td><code>pit_id</code></td><td>Массив PIT IDs в теле Delete PIT.</td><td>Явно освободить серверный контекст после ответа; <a href="#q-pit">6.1</a>.</td></tr>
+    <tr><td><code>sort</code></td><td>Список полей и порядок сортировки hits: <code>asc</code> или <code>desc</code>.</td><td>Хронология, DESC API и детерминированные tie-breakers для курсоров; <a href="#q-spans">6.2</a>.</td></tr>
+    <tr><td><code>unmapped_type</code></td><td>Указывает тип, который sort должен использовать для index без mapping этого поля; существующий mapping не меняет.</td><td>Защитный fallback в mixed-index PIT; точные значения повторяют адаптеры; <a href="#q-important-load">6.9</a>.</td></tr>
+    <tr><td><code>search_after</code></td><td>Массив sort values последнего hit предыдущей страницы. Не OFFSET и не произвольная дата/ID.</td><td>Стабильная пагинация внутри PIT без пропусков и сдвига результатов; <a href="#q-spans">6.2</a>.</td></tr>
+    <tr><td><code>_source.includes</code></td><td>Возвращает в <code>_source</code> только перечисленные поля. На отбор документов это не влияет.</td><td>Не передавать полный OTLP JSON, когда нужны лишь summary/correlation fields; <a href="#q-summaries">6.5</a>.</td></tr>
+    <tr><td><code>seq_no_primary_term=true</code></td><td>Добавляет <code>_seq_no</code> и <code>_primary_term</code> к каждому search hit.</td><td>CAS после cleanup selection или operation scan; <a href="#q-expired">7.5</a>, <a href="#q-operation-scan">8.7</a>.</td></tr>
+    <tr><td><code>aggs</code></td><td>Короткая форма <code>aggregations</code>. <code>traces</code>, <code>values</code>, <code>errors</code> — выбранные TCS имена результатов, а не предопределённые API-команды.</td><td>Distinct IDs, autocomplete и error buckets; <a href="#q-analytics-errors">9.2</a>.</td></tr>
+  </tbody></table></div>
+  <p class="docs">Источники: <a href="https://docs.opensearch.org/latest/api-reference/search-apis/search/">Search API</a>, <a href="https://docs.opensearch.org/latest/api-reference/search-apis/point-in-time-api/">PIT API</a>, <a href="https://docs.opensearch.org/latest/search-plugins/searching-data/paginate/">search_after</a>, <a href="https://docs.opensearch.org/latest/search-plugins/searching-data/sort/">sort и unmapped_type</a>.</p>
+
+  <h3 id="parameters-query-dsl">11.3. Query DSL</h3>
+  <div class="table-wrap"><table class="contract"><thead><tr><th>Параметр / оператор</th><th>Что означает</th><th>Где применяется</th></tr></thead><tbody>
+    <tr><td><code>term</code></td><td>Ищет одно точное term value. На <code>keyword</code> сравнивается вся строка с учётом регистра.</td><td><code>trace_id</code>, <code>key/value</code>, <code>_index</code>, <code>pending</code>; <a href="#q-attribute-search">6.6</a>.</td></tr>
+    <tr><td><code>terms</code></td><td>Ищет любое из массива term values — OR внутри одного поля.</td><td>Страницы trace/resource IDs и списки keys; <a href="#q-correlations">6.8</a>.</td></tr>
+    <tr><td><code>range.gte</code></td><td>Больше или равно: <code>≥</code>.</td><td>Нижняя включённая граница retention/window.</td></tr>
+    <tr><td><code>range.gt</code></td><td>Строго больше: <code>&gt;</code>.</td><td><code>expires_at &gt; now</code> для live important; <a href="#q-important-search">7.1</a>.</td></tr>
+    <tr><td><code>range.lte</code></td><td>Меньше или равно: <code>≤</code>.</td><td>Выбор уже истёкших registry в cleanup; <a href="#q-expired">7.5</a>.</td></tr>
+    <tr><td><code>range.lt</code></td><td>Строго меньше: <code>&lt;</code>.</td><td>Исключённая верхняя граница: вместе с <code>gte</code> образует <code>[from,to)</code>.</td></tr>
+    <tr><td><code>prefix</code></td><td>Ищет terms с указанным началом строки.</td><td>Autocomplete attribute values; <a href="#q-autocomplete">6.7</a>.</td></tr>
+    <tr><td><code>wildcard</code></td><td>Сопоставляет pattern; <code>*</code> означает любую последовательность символов, включая пустую.</td><td>Отделение <code>tc-span-v1-*</code> или <code>tc-attribute-v1-*</code> в смешанном PIT; <a href="#q-summaries">6.5</a>.</td></tr>
+    <tr><td><code>bool.filter</code></td><td>Все перечисленные условия обязаны совпасть — AND без relevance scoring.</td><td>Точные пары, time ranges и family filters.</td></tr>
+    <tr><td><code>bool.should</code></td><td>Список условий-кандидатов; число обязательных задаётся <code>minimum_should_match</code>.</td><td>OR по correlation pairs или expired/DELETING; <a href="#q-correlations">6.8</a>.</td></tr>
+    <tr><td><code>minimum_should_match=1</code></td><td>Требуется хотя бы одно совпадение из <code>should</code>.</td><td>Явный OR без зависимости от default; <a href="#q-expired">7.5</a>.</td></tr>
+    <tr><td><code>bool.must_not</code></td><td>Исключает документы, совпавшие с условием.</td><td>Скрытие registry в состоянии DELETING; <a href="#q-important-search">7.1</a>.</td></tr>
+    <tr><td><code>nested.path</code></td><td>Путь к <code>nested</code>-массиву, элементы которого ищутся как отдельные связанные документы.</td><td><code>rule_matches</code>; <a href="#q-important-search">7.1</a>.</td></tr>
+    <tr><td><code>nested.query</code></td><td>Query, применяемый к каждому nested element, а не к склеенному parent object.</td><td>Точный <code>rule_matches.rule_id</code> из сохранённого snapshot; <a href="#q-important-search">7.1</a>.</td></tr>
+    <tr><td><code>match_all</code></td><td>Совпадает со всеми документами target index.</td><td>Страница resources перед проверкой orphan references; <a href="#q-orphans">7.6</a>.</td></tr>
+    <tr><td><code>exists.field</code></td><td>Требует наличия indexed value у поля.</td><td><code>processed_version</code> как доказательство завершённой работы; <a href="#q-work-cleanup">8.4</a>.</td></tr>
+  </tbody></table></div>
+  <p class="docs">Источники: <a href="https://docs.opensearch.org/latest/query-dsl/term/term/">term</a>, <a href="https://docs.opensearch.org/latest/query-dsl/term/terms/">terms</a>, <a href="https://docs.opensearch.org/latest/query-dsl/term/range/">range</a>, <a href="https://docs.opensearch.org/latest/query-dsl/term/prefix/">prefix</a>, <a href="https://docs.opensearch.org/latest/query-dsl/term/wildcard/">wildcard</a>, <a href="https://docs.opensearch.org/latest/query-dsl/compound/bool/">bool</a>, <a href="https://docs.opensearch.org/latest/query-dsl/joining/nested/">nested</a>, <a href="https://docs.opensearch.org/latest/query-dsl/match-all/">match_all</a>, <a href="https://docs.opensearch.org/latest/query-dsl/term/exists/">exists</a>.</p>
+
+  <h3 id="parameters-aggregations">11.4. Aggregations и связанные поля ответов</h3>
+  <div class="table-wrap"><table class="contract"><thead><tr><th>Параметр / поле</th><th>Что означает</th><th>Зачем используется в TCS</th></tr></thead><tbody>
+    <tr><td><code>terms.field</code></td><td>Поле, по значениям которого строятся buckets.</td><td><code>trace_id</code> в error aggregation; <a href="#q-analytics-errors">9.2</a>.</td></tr>
+    <tr><td><code>terms.size</code></td><td>Максимум returned terms buckets, а не обещание перечислить все значения.</td><td>Равен числу IDs страницы; полнота дополнительно доказывается <code>sum_other_doc_count=0</code>.</td></tr>
+    <tr><td><code>composite.size</code></td><td>Число buckets на одной странице, а не общий предел результата.</td><td>Bounded streams trace IDs и autocomplete; <a href="#q-attribute-search">6.6</a>.</td></tr>
+    <tr><td><code>composite.sources</code></td><td>Список источников ключей bucket. Порядок источников задаёт структуру составного ключа.</td><td>Один <code>trace_id</code> или пара <code>key,value</code>; <a href="#q-autocomplete">6.7</a>.</td></tr>
+    <tr><td><code>sources[].terms.order</code></td><td>Порядок значений terms source: <code>asc</code> или <code>desc</code>.</td><td>DESC для API, ASC для backfill и детерминированного k-way intersection.</td></tr>
+    <tr><td><code>composite.after</code></td><td>Ключ, после которого продолжается composite pagination.</td><td>Передаётся <code>after_key</code> предыдущего ответа, а не вручную скопированный последний bucket.</td></tr>
+    <tr><td><code>filter</code></td><td>Создаёт один bucket из документов, совпавших с query.</td><td>Подсчёт error spans внутри каждого trace bucket; <a href="#q-analytics-errors">9.2</a>.</td></tr>
+    <tr><td><code>after_key</code></td><td><strong>Поле ответа</strong>: cursor для следующей composite-страницы.</td><td>Передаётся без самостоятельного пересчёта в <code>composite.after</code>.</td></tr>
+    <tr><td><code>doc_count</code></td><td><strong>Поле ответа</strong>: число документов в bucket, не обязательно число distinct трейсов.</td><td>В error aggregation важно лишь <code>errors.doc_count &gt; 0</code>; distinct IDs дедуплицируются отдельно.</td></tr>
+    <tr><td><code>sum_other_doc_count</code></td><td><strong>Поле ответа</strong>: суммарное число документов, оставшихся вне returned terms buckets.</td><td>Ненулевое значение отклоняется, чтобы скрытое truncation не попало в analytics; <a href="#q-analytics-errors">9.2</a>.</td></tr>
+  </tbody></table></div>
+  <p class="docs">Источники: <a href="https://docs.opensearch.org/latest/aggregations/bucket/terms/">Terms aggregation</a>, <a href="https://docs.opensearch.org/latest/aggregations/bucket/composite/">Composite aggregation</a>, <a href="https://docs.opensearch.org/latest/aggregations/bucket/filter/">Filter aggregation</a>.</p>
+
+  <h3 id="parameters-documents">11.5. Bulk и document APIs</h3>
+  <div class="table-wrap"><table class="contract"><thead><tr><th>Элемент</th><th>Что означает</th><th>Зачем используется в TCS</th></tr></thead><tbody>
+    <tr><td><code>create</code></td><td>Bulk action, который создаёт документ только при отсутствии ID; duplicate получает 409. <code>index</code> вместо него перезаписал бы документ.</td><td>Идемпотентный replay ordinary и important children; <a href="#q-bulk">5.1</a>.</td></tr>
+    <tr><td><code>_index</code> в action line</td><td>Target index конкретной Bulk action.</td><td>Только заранее созданный concrete bucket/permanent index, не read alias; <a href="#q-bulk">5.1</a>.</td></tr>
+    <tr><td><code>_id</code> в action line</td><td>Document ID, до 512 UTF-8 bytes.</td><td>Natural key или SHA-256 natural key для deterministic replay; <a href="#q-bulk">5.1</a>.</td></tr>
+    <tr><td><code>routing</code> в action line</td><td>Per-action routing, имеющий приоритет над общим URL routing.</td><td>Каждая action получает правильный trace ID/resource hash; <a href="#q-bulk">5.1</a>.</td></tr>
+    <tr><td>JSON source на следующей NDJSON-строке</td><td>Содержимое документа для <code>create</code>; action и source — две отдельные строки, тело заканчивается newline.</td><td>Полный document вместе с <code>schema_version/content_hash</code>; <a href="#q-bulk">5.1</a>.</td></tr>
+    <tr><td><code>ids</code></td><td>Массив document IDs для Multi-get.</td><td>Одним realtime запросом определить существующие important spans; <a href="#q-mget">5.3</a>.</td></tr>
+    <tr><td><code>_doc</code> / <code>_create</code> в endpoint</td><td><code>_doc</code> адресует document API; <code>_create</code> — отдельная create-only форма, эквивалентная <code>_doc?op_type=create</code>.</td><td>CAS update/delete через <code>_doc</code>, deterministic settings create через <code>_create</code>; <a href="#q-settings">8.1</a>.</td></tr>
+  </tbody></table></div>
+  <p class="docs">Источники: <a href="https://docs.opensearch.org/latest/api-reference/document-apis/bulk/">Bulk API</a>, <a href="https://docs.opensearch.org/latest/api-reference/document-apis/index-document/">Index Document API</a>, <a href="https://docs.opensearch.org/latest/api-reference/document-apis/multi-get/">Multi-get API</a>.</p>
+
+  <h3 id="parameters-admin">11.6. Cluster settings и aliases</h3>
+  <div class="table-wrap"><table class="contract"><thead><tr><th>Поле</th><th>Что означает</th><th>Зачем используется в TCS</th></tr></thead><tbody>
+    <tr><td><code>persistent</code></td><td>Cluster setting сохраняется и применяется после restart, в отличие от transient.</td><td>Постоянный запрет implicit index creation; <a href="#q-cluster-settings">4.1</a>.</td></tr>
+    <tr><td><code>action.auto_create_index=false</code></td><td>Запрещает автоматическое создание index при записи документа.</td><td>Writer обязан использовать provisioned bucket с проверенным mapping; <a href="#q-cluster-settings">4.1</a>.</td></tr>
+    <tr><td><code>actions</code></td><td>Массив alias operations, выполняемых одним атомарным Manage Aliases request.</td><td>Единый diff read alias; <a href="#q-cat-alias">4.5</a>.</td></tr>
+    <tr><td><code>add</code> / <code>remove</code></td><td>Добавляет или удаляет связь index с alias.</td><td>Добавить retained/current buckets, убрать посторонние или expired; <a href="#q-cat-alias">4.5</a>.</td></tr>
+    <tr><td><code>index</code> в alias action</td><td>Concrete index, к которому применяется action.</td><td>Только заранее проверенное canonical bucket name.</td></tr>
+    <tr><td><code>alias</code> в alias action</td><td>Общее логическое имя одного или нескольких indices.</td><td>Стабильный <code>tc-span-read-v1</code> и аналоги для чтения; <a href="#q-cat-alias">4.5</a>.</td></tr>
+  </tbody></table></div>
+  <p class="docs">Источники: <a href="https://docs.opensearch.org/latest/api-reference/cluster-api/cluster-settings/">Cluster Settings API</a>, <a href="https://docs.opensearch.org/latest/api-reference/index-apis/alias/">Manage Aliases API</a>.</p>
+
+  <h3 id="parameters-template">11.7. Index template и mapping parameters</h3>
+  <div class="table-wrap"><table class="contract"><thead><tr><th>Поле</th><th>Что означает</th><th>Зачем используется в TCS</th></tr></thead><tbody>
+    <tr><td><code>index_patterns</code></td><td>Patterns имён новых indices, к которым применяется template.</td><td>UTC buckets ordinary и точные permanent names; <a href="#q-template">4.2</a>.</td></tr>
+    <tr><td><code>priority</code></td><td>При совпадении нескольких templates больший priority побеждает при слиянии/конфликте.</td><td>Явный приоритет <code>100</code> versioned family templates.</td></tr>
+    <tr><td><code>version</code></td><td>Необязательная пользовательская версия <strong>template</strong>, не version документа и не version OpenSearch.</td><td>Маркер версии контракта template; <a href="#q-template">4.2</a>.</td></tr>
+    <tr><td><code>_meta</code></td><td>Произвольные metadata template.</td><td><code>schema_version: "1"</code> как marker схемы TCS; <a href="#q-template">4.2</a>.</td></tr>
+    <tr><td><code>template</code></td><td>Содержит settings, mappings и aliases, применяемые при создании подходящего index.</td><td>Единый контракт создания всех families.</td></tr>
+    <tr><td><code>template.settings</code></td><td>Index settings для новых matching indices.</td><td>Shards, replicas, refresh, durability и codec.</td></tr>
+    <tr><td><code>template.mappings</code></td><td>Mapping для новых matching indices.</td><td>Strict root, source/routing и объявленные поля.</td></tr>
+    <tr><td><code>number_of_shards=1</code></td><td>Число primary shards в index.</td><td>Один primary в MVP; временные buckets это значение не умножают; <a href="#concepts">раздел 1</a>.</td></tr>
+    <tr><td><code>number_of_replicas=0</code></td><td>Число replica copies на primary shard.</td><td>Ноль replicas в одноузловом MVP, резервирование не заявляется.</td></tr>
+    <tr><td><code>refresh_interval=1s</code></td><td>Периодический refresh делающий новые documents доступными search.</td><td>NRT-видимость без forced refresh в hot Bulk; realtime GET от этого не зависит.</td></tr>
+    <tr><td><code>translog.durability=request</code></td><td>Translog fsync выполняется при каждом index request перед acknowledgement.</td><td>Durability записи; это не search refresh и не snapshot; <a href="#consistency">раздел 3</a>.</td></tr>
+    <tr><td><code>codec=best_compression</code></td><td>Алгоритм более сильного сжатия stored fields.</td><td>Уменьшение дискового объёма документов согласно общему template.</td></tr>
+    <tr><td><code>dynamic=strict</code></td><td>Неизвестное поле вызывает indexing error.</td><td>Не позволять опечатке незаметно расширить root mapping.</td></tr>
+    <tr><td><code>dynamic=false</code></td><td>Новые поля сохраняются в <code>_source</code>, но не индексируются и не добавляются в mapping.</td><td>Произвольные OTLP objects без неограниченного mapping explosion.</td></tr>
+    <tr><td><code>_source.enabled=true</code></td><td>Сохраняет исходный JSON документа.</td><td>Trace/resource/operation readers получают исходные поля и timestamps.</td></tr>
+    <tr><td><code>_routing.required=true</code></td><td>Indexing документа без routing отклоняется.</td><td>Невозможно случайно записать ordinary/important document без заданного routing.</td></tr>
+    <tr><td><code>properties</code></td><td>Объявляет mappings конкретных полей документа.</td><td>IDs, timestamps, status, attributes и служебные поля.</td></tr>
+    <tr><td><code>type</code></td><td>Field data type: <code>keyword</code>, <code>date_nanos</code>, <code>long</code>, <code>nested</code> и другие.</td><td>Определяет search/sort/aggregation semantics; <a href="#concepts">таблица типов</a>.</td></tr>
+    <tr><td><code>index:false</code></td><td>Не строит inverted index для поля; значение остаётся в <code>_source</code>.</td><td><code>schema_url</code> доступен при чтении, но не предназначен для search.</td></tr>
+  </tbody></table></div>
+  <p class="docs">Источники: <a href="https://docs.opensearch.org/latest/api-reference/index-apis/create-index-template/">Index Template API</a>, <a href="https://docs.opensearch.org/latest/install-and-configure/configuring-opensearch/index-settings/">Index settings</a>, <a href="https://docs.opensearch.org/latest/mappings/mapping-parameters/dynamic/">dynamic</a>, <a href="https://docs.opensearch.org/latest/mappings/mapping-parameters/index-parameter/">index</a>, <a href="https://docs.opensearch.org/latest/mappings/metadata-fields/source/">_source.enabled</a>, <a href="https://docs.opensearch.org/latest/mappings/metadata-fields/routing/">_routing.required</a>.</p>
+</section>
+
 <section id="catalog" data-nav>
-  <div class="section-head"><span class="section-number">11</span><div><p class="eyebrow">Навигация по реализации</p><h2>Полный каталог обращений</h2></div></div>
+  <div class="section-head"><span class="section-number">12</span><div><p class="eyebrow">Навигация по реализации</p><h2>Полный каталог обращений</h2></div></div>
   <p>Таблица — контрольный перечень production code. Ссылки ведут на соответствующий HTTP/JSON-пример выше.</p>
   <div class="table-wrap"><table class="contract"><thead><tr><th>Сценарий</th><th>HTTP API</th><th>Пример</th></tr></thead><tbody>
     <tr><td>Health</td><td><code>GET /</code></td><td><a href="#q-info">4.7</a></td></tr>
@@ -1103,7 +1230,7 @@ PUT /tc-operation-checkpoint-v1/_doc/checkout?refresh=wait_for&amp;wait_for_acti
 </section>
 </main>
 <footer>
-  <p><strong>TCS v2 · отдельная база знаний OpenSearch.</strong> Обновлено 2026-12-09 по исходному коду snapshot <code>d240bb6</code>; официальные ссылки OpenSearch проверены в тот же день.</p>
+  <p><strong>TCS v2 · отдельная база знаний OpenSearch.</strong> Обновлено 2026-12-09 по исходному коду snapshot <code>04b5497</code>; официальные ссылки OpenSearch проверены в тот же день.</p>
   <p><a href="index.html">Общая база знаний TCS v2</a> · Эта страница автономна: CSS и JavaScript встроены, внешние ресурсы не загружаются.</p>
 </footer>
 <script>
